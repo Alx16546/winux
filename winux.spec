@@ -1,14 +1,43 @@
 # -*- mode: python ; coding: utf-8 -*-
+import sys
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_submodules
 
 root = Path(SPECPATH)
 src_dir = str(root / "src")
+if src_dir not in sys.path:
+    sys.path.insert(0, src_dir)
 
-hiddenimports = [
-    *collect_submodules("winux"),
-    "psutil",
-    "numpy",
+hiddenimports = sorted(
+    {
+        *collect_submodules("winux"),
+        "winux.platform.windows_backend",
+        "winux.platform.win32_api",
+        "psutil",
+        "numpy",
+    }
+)
+
+excludes = [
+    "tkinter",
+    "matplotlib",
+    "scipy",
+    "pandas",
+    "PySide6.QtWebEngineCore",
+    "PySide6.QtWebEngineWidgets",
+    "PySide6.QtWebEngineQuick",
+    "PySide6.QtWebChannel",
+    "PySide6.QtQml",
+    "PySide6.QtQuick",
+    "PySide6.QtQuickWidgets",
+    "PySide6.QtPdf",
+    "PySide6.QtPdfWidgets",
+    "PySide6.QtMultimedia",
+    "PySide6.QtMultimediaWidgets",
+    "PySide6.Qt3DCore",
+    "PySide6.Qt3DRender",
+    "PySide6.QtCharts",
+    "PySide6.QtDesigner",
 ]
 
 a = Analysis(
@@ -20,7 +49,7 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=["tkinter", "matplotlib", "scipy", "pandas"],
+    excludes=excludes,
     noarchive=False,
 )
 

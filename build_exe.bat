@@ -14,13 +14,14 @@ if not exist ".venv\Scripts\python.exe" (
 
 echo [Winux] Instalando dependencias y PyInstaller...
 ".venv\Scripts\python.exe" -m pip install --upgrade pip
-".venv\Scripts\python.exe" -m pip install -r requirements.txt pyinstaller
+".venv\Scripts\python.exe" -m pip install setuptools -r requirements.txt pyinstaller
 if errorlevel 1 (
     echo [Winux] ERROR al instalar dependencias.
     pause
     exit /b 1
 )
 
+set "PYTHONPATH=%~dp0src"
 echo [Winux] Compilando dist\Winux.exe ...
 ".venv\Scripts\pyinstaller.exe" --noconfirm --clean winux.spec
 if errorlevel 1 (

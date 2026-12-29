@@ -3,9 +3,14 @@ name: Test and Build Windows EXE
 on:
   push:
     branches: [main]
+    tags:
+      - "v*"
   pull_request:
     branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   test:
@@ -46,13 +51,101 @@ jobs:
       - name: Install dependencies and PyInstaller
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt pyinstaller
+          pip install setuptools -r requirements.txt pyinstaller
+          pip install -e . --no-build-isolation
 
       - name: Build Winux.exe
         run: pyinstaller --noconfirm --clean winux.spec
 
-      - name: Upload Windows executable artifact
+      - name: Smoke test Winux.exe
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "dist\Winux.exe")) {
+            throw "No se encontro dist\Winux.exe"
+          }
+          $item = Get-Item "dist\Winux.exe"
+          Write-Host "Winux.exe size: $([math]::Round($item.Length / 1MB, 2)) MB"
+          & ".\dist\Winux.exe" --restore --simulate
+          if ($LASTEXITCODE -ne 0) {
+            throw "Smoke test de Winux.exe fallo con codigo $LASTEXITCODE"
+          }
+
+      - name: Package single ZIP release
+        shell: pwsh
+        run: |
+          $ver = if ("${{ github.ref }}".StartsWith("refs/tags/")) { "${{ github.ref_name }}" } else { "dev" }
+          $zipName = "Winux-$ver-Windows-x64.zip"
+          $pkgDir = "dist\release_pkg"
+          if (Test-Path $pkgDir) { Remove-Item -Recurse -Force $pkgDir }
+          New-Item -ItemType Directory -Path $pkgDir | Out-Null
+
+          Copy-Item "dist\Winux.exe" -Destination "$pkgDir\Winux.exe" -Force
+
+          $leeme = @"
+          Winux $ver — Personalizacion para Windows con detalles de Linux
+          ================================================================
+
+          Como instalar y abrir (NO requiere Python):
+          1. Extrae TODO el contenido de este archivo ZIP en una carpeta.
+          2. Haz doble clic en Winux.exe.
+          3. Si Windows SmartScreen muestra un aviso porque la app no tiene firma digital:
+             pulsa "Mas informacion" -> "Ejecutar de todas formas".
+
+          Atajos rapidos:
+          - Ctrl+Alt+P : Abrir Menu de Energia Winux (Agujero Negro, Systemd, CRT, etc.)
+          - Alt+Space  : Abrir / cerrar lanzador rapido estilo Rofi
+          - Esc        : Cancelar vista previa o cerrar menus flotantes
+
+          Restaurar barra y bordes originales de Windows:
+          - Desde la app: "Restaurar Windows"
+          - O por terminal: Winux.exe --restore
+          "@
+          Set-Content -Path "$pkgDir\LEEME.txt" -Value $leeme -Encoding UTF8
+
+          $zipPath = "dist\$zipName"
+          if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
+          Compress-Archive -Path "$pkgDir\*" -DestinationPath $zipPath -Force
+
+          $zipItem = Get-Item $zipPath
+          Write-Host "ZIP creado: $zipPath ($([math]::Round($zipItem.Length / 1MB, 2)) MB)"
+          "ZIP_NAME=$zipName" >> $env:GITHUB_ENV
+          "ZIP_PATH=$zipPath" >> $env:GITHUB_ENV
+
+      - name: Upload Windows ZIP artifact
         uses: actions/upload-artifact@v4
         with:
           name: Winux-Windows-x64
-          path: dist/Winux.exe
+          path: dist/*.zip
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $zipPath = $env:ZIP_PATH
+          $zipName = $env:ZIP_NAME
+          $notes = @"
+          ## Winux $tag (Windows x64)
+
+          Descarga unicamente el archivo **$zipName** (no necesitas instalar Python).
+
+          ### Como usarlo
+          1. Descarga **$zipName**.
+          2. Descomprime el ZIP en una carpeta.
+          3. Haz doble clic en **Winux.exe**.
+
+          > Si Windows SmartScreen muestra un aviso por falta de firma digital, pulsa **Mas informacion -> Ejecutar de todas formas**.
+
+          ### Atajos principales
+          - ``Ctrl+Alt+P``: Menu de Energia Winux (Agujero Negro, Systemd Linux, CRT, Matrix, Glitch)
+          - ``Alt+Space``: Lanzador rapido estilo Rofi
+          - ``Winux.exe --restore``: Restaurar barra de tareas y bordes originales
+          "@
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $zipPath --clobber
+          } else {
+            gh release create $tag $zipPath --title "Winux $tag" --notes $notes
+          }
