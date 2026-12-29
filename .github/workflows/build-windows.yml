@@ -65,9 +65,10 @@ jobs:
           }
           $item = Get-Item "dist\Winux.exe"
           Write-Host "Winux.exe size: $([math]::Round($item.Length / 1MB, 2)) MB"
-          & ".\dist\Winux.exe" --restore --simulate
-          if ($LASTEXITCODE -ne 0) {
-            throw "Smoke test de Winux.exe fallo con codigo $LASTEXITCODE"
+          $proc = Start-Process -FilePath "$PWD\dist\Winux.exe" -ArgumentList "--restore", "--simulate" -Wait -PassThru
+          Write-Host "Smoke test exit code: $($proc.ExitCode)"
+          if ($proc.ExitCode -ne 0) {
+            throw "Smoke test de Winux.exe fallo con codigo $($proc.ExitCode)"
           }
 
       - name: Package single ZIP release
