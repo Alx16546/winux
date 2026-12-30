@@ -2,28 +2,25 @@
 setlocal
 cd /d "%~dp0"
 
-if not exist ".venv\Scripts\python.exe" (
-    echo [Winux] Creando entorno virtual...
-    python -m venv .venv
-    if errorlevel 1 (
-        echo [Winux] ERROR: No se encontro Python 3.10+ en el PATH.
-        pause
-        exit /b 1
-    )
-    echo [Winux] Instalando dependencias...
-    ".venv\Scripts\python.exe" -m pip install --upgrade pip
-    ".venv\Scripts\python.exe" -m pip install -r requirements.txt
-    if errorlevel 1 (
-        echo [Winux] ERROR: Fallo la instalacion de dependencias.
-        pause
-        exit /b 1
-    )
+if exist "target\release\Winux.exe" (
+    start "" "target\release\Winux.exe" %*
+    exit /b 0
 )
 
-set "PYTHONPATH=%~dp0src"
-start "" ".venv\Scripts\pythonw.exe" -m winux %*
+where cargo >nul 2>nul
 if errorlevel 1 (
-    echo [Winux] Ejecutando en modo consola para ver diagnosticos...
-    ".venv\Scripts\python.exe" -m winux %*
+    echo [Winux] ERROR: No se encontro target\release\Winux.exe ni Rust/Cargo en el PATH.
+    echo [Winux] Descarga el ZIP compilado desde Releases o instala Rust en https://rustup.rs/
     pause
+    exit /b 1
 )
+
+echo [Winux v1.1] Compilando por primera vez con Cargo...
+cargo build --release
+if errorlevel 1 (
+    echo [Winux] ERROR al compilar Winux.
+    pause
+    exit /b 1
+)
+
+start "" "target\release\Winux.exe" %*

@@ -1,0 +1,154 @@
+use serde_json::json;
+use tempfile::tempdir;
+use winux::config::{
+    all_presets, export_profile, get_preset_config, import_profile, load_config, save_config,
+    WinuxConfig,
+};
+
+#[test]
+fn default_config_round_trip() {
+    let dir = tempdir().expect("tempdir");
+    let path = dir.path().join("config.json");
+
+    let mut cfg = WinuxConfig::default();
+    cfg.shutdown_fx.black_hole_palette = "cosmic_violet".to_string();
+    cfg.shutdown_fx.render_mode = "cpu_fast".to_string();
+    cfg.shutdown_fx.show_fps = true;
+    cfg.taskbar.floating_dock = true;
+    cfg.taskbar.dock_margin_percent = 18;
+    cfg.top_bar.enabled = true;
+    cfg.linux_details.winuxfetch_enabled = true;
+
+    save_config(&cfg, Some(&path)).expect("save config");
+    let loaded = load_config(Some(&path));
+    assert_eq!(loaded, cfg);
+}
+
+#[test]
+fn backwards_compatible_with_v1_0_json() {
+    let v1_json = json!({
+        "active_preset": "cosmic_black_hole",
+        "shutdown_fx": {
+            "animation": "black_hole",
+            "black_hole_palette": "interstellar",
+            "duration_seconds": 3.4,
+            "intensity": 1.35,
+            "origin": "center",
+            "play_sound": true,
+            "systemd_distro": "Arch Linux",
+            "intercept_windows_shutdown": false,
+            "power_menu_hotkey": "Ctrl+Alt+P"
+        },
+        "taskbar": {
+            "enabled": true,
+            "style": "acrylic",
+            "opacity": 175
+        }
+    });
+    let cfg = WinuxConfig::from_json_value(&v1_json);
+    assert_eq!(cfg.active_preset, "cosmic_black_hole");
+    assert_eq!(cfg.shutdown_fx.render_mode, "gpu");
+    assert!(!cfg.shutdown_fx.show_fps);
+    assert!((cfg.shutdown_fx.duration_seconds - 3.4).abs() < 1e-4);
+    assert_eq!(cfg.taskbar.opacity, 175);
+}
+
+#[test]
+fn clamping_and_invalid_values() {
+    let dirty = json!({
+        "active_preset": "",
+        "shutdown_fx": {
+            "animation": "unknown_fx",
+            "black_hole_palette": "neon_banana",
+            "duration_seconds": 99.0,
+            "intensity": -2.0,
+            "origin": "mars",
+            "play_sound": "no",
+            "render_mode": "quantum_magic",
+            "show_fps": "si"
+        },
+        "taskbar": {
+            "style": "invisible_magic",
+            "color": "not-a-color",
+            "opacity": 999,
+            "dock_margin_percent": -10,
+            "dock_corner_radius": 999
+        },
+        "top_bar": {"height": 5, "opacity": 12},
+        "linux_details": {"inactive_window_opacity": 15, "tiling_gap": 100}
+    });
+    let cfg = WinuxConfig::from_json_value(&dirty);
+    assert_eq!(cfg.active_preset, "custom");
+    assert_eq!(cfg.shutdown_fx.animation, "black_hole");
+    assert_eq!(cfg.shutdown_fx.black_hole_palette, "interstellar");
+    assert_eq!(cfg.shutdown_fx.duration_seconds, 6.0);
+    assert_eq!(cfg.shutdown_fx.intensity, 0.5);
+    assert_eq!(cfg.shutdown_fx.origin, "center");
+    assert!(!cfg.shutdown_fx.play_sound);
+    assert_eq!(cfg.shutdown_fx.render_mode, "gpu");
+    assert!(cfg.shutdown_fx.show_fps);
+    assert_eq!(cfg.taskbar.style, "acrylic");
+    assert_eq!(cfg.taskbar.color, "#11111b");
+    assert_eq!(cfg.taskbar.opacity, 255);
+    assert_eq!(cfg.taskbar.dock_margin_percent, 0);
+    assert_eq!(cfg.taskbar.dock_corner_radius, 28);
+    assert_eq!(cfg.top_bar.height, 28);
+    assert_eq!(cfg.top_bar.opacity, 60);
+    assert_eq!(cfg.linux_details.inactive_window_opacity, 70);
+    assert_eq!(cfg.linux_details.tiling_gap, 28);
+}
+
+#[test]
+fn all_six_presets_valid_and_isolated() {
+    let expected = [
+        "windows_classic",
+        "cosmic_black_hole",
+        "supernova_ultra",
+        "hyprland_neon",
+        "arch_minimal",
+        "retro_crt",
+    ];
+    let presets = all_presets();
+    assert_eq!(presets.len(), expected.len());
+    for key in expected {
+        let mut cfg = get_preset_config(key).expect("preset exists");
+        assert_eq!(cfg.active_preset, key);
+        let serialized = serde_json::to_value(&cfg).expect("serialize");
+        let reparsed = WinuxConfig::from_json_value(&serialized);
+        assert_eq!(cfg, reparsed);
+        cfg.taskbar.opacity = 1;
+        let fresh = get_preset_config(key).expect("fresh preset");
+        assert_ne!(fresh.taskbar.opacity, 1);
+    }
+    let sn = get_preset_config("supernova_ultra").unwrap();
+    assert_eq!(sn.shutdown_fx.animation, "supernova");
+    assert_eq!(sn.shutdown_fx.render_mode, "gpu");
+    assert!(sn.shutdown_fx.show_fps);
+}
+
+#[test]
+fn export_import_and_reject_non_object() {
+    let dir = tempdir().expect("tempdir");
+    let path = dir.path().join("profile.json");
+    let cfg = get_preset_config("hyprland_neon").unwrap();
+    export_profile(&cfg, &path).expect("export");
+    let imported = import_profile(&path).expect("import");
+    assert_eq!(imported.active_preset, "hyprland_neon");
+    assert!(imported.linux_details.hyprland_borders_enabled);
+    assert_eq!(imported.top_bar.style, "islands");
+
+    let bad = dir.path().join("bad.json");
+    std::fs::write(&bad, "[1, 2, 3]").expect("write bad json");
+    assert!(import_profile(&bad).is_err());
+}
+
+#[test]
+fn missing_or_corrupt_returns_default() {
+    let dir = tempdir().expect("tempdir");
+    let missing = dir.path().join("nope.json");
+    assert_eq!(load_config(Some(&missing)).shutdown_fx.animation, "black_hole");
+
+    let corrupt = dir.path().join("corrupt.json");
+    std::fs::write(&corrupt, "{broken json").expect("write corrupt");
+    assert_eq!(load_config(Some(&corrupt)).shutdown_fx.animation, "black_hole");
+}

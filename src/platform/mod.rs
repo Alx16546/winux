@@ -1,0 +1,124 @@
+pub mod simulated_backend;
+pub mod win32_types;
+
+#[cfg(target_os = "windows")]
+pub mod windows_backend;
+
+use crate::config::TaskbarConfig;
+use std::sync::Arc;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PowerAction {
+    Shutdown,
+    Restart,
+    Sleep,
+    Lock,
+    Logout,
+    Preview,
+}
+
+impl PowerAction {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            PowerAction::Shutdown => "shutdown",
+            PowerAction::Restart => "restart",
+            PowerAction::Sleep => "sleep",
+            PowerAction::Lock => "lock",
+            PowerAction::Logout => "logout",
+            PowerAction::Preview => "preview",
+        }
+    }
+
+    pub fn spanish_label(&self) -> &'static str {
+        match self {
+            PowerAction::Shutdown => "Apagar sistema",
+            PowerAction::Restart => "Reiniciar sistema",
+            PowerAction::Sleep => "Suspender equipo",
+            PowerAction::Lock => "Bloquear sesión",
+            PowerAction::Logout => "Cerrar sesión",
+            PowerAction::Preview => "Vista previa",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppEntry {
+    pub name: String,
+    pub target: String,
+    pub category: String,
+    pub icon_hint: String,
+}
+
+impl AppEntry {
+    pub fn new(name: &str, target: &str, category: &str, icon_hint: &str) -> Self {
+        Self {
+            name: name.to_string(),
+            target: target.to_string(),
+            category: category.to_string(),
+            icon_hint: icon_hint.to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MonitorRect {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub is_primary: bool,
+}
+
+pub trait PlatformBackend: Send + Sync {
+    fn is_windows(&self) -> bool;
+    fn platform_summary(&self) -> &'static str;
+
+    fn apply_taskbar_style(&self, config: &TaskbarConfig, has_maximized_window: bool);
+    fn apply_taskbar_registry(&self, config: &TaskbarConfig) -> Vec<String>;
+    fn restore_taskbar(&self);
+    fn restart_explorer(&self) -> bool;
+
+    fn has_maximized_window(&self) -> bool;
+    fn get_active_window_info(&self) -> (isize, String);
+
+    fn apply_hyprland_borders(
+        &self,
+        enabled: bool,
+        active_color: &str,
+        inactive_color: &str,
+        corners: &str,
+    );
+    fn apply_picom_opacity(&self, enabled: bool, inactive_opacity_percent: i32);
+    fn restore_window_effects(&self);
+
+    fn tile_foreground_window(&self, direction: &str, gap: i32, top_bar_height: i32) -> bool;
+    fn execute_power_action(&self, action: PowerAction) -> bool;
+
+    fn set_startup_enabled(&self, enabled: bool, command: &str) -> bool;
+    fn create_desktop_power_shortcut(&self, shortcut_name: &str) -> (bool, String);
+
+    fn list_installed_apps(&self) -> Vec<AppEntry>;
+    fn launch_app(&self, target: &str) -> bool;
+
+    fn register_appbar(&self, hwnd: isize, edge: &str, height: i32) -> bool;
+    fn unregister_appbar(&self, hwnd: isize) -> bool;
+
+    fn get_monitors(&self) -> Vec<MonitorRect>;
+    fn get_cursor_pos(&self) -> Option<(i32, i32)>;
+    fn find_window_by_title(&self, title: &str) -> Option<isize>;
+    fn capture_primary_screen_rgba(&self) -> Option<(u32, u32, Vec<u8>)>;
+}
+
+pub fn create_backend(force_simulate: bool) -> Arc<dyn PlatformBackend> {
+    if force_simulate {
+        return Arc::new(simulated_backend::SimulatedBackend::new());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        Arc::new(windows_backend::WindowsBackend::new(None))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Arc::new(simulated_backend::SimulatedBackend::new())
+    }
+}

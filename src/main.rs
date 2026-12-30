@@ -1,0 +1,184 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use clap::{Parser, ValueEnum};
+use eframe::egui::ViewportBuilder;
+use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetup};
+use eframe::wgpu;
+use std::sync::Arc;
+use std::time::Instant;
+use winux::core::icon::generate_winux_icon_rgba;
+use winux::effects::capture::build_simulated_desktop;
+use winux::effects::cpu_fallback::CpuEffectRenderer;
+use winux::effects::{AnimationKind, BlackHolePalette};
+use winux::platform::create_backend;
+use winux::ui::app::{LaunchMode, WinuxApp};
+
+#[derive(Debug, Clone, ValueEnum)]
+enum PreviewChoice {
+    #[value(name = "black_hole")]
+    BlackHole,
+    #[value(name = "systemd_linux")]
+    SystemdLinux,
+    #[value(name = "crt_tv")]
+    CrtTv,
+    #[value(name = "matrix_dissolve")]
+    MatrixDissolve,
+    #[value(name = "glitch_vortex")]
+    GlitchVortex,
+    #[value(name = "supernova")]
+    Supernova,
+}
+
+impl PreviewChoice {
+    fn as_key(&self) -> &'static str {
+        match self {
+            PreviewChoice::BlackHole => "black_hole",
+            PreviewChoice::SystemdLinux => "systemd_linux",
+            PreviewChoice::CrtTv => "crt_tv",
+            PreviewChoice::MatrixDissolve => "matrix_dissolve",
+            PreviewChoice::GlitchVortex => "glitch_vortex",
+            PreviewChoice::Supernova => "supernova",
+        }
+    }
+}
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "Winux",
+    version = "1.1.0",
+    about = "Winux v1.1 (Rust + GPU WGSL): personalización para Windows con detalles de Linux."
+)]
+struct Cli {
+    /// Reproduce directamente una animación de apagado en modo vista previa segura.
+    #[arg(long, value_enum)]
+    preview: Option<PreviewChoice>,
+
+    /// Abre directamente el Menú de Energía Winux.
+    #[arg(long)]
+    power_menu: bool,
+
+    /// Inicia Winux minimizado en la bandeja del sistema.
+    #[arg(long)]
+    minimized: bool,
+
+    /// Restaura la barra de tareas y efectos de ventana originales de Windows y sale.
+    #[arg(long)]
+    restore: bool,
+
+    /// Fuerza el backend simulado (útil para pruebas seguras).
+    #[arg(long)]
+    simulate: bool,
+
+    /// Ejecuta un benchmark del motor multicore Rust y muestra FPS/ms por efecto.
+    #[arg(long)]
+    benchmark: bool,
+}
+
+fn run_benchmark() {
+    println!("Winux v1.1.0 — Benchmark CPU Multicore (Rayon) @ 640x360");
+    println!("(Nota: En modo GPU WGSL nativo los efectos corren en la GPU a 60–240+ FPS)");
+    let desktop = build_simulated_desktop(1280, 720);
+    let mut renderer = CpuEffectRenderer::new(
+        &desktop,
+        BlackHolePalette::Interstellar,
+        (0.5, 0.5),
+        1.35,
+        640,
+    );
+    let frames = 60usize;
+    for &kind in &[
+        AnimationKind::BlackHole,
+        AnimationKind::Supernova,
+        AnimationKind::CrtTv,
+        AnimationKind::MatrixDissolve,
+        AnimationKind::GlitchVortex,
+    ] {
+        let t0 = Instant::now();
+        for i in 0..frames {
+            let p = i as f32 / (frames - 1) as f32;
+            std::hint::black_box(renderer.render(kind, p));
+        }
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let avg_ms = elapsed_ms / frames as f64;
+        let fps = 1000.0 / avg_ms.max(0.001);
+        println!(
+            "  {:<18} : {:>6.2} ms/frame  ({:>6.1} FPS)",
+            kind.as_key(),
+            avg_ms,
+            fps
+        );
+    }
+}
+
+fn main() -> eframe::Result<()> {
+    #[cfg(all(target_os = "windows", not(debug_assertions)))]
+    if std::env::args_os().len() > 1 {
+        unsafe {
+            windows_sys::Win32::System::Console::AttachConsole(
+                windows_sys::Win32::System::Console::ATTACH_PARENT_PROCESS,
+            );
+        }
+    }
+
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
+
+    let cli = Cli::parse();
+    let backend = create_backend(cli.simulate);
+
+    if cli.restore {
+        backend.restore_taskbar();
+        backend.restore_window_effects();
+        println!("Winux: barra de tareas y efectos de ventana restaurados.");
+        return Ok(());
+    }
+
+    if cli.benchmark {
+        run_benchmark();
+        return Ok(());
+    }
+
+    let mode = if let Some(prev) = cli.preview {
+        LaunchMode::Preview {
+            animation: prev.as_key().to_string(),
+        }
+    } else if cli.power_menu {
+        LaunchMode::PowerMenu
+    } else {
+        LaunchMode::Normal {
+            minimized: cli.minimized,
+        }
+    };
+
+    let icon_rgba = generate_winux_icon_rgba(64);
+    let icon_data = eframe::egui::IconData {
+        rgba: icon_rgba,
+        width: 64,
+        height: 64,
+    };
+
+    let start_visible = matches!(mode, LaunchMode::Normal { minimized: false });
+    let viewport = ViewportBuilder::default()
+        .with_title("Winux v1.1 — Centro de Control")
+        .with_inner_size([1120.0, 740.0])
+        .with_min_inner_size([920.0, 600.0])
+        .with_transparent(true)
+        .with_visible(start_visible)
+        .with_icon(Arc::new(icon_data));
+
+    let mut wgpu_options = WgpuConfiguration::default();
+    if let WgpuSetup::CreateNew(ref mut create_new) = wgpu_options.wgpu_setup {
+        create_new.power_preference = wgpu::PowerPreference::HighPerformance;
+    }
+
+    let native_options = eframe::NativeOptions {
+        viewport,
+        wgpu_options,
+        ..Default::default()
+    };
+
+    eframe::run_native(
+        "Winux",
+        native_options,
+        Box::new(move |cc| Ok(Box::new(WinuxApp::new(cc, Arc::clone(&backend), mode)))),
+    )
+}

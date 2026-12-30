@@ -1,0 +1,55 @@
+[package]
+name = "winux"
+version = "1.1.0"
+edition = "2024"
+description = "Personalización nativa en Rust para Windows 10/11 con detalles de Linux y animaciones GPU a 60–240 FPS."
+
+[[bin]]
+name = "Winux"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.38", default-features = true }
+bytemuck = { version = "1.25", features = ["derive"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+clap = { version = "4.6", features = ["derive"] }
+chrono = "0.4"
+sysinfo = "0.40"
+rayon = "1.12"
+dirs = "7.0"
+log = "0.4"
+env_logger = "0.11"
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
+arboard = "3.7"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_System_Console",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Power",
+    "Win32_System_Shutdown",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+winreg = "0.56"
+tray-icon = "0.29"
+
+[target.'cfg(target_os = "windows")'.build-dependencies]
+winresource = "0.1"
+
+[dev-dependencies]
+naga = { version = "30.0", features = ["wgsl-in"] }
+tempfile = "3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

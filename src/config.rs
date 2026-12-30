@@ -1,0 +1,1085 @@
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub const VALID_ANIMATIONS: &[&str] = &[
+    "black_hole",
+    "systemd_linux",
+    "crt_tv",
+    "matrix_dissolve",
+    "glitch_vortex",
+    "supernova",
+];
+
+pub const VALID_BH_PALETTES: &[&str] = &["interstellar", "cosmic_violet", "blue_star", "crimson"];
+pub const VALID_ORIGINS: &[&str] = &["center", "cursor"];
+pub const VALID_RENDER_MODES: &[&str] = &["gpu", "cpu_fast"];
+pub const VALID_DISTROS: &[&str] = &[
+    "Winux OS",
+    "Arch Linux",
+    "Ubuntu 24.04",
+    "Fedora Workstation",
+    "Debian GNU/Linux",
+];
+pub const VALID_TASKBAR_STYLES: &[&str] = &[
+    "default",
+    "transparent",
+    "blur",
+    "acrylic",
+    "solid",
+    "hidden",
+];
+pub const VALID_MAXIMIZED_STYLES: &[&str] = &["default", "blur", "acrylic", "solid"];
+pub const VALID_ALIGNMENTS: &[&str] = &["center", "left"];
+pub const VALID_SIZES: &[&str] = &["small", "normal", "large"];
+pub const VALID_TOPBAR_STYLES: &[&str] = &["floating_pill", "full_bar", "islands"];
+pub const VALID_TOPBAR_POSITIONS: &[&str] = &["top", "bottom"];
+pub const VALID_CORNERS: &[&str] = &["default", "round", "round_small", "square"];
+pub const VALID_FETCH_POSITIONS: &[&str] = &["top_right", "top_left", "bottom_right", "bottom_left"];
+
+pub fn is_valid_hex_color(s: &str) -> bool {
+    let trimmed = s.trim();
+    trimmed.len() == 7
+        && trimmed.starts_with('#')
+        && trimmed.bytes().skip(1).all(|b| b.is_ascii_hexdigit())
+}
+
+pub fn parse_hex_rgb(hex_color: &str) -> Result<(u8, u8, u8), String> {
+    let cleaned = hex_color.trim().strip_prefix('#').unwrap_or(hex_color.trim());
+    if cleaned.len() != 6 || !cleaned.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!("Color hex inválido: {hex_color:?}"));
+    }
+    let r = u8::from_str_radix(&cleaned[0..2], 16).map_err(|e| e.to_string())?;
+    let g = u8::from_str_radix(&cleaned[2..4], 16).map_err(|e| e.to_string())?;
+    let b = u8::from_str_radix(&cleaned[4..6], 16).map_err(|e| e.to_string())?;
+    Ok((r, g, b))
+}
+
+fn clamp_i64(val: Option<&Value>, low: i32, high: i32, default: i32) -> i32 {
+    let Some(v) = val else {
+        return default;
+    };
+    let parsed = match v {
+        Value::Number(n) => n
+            .as_i64()
+            .or_else(|| n.as_f64().filter(|f| f.is_finite()).map(|f| f as i64)),
+        Value::String(s) => s.trim().parse::<i64>().ok(),
+        Value::Bool(b) => Some(i64::from(*b)),
+        _ => None,
+    };
+    match parsed {
+        Some(n) => (n.clamp(low as i64, high as i64)) as i32,
+        None => default,
+    }
+}
+
+fn clamp_f32(val: Option<&Value>, low: f32, high: f32, default: f32) -> f32 {
+    let Some(v) = val else {
+        return default;
+    };
+    let parsed = match v {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => s.trim().parse::<f64>().ok(),
+        _ => None,
+    };
+    match parsed {
+        Some(f) if f.is_finite() => (f as f32).clamp(low, high),
+        _ => default,
+    }
+}
+
+fn choice(val: Option<&Value>, allowed: &[&str], default: &str) -> String {
+    if let Some(Value::String(s)) = val
+        && allowed.contains(&s.as_str())
+    {
+        return s.clone();
+    }
+    default.to_string()
+}
+
+fn choice_str(s: &str, allowed: &[&str], default: &str) -> String {
+    if allowed.contains(&s) {
+        s.to_string()
+    } else {
+        default.to_string()
+    }
+}
+
+fn hex_color(val: Option<&Value>, default: &str) -> String {
+    if let Some(Value::String(s)) = val
+        && is_valid_hex_color(s)
+    {
+        return s.trim().to_ascii_lowercase();
+    }
+    default.to_string()
+}
+
+fn hex_color_str(s: &str, default: &str) -> String {
+    if is_valid_hex_color(s) {
+        s.trim().to_ascii_lowercase()
+    } else {
+        default.to_string()
+    }
+}
+
+fn coerce_bool(val: Option<&Value>, default: bool) -> bool {
+    let Some(v) = val else {
+        return default;
+    };
+    match v {
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
+        Value::String(s) => match s.trim().to_ascii_lowercase().as_str() {
+            "true" | "1" | "yes" | "si" | "on" => true,
+            "false" | "0" | "no" | "off" => false,
+            _ => default,
+        },
+        _ => default,
+    }
+}
+
+fn coerce_str(val: Option<&Value>, default: &str) -> String {
+    if let Some(Value::String(s)) = val {
+        let trimmed = s.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    default.to_string()
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ShutdownFxConfig {
+    pub animation: String,
+    pub black_hole_palette: String,
+    pub duration_seconds: f32,
+    pub intensity: f32,
+    pub origin: String,
+    pub play_sound: bool,
+    pub systemd_distro: String,
+    pub intercept_windows_shutdown: bool,
+    pub power_menu_hotkey: String,
+    pub render_mode: String,
+    pub show_fps: bool,
+}
+
+impl Default for ShutdownFxConfig {
+    fn default() -> Self {
+        Self {
+            animation: "black_hole".to_string(),
+            black_hole_palette: "interstellar".to_string(),
+            duration_seconds: 3.2,
+            intensity: 1.2,
+            origin: "center".to_string(),
+            play_sound: true,
+            systemd_distro: "Arch Linux".to_string(),
+            intercept_windows_shutdown: false,
+            power_menu_hotkey: "Ctrl+Alt+P".to_string(),
+            render_mode: "gpu".to_string(),
+            show_fps: false,
+        }
+    }
+}
+
+impl ShutdownFxConfig {
+    pub fn normalize(&mut self) {
+        self.animation = choice_str(&self.animation, VALID_ANIMATIONS, "black_hole");
+        self.black_hole_palette =
+            choice_str(&self.black_hole_palette, VALID_BH_PALETTES, "interstellar");
+        if !self.duration_seconds.is_finite() {
+            self.duration_seconds = 3.2;
+        }
+        self.duration_seconds = self.duration_seconds.clamp(1.5, 6.0);
+        if !self.intensity.is_finite() {
+            self.intensity = 1.2;
+        }
+        self.intensity = self.intensity.clamp(0.5, 2.0);
+        self.origin = choice_str(&self.origin, VALID_ORIGINS, "center");
+        self.systemd_distro = choice_str(&self.systemd_distro, VALID_DISTROS, "Arch Linux");
+        if self.power_menu_hotkey.trim().is_empty() {
+            self.power_menu_hotkey = "Ctrl+Alt+P".to_string();
+        } else {
+            self.power_menu_hotkey = self.power_menu_hotkey.trim().to_string();
+        }
+        self.render_mode = choice_str(&self.render_mode, VALID_RENDER_MODES, "gpu");
+    }
+
+    pub fn from_json(v: &Value) -> Self {
+        let def = Self::default();
+        let Some(obj) = v.as_object() else {
+            return def;
+        };
+        Self {
+            animation: choice(obj.get("animation"), VALID_ANIMATIONS, &def.animation),
+            black_hole_palette: choice(
+                obj.get("black_hole_palette"),
+                VALID_BH_PALETTES,
+                &def.black_hole_palette,
+            ),
+            duration_seconds: clamp_f32(
+                obj.get("duration_seconds"),
+                1.5,
+                6.0,
+                def.duration_seconds,
+            ),
+            intensity: clamp_f32(obj.get("intensity"), 0.5, 2.0, def.intensity),
+            origin: choice(obj.get("origin"), VALID_ORIGINS, &def.origin),
+            play_sound: coerce_bool(obj.get("play_sound"), def.play_sound),
+            systemd_distro: choice(
+                obj.get("systemd_distro"),
+                VALID_DISTROS,
+                &def.systemd_distro,
+            ),
+            intercept_windows_shutdown: coerce_bool(
+                obj.get("intercept_windows_shutdown"),
+                def.intercept_windows_shutdown,
+            ),
+            power_menu_hotkey: coerce_str(obj.get("power_menu_hotkey"), &def.power_menu_hotkey),
+            render_mode: choice(
+                obj.get("render_mode"),
+                VALID_RENDER_MODES,
+                &def.render_mode,
+            ),
+            show_fps: coerce_bool(obj.get("show_fps"), def.show_fps),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TaskbarConfig {
+    pub enabled: bool,
+    pub style: String,
+    pub dynamic_on_maximize: bool,
+    pub maximized_style: String,
+    pub color: String,
+    pub opacity: i32,
+    pub floating_dock: bool,
+    pub dock_margin_percent: i32,
+    pub dock_corner_radius: i32,
+    pub alignment: String,
+    pub size: String,
+    pub auto_hide: bool,
+    pub hide_search: bool,
+    pub hide_task_view: bool,
+    pub hide_widgets: bool,
+    pub show_clock_seconds: bool,
+}
+
+impl Default for TaskbarConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            style: "acrylic".to_string(),
+            dynamic_on_maximize: true,
+            maximized_style: "solid".to_string(),
+            color: "#11111b".to_string(),
+            opacity: 185,
+            floating_dock: false,
+            dock_margin_percent: 12,
+            dock_corner_radius: 16,
+            alignment: "center".to_string(),
+            size: "normal".to_string(),
+            auto_hide: false,
+            hide_search: false,
+            hide_task_view: false,
+            hide_widgets: false,
+            show_clock_seconds: false,
+        }
+    }
+}
+
+impl TaskbarConfig {
+    pub fn normalize(&mut self) {
+        self.style = choice_str(&self.style, VALID_TASKBAR_STYLES, "acrylic");
+        self.maximized_style = choice_str(&self.maximized_style, VALID_MAXIMIZED_STYLES, "solid");
+        self.color = hex_color_str(&self.color, "#11111b");
+        self.opacity = self.opacity.clamp(0, 255);
+        self.dock_margin_percent = self.dock_margin_percent.clamp(0, 30);
+        self.dock_corner_radius = self.dock_corner_radius.clamp(0, 28);
+        self.alignment = choice_str(&self.alignment, VALID_ALIGNMENTS, "center");
+        self.size = choice_str(&self.size, VALID_SIZES, "normal");
+    }
+
+    pub fn from_json(v: &Value) -> Self {
+        let def = Self::default();
+        let Some(obj) = v.as_object() else {
+            return def;
+        };
+        Self {
+            enabled: coerce_bool(obj.get("enabled"), def.enabled),
+            style: choice(obj.get("style"), VALID_TASKBAR_STYLES, &def.style),
+            dynamic_on_maximize: coerce_bool(
+                obj.get("dynamic_on_maximize"),
+                def.dynamic_on_maximize,
+            ),
+            maximized_style: choice(
+                obj.get("maximized_style"),
+                VALID_MAXIMIZED_STYLES,
+                &def.maximized_style,
+            ),
+            color: hex_color(obj.get("color"), &def.color),
+            opacity: clamp_i64(obj.get("opacity"), 0, 255, def.opacity),
+            floating_dock: coerce_bool(obj.get("floating_dock"), def.floating_dock),
+            dock_margin_percent: clamp_i64(
+                obj.get("dock_margin_percent"),
+                0,
+                30,
+                def.dock_margin_percent,
+            ),
+            dock_corner_radius: clamp_i64(
+                obj.get("dock_corner_radius"),
+                0,
+                28,
+                def.dock_corner_radius,
+            ),
+            alignment: choice(obj.get("alignment"), VALID_ALIGNMENTS, &def.alignment),
+            size: choice(obj.get("size"), VALID_SIZES, &def.size),
+            auto_hide: coerce_bool(obj.get("auto_hide"), def.auto_hide),
+            hide_search: coerce_bool(obj.get("hide_search"), def.hide_search),
+            hide_task_view: coerce_bool(obj.get("hide_task_view"), def.hide_task_view),
+            hide_widgets: coerce_bool(obj.get("hide_widgets"), def.hide_widgets),
+            show_clock_seconds: coerce_bool(
+                obj.get("show_clock_seconds"),
+                def.show_clock_seconds,
+            ),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TopBarConfig {
+    pub enabled: bool,
+    pub style: String,
+    pub position: String,
+    pub height: i32,
+    pub opacity: i32,
+    pub reserve_screen_space: bool,
+    #[serde(default = "default_true")]
+    pub show_workspaces: bool,
+    #[serde(default = "default_true")]
+    pub show_active_window: bool,
+    #[serde(default = "default_true")]
+    pub show_clock: bool,
+    #[serde(default = "default_true")]
+    pub show_cpu: bool,
+    #[serde(default = "default_true")]
+    pub show_ram: bool,
+    #[serde(default = "default_true")]
+    pub show_network: bool,
+    #[serde(default = "default_true")]
+    pub show_battery: bool,
+    #[serde(default = "default_true")]
+    pub show_power_button: bool,
+}
+
+impl Default for TopBarConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            style: "floating_pill".to_string(),
+            position: "top".to_string(),
+            height: 34,
+            opacity: 215,
+            reserve_screen_space: false,
+            show_workspaces: true,
+            show_active_window: true,
+            show_clock: true,
+            show_cpu: true,
+            show_ram: true,
+            show_network: true,
+            show_battery: true,
+            show_power_button: true,
+        }
+    }
+}
+
+impl TopBarConfig {
+    pub fn normalize(&mut self) {
+        self.style = choice_str(&self.style, VALID_TOPBAR_STYLES, "floating_pill");
+        self.position = choice_str(&self.position, VALID_TOPBAR_POSITIONS, "top");
+        self.height = self.height.clamp(28, 44);
+        self.opacity = self.opacity.clamp(60, 255);
+    }
+
+    pub fn from_json(v: &Value) -> Self {
+        let def = Self::default();
+        let Some(obj) = v.as_object() else {
+            return def;
+        };
+        Self {
+            enabled: coerce_bool(obj.get("enabled"), def.enabled),
+            style: choice(obj.get("style"), VALID_TOPBAR_STYLES, &def.style),
+            position: choice(obj.get("position"), VALID_TOPBAR_POSITIONS, &def.position),
+            height: clamp_i64(obj.get("height"), 28, 44, def.height),
+            opacity: clamp_i64(obj.get("opacity"), 60, 255, def.opacity),
+            reserve_screen_space: coerce_bool(
+                obj.get("reserve_screen_space"),
+                def.reserve_screen_space,
+            ),
+            show_workspaces: coerce_bool(obj.get("show_workspaces"), def.show_workspaces),
+            show_active_window: coerce_bool(obj.get("show_active_window"), def.show_active_window),
+            show_clock: coerce_bool(obj.get("show_clock"), def.show_clock),
+            show_cpu: coerce_bool(obj.get("show_cpu"), def.show_cpu),
+            show_ram: coerce_bool(obj.get("show_ram"), def.show_ram),
+            show_network: coerce_bool(obj.get("show_network"), def.show_network),
+            show_battery: coerce_bool(obj.get("show_battery"), def.show_battery),
+            show_power_button: coerce_bool(obj.get("show_power_button"), def.show_power_button),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LinuxDetailsConfig {
+    pub rofi_enabled: bool,
+    pub rofi_hotkey: String,
+    pub hyprland_borders_enabled: bool,
+    pub border_color: String,
+    pub inactive_border_color: String,
+    pub window_corners: String,
+    pub picom_opacity_enabled: bool,
+    pub inactive_window_opacity: i32,
+    pub tiling_enabled: bool,
+    pub tiling_gap: i32,
+    pub winuxfetch_enabled: bool,
+    pub winuxfetch_position: String,
+    pub winuxfetch_opacity: i32,
+    pub winuxfetch_click_through: bool,
+}
+
+impl Default for LinuxDetailsConfig {
+    fn default() -> Self {
+        Self {
+            rofi_enabled: true,
+            rofi_hotkey: "Alt+Space".to_string(),
+            hyprland_borders_enabled: false,
+            border_color: "#7c5cff".to_string(),
+            inactive_border_color: "#2a2f45".to_string(),
+            window_corners: "round".to_string(),
+            picom_opacity_enabled: false,
+            inactive_window_opacity: 92,
+            tiling_enabled: false,
+            tiling_gap: 12,
+            winuxfetch_enabled: false,
+            winuxfetch_position: "top_right".to_string(),
+            winuxfetch_opacity: 205,
+            winuxfetch_click_through: false,
+        }
+    }
+}
+
+impl LinuxDetailsConfig {
+    pub fn normalize(&mut self) {
+        if self.rofi_hotkey.trim().is_empty() {
+            self.rofi_hotkey = "Alt+Space".to_string();
+        } else {
+            self.rofi_hotkey = self.rofi_hotkey.trim().to_string();
+        }
+        self.border_color = hex_color_str(&self.border_color, "#7c5cff");
+        self.inactive_border_color = hex_color_str(&self.inactive_border_color, "#2a2f45");
+        self.window_corners = choice_str(&self.window_corners, VALID_CORNERS, "round");
+        self.inactive_window_opacity = self.inactive_window_opacity.clamp(70, 100);
+        self.tiling_gap = self.tiling_gap.clamp(0, 28);
+        self.winuxfetch_position =
+            choice_str(&self.winuxfetch_position, VALID_FETCH_POSITIONS, "top_right");
+        self.winuxfetch_opacity = self.winuxfetch_opacity.clamp(80, 255);
+    }
+
+    pub fn from_json(v: &Value) -> Self {
+        let def = Self::default();
+        let Some(obj) = v.as_object() else {
+            return def;
+        };
+        Self {
+            rofi_enabled: coerce_bool(obj.get("rofi_enabled"), def.rofi_enabled),
+            rofi_hotkey: coerce_str(obj.get("rofi_hotkey"), &def.rofi_hotkey),
+            hyprland_borders_enabled: coerce_bool(
+                obj.get("hyprland_borders_enabled"),
+                def.hyprland_borders_enabled,
+            ),
+            border_color: hex_color(obj.get("border_color"), &def.border_color),
+            inactive_border_color: hex_color(
+                obj.get("inactive_border_color"),
+                &def.inactive_border_color,
+            ),
+            window_corners: choice(obj.get("window_corners"), VALID_CORNERS, &def.window_corners),
+            picom_opacity_enabled: coerce_bool(
+                obj.get("picom_opacity_enabled"),
+                def.picom_opacity_enabled,
+            ),
+            inactive_window_opacity: clamp_i64(
+                obj.get("inactive_window_opacity"),
+                70,
+                100,
+                def.inactive_window_opacity,
+            ),
+            tiling_enabled: coerce_bool(obj.get("tiling_enabled"), def.tiling_enabled),
+            tiling_gap: clamp_i64(obj.get("tiling_gap"), 0, 28, def.tiling_gap),
+            winuxfetch_enabled: coerce_bool(obj.get("winuxfetch_enabled"), def.winuxfetch_enabled),
+            winuxfetch_position: choice(
+                obj.get("winuxfetch_position"),
+                VALID_FETCH_POSITIONS,
+                &def.winuxfetch_position,
+            ),
+            winuxfetch_opacity: clamp_i64(
+                obj.get("winuxfetch_opacity"),
+                80,
+                255,
+                def.winuxfetch_opacity,
+            ),
+            winuxfetch_click_through: coerce_bool(
+                obj.get("winuxfetch_click_through"),
+                def.winuxfetch_click_through,
+            ),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SystemConfig {
+    pub accent_color: String,
+    pub start_with_windows: bool,
+    pub start_minimized: bool,
+    pub keep_changes_on_exit: bool,
+}
+
+impl Default for SystemConfig {
+    fn default() -> Self {
+        Self {
+            accent_color: "#7c5cff".to_string(),
+            start_with_windows: false,
+            start_minimized: false,
+            keep_changes_on_exit: false,
+        }
+    }
+}
+
+impl SystemConfig {
+    pub fn normalize(&mut self) {
+        self.accent_color = hex_color_str(&self.accent_color, "#7c5cff");
+    }
+
+    pub fn from_json(v: &Value) -> Self {
+        let def = Self::default();
+        let Some(obj) = v.as_object() else {
+            return def;
+        };
+        Self {
+            accent_color: hex_color(obj.get("accent_color"), &def.accent_color),
+            start_with_windows: coerce_bool(obj.get("start_with_windows"), def.start_with_windows),
+            start_minimized: coerce_bool(obj.get("start_minimized"), def.start_minimized),
+            keep_changes_on_exit: coerce_bool(
+                obj.get("keep_changes_on_exit"),
+                def.keep_changes_on_exit,
+            ),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WinuxConfig {
+    pub active_preset: String,
+    pub shutdown_fx: ShutdownFxConfig,
+    pub taskbar: TaskbarConfig,
+    pub top_bar: TopBarConfig,
+    pub linux_details: LinuxDetailsConfig,
+    pub system: SystemConfig,
+}
+
+impl Default for WinuxConfig {
+    fn default() -> Self {
+        Self {
+            active_preset: "cosmic_black_hole".to_string(),
+            shutdown_fx: ShutdownFxConfig::default(),
+            taskbar: TaskbarConfig::default(),
+            top_bar: TopBarConfig::default(),
+            linux_details: LinuxDetailsConfig::default(),
+            system: SystemConfig::default(),
+        }
+    }
+}
+
+impl WinuxConfig {
+    pub fn normalize(&mut self) {
+        if self.active_preset.trim().is_empty() {
+            self.active_preset = "custom".to_string();
+        } else {
+            self.active_preset = self.active_preset.trim().to_string();
+        }
+        self.shutdown_fx.normalize();
+        self.taskbar.normalize();
+        self.top_bar.normalize();
+        self.linux_details.normalize();
+        self.system.normalize();
+    }
+
+    pub fn from_json_value(value: &Value) -> Self {
+        let Some(obj) = value.as_object() else {
+            let mut cfg = Self::default();
+            cfg.normalize();
+            return cfg;
+        };
+        let mut cfg = Self {
+            active_preset: coerce_str(obj.get("active_preset"), "custom"),
+            shutdown_fx: obj
+                .get("shutdown_fx")
+                .map(ShutdownFxConfig::from_json)
+                .unwrap_or_default(),
+            taskbar: obj
+                .get("taskbar")
+                .map(TaskbarConfig::from_json)
+                .unwrap_or_default(),
+            top_bar: obj
+                .get("top_bar")
+                .map(TopBarConfig::from_json)
+                .unwrap_or_default(),
+            linux_details: obj
+                .get("linux_details")
+                .map(LinuxDetailsConfig::from_json)
+                .unwrap_or_default(),
+            system: obj
+                .get("system")
+                .map(SystemConfig::from_json)
+                .unwrap_or_default(),
+        };
+        cfg.normalize();
+        cfg
+    }
+}
+
+pub fn get_config_dir() -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            return PathBuf::from(appdata).join("Winux");
+        }
+    }
+    if let Some(cfg_dir) = dirs::config_dir() {
+        return cfg_dir.join("winux");
+    }
+    PathBuf::from(".winux")
+}
+
+pub fn get_default_config_path() -> PathBuf {
+    get_config_dir().join("config.json")
+}
+
+pub fn get_backup_state_path() -> PathBuf {
+    get_config_dir().join("backup_state.json")
+}
+
+pub fn load_config(path: Option<&Path>) -> WinuxConfig {
+    let default_path = get_default_config_path();
+    let target = path.unwrap_or(&default_path);
+    let Ok(content) = fs::read_to_string(target) else {
+        let mut cfg = WinuxConfig::default();
+        cfg.normalize();
+        return cfg;
+    };
+    let Ok(value) = serde_json::from_str::<Value>(&content) else {
+        let mut cfg = WinuxConfig::default();
+        cfg.normalize();
+        return cfg;
+    };
+    WinuxConfig::from_json_value(&value)
+}
+
+pub fn save_config(cfg: &WinuxConfig, path: Option<&Path>) -> Result<PathBuf, String> {
+    let default_path = get_default_config_path();
+    let target = path.unwrap_or(&default_path).to_path_buf();
+    let mut normalized = cfg.clone();
+    normalized.normalize();
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("No se pudo crear directorio: {e}"))?;
+    }
+    let json = serde_json::to_string_pretty(&normalized)
+        .map_err(|e| format!("Error al serializar JSON: {e}"))?;
+    fs::write(&target, json).map_err(|e| format!("Error al escribir configuración: {e}"))?;
+    Ok(target)
+}
+
+pub fn export_profile(cfg: &WinuxConfig, path: &Path) -> Result<PathBuf, String> {
+    save_config(cfg, Some(path))
+}
+
+pub fn import_profile(path: &Path) -> Result<WinuxConfig, String> {
+    let content = fs::read_to_string(path).map_err(|e| format!("No se pudo leer perfil: {e}"))?;
+    let value: Value =
+        serde_json::from_str(&content).map_err(|e| format!("JSON inválido: {e}"))?;
+    if !value.is_object() {
+        return Err("El archivo de perfil no contiene un objeto JSON válido.".to_string());
+    }
+    Ok(WinuxConfig::from_json_value(&value))
+}
+
+#[derive(Debug, Clone)]
+pub struct PresetMeta {
+    pub key: &'static str,
+    pub name: &'static str,
+    pub subtitle: &'static str,
+    pub colors: [&'static str; 3],
+    pub config: WinuxConfig,
+}
+
+pub fn all_presets() -> Vec<PresetMeta> {
+    vec![
+        PresetMeta {
+            key: "windows_classic",
+            name: "Windows Clásico / Restaurar",
+            subtitle: "Estilo limpio de fábrica sin barras ni efectos extra",
+            colors: ["#0078d4", "#1f2937", "#60a5fa"],
+            config: WinuxConfig {
+                active_preset: "windows_classic".to_string(),
+                shutdown_fx: ShutdownFxConfig {
+                    animation: "black_hole".to_string(),
+                    black_hole_palette: "blue_star".to_string(),
+                    duration_seconds: 2.8,
+                    intensity: 1.0,
+                    ..Default::default()
+                },
+                taskbar: TaskbarConfig {
+                    enabled: false,
+                    style: "default".to_string(),
+                    dynamic_on_maximize: false,
+                    floating_dock: false,
+                    alignment: "center".to_string(),
+                    hide_search: false,
+                    hide_task_view: false,
+                    hide_widgets: false,
+                    ..Default::default()
+                },
+                top_bar: TopBarConfig {
+                    enabled: false,
+                    ..Default::default()
+                },
+                linux_details: LinuxDetailsConfig {
+                    rofi_enabled: true,
+                    hyprland_borders_enabled: false,
+                    picom_opacity_enabled: false,
+                    tiling_enabled: false,
+                    winuxfetch_enabled: false,
+                    window_corners: "default".to_string(),
+                    ..Default::default()
+                },
+                system: SystemConfig {
+                    accent_color: "#3b82f6".to_string(),
+                    ..Default::default()
+                },
+            },
+        },
+        PresetMeta {
+            key: "cosmic_black_hole",
+            name: "Agujero Negro Cósmico",
+            subtitle: "Gargantúa dorado, dock acrílico y lanzador Rofi",
+            colors: ["#f59e0b", "#7c5cff", "#0d0f18"],
+            config: WinuxConfig {
+                active_preset: "cosmic_black_hole".to_string(),
+                shutdown_fx: ShutdownFxConfig {
+                    animation: "black_hole".to_string(),
+                    black_hole_palette: "interstellar".to_string(),
+                    duration_seconds: 3.4,
+                    intensity: 1.35,
+                    play_sound: true,
+                    render_mode: "gpu".to_string(),
+                    ..Default::default()
+                },
+                taskbar: TaskbarConfig {
+                    enabled: true,
+                    style: "acrylic".to_string(),
+                    dynamic_on_maximize: true,
+                    maximized_style: "solid".to_string(),
+                    color: "#11111b".to_string(),
+                    opacity: 175,
+                    floating_dock: true,
+                    dock_margin_percent: 12,
+                    dock_corner_radius: 18,
+                    alignment: "center".to_string(),
+                    hide_widgets: true,
+                    ..Default::default()
+                },
+                top_bar: TopBarConfig {
+                    enabled: true,
+                    style: "floating_pill".to_string(),
+                    position: "top".to_string(),
+                    height: 34,
+                    opacity: 205,
+                    ..Default::default()
+                },
+                linux_details: LinuxDetailsConfig {
+                    rofi_enabled: true,
+                    hyprland_borders_enabled: true,
+                    border_color: "#f59e0b".to_string(),
+                    inactive_border_color: "#2a2f45".to_string(),
+                    window_corners: "round".to_string(),
+                    picom_opacity_enabled: false,
+                    winuxfetch_enabled: false,
+                    ..Default::default()
+                },
+                system: SystemConfig {
+                    accent_color: "#f59e0b".to_string(),
+                    ..Default::default()
+                },
+            },
+        },
+        PresetMeta {
+            key: "supernova_ultra",
+            name: "Supernova Ultra (GPU v1.1)",
+            subtitle: "Supernova Cósmica WGSL, dock acrílico neón y HUD FPS en vivo",
+            colors: ["#00f0ff", "#ff4d94", "#090b16"],
+            config: WinuxConfig {
+                active_preset: "supernova_ultra".to_string(),
+                shutdown_fx: ShutdownFxConfig {
+                    animation: "supernova".to_string(),
+                    black_hole_palette: "cosmic_violet".to_string(),
+                    duration_seconds: 3.6,
+                    intensity: 1.5,
+                    play_sound: true,
+                    render_mode: "gpu".to_string(),
+                    show_fps: true,
+                    ..Default::default()
+                },
+                taskbar: TaskbarConfig {
+                    enabled: true,
+                    style: "acrylic".to_string(),
+                    dynamic_on_maximize: true,
+                    maximized_style: "blur".to_string(),
+                    color: "#090b16".to_string(),
+                    opacity: 165,
+                    floating_dock: true,
+                    dock_margin_percent: 14,
+                    dock_corner_radius: 20,
+                    alignment: "center".to_string(),
+                    hide_search: true,
+                    hide_widgets: true,
+                    ..Default::default()
+                },
+                top_bar: TopBarConfig {
+                    enabled: true,
+                    style: "floating_pill".to_string(),
+                    position: "top".to_string(),
+                    height: 34,
+                    opacity: 215,
+                    show_workspaces: true,
+                    show_cpu: true,
+                    show_ram: true,
+                    show_network: true,
+                    ..Default::default()
+                },
+                linux_details: LinuxDetailsConfig {
+                    rofi_enabled: true,
+                    hyprland_borders_enabled: true,
+                    border_color: "#00f0ff".to_string(),
+                    inactive_border_color: "#1e223d".to_string(),
+                    window_corners: "round".to_string(),
+                    picom_opacity_enabled: false,
+                    tiling_enabled: true,
+                    tiling_gap: 10,
+                    winuxfetch_enabled: true,
+                    winuxfetch_position: "top_right".to_string(),
+                    winuxfetch_opacity: 200,
+                    ..Default::default()
+                },
+                system: SystemConfig {
+                    accent_color: "#00d4ff".to_string(),
+                    ..Default::default()
+                },
+            },
+        },
+        PresetMeta {
+            key: "hyprland_neon",
+            name: "Hyprland Neon (Linux Rice)",
+            subtitle: "Islas superiores, bordes neón, Picom, tiling y WinuxFetch",
+            colors: ["#7c5cff", "#00f0ff", "#11111b"],
+            config: WinuxConfig {
+                active_preset: "hyprland_neon".to_string(),
+                shutdown_fx: ShutdownFxConfig {
+                    animation: "black_hole".to_string(),
+                    black_hole_palette: "cosmic_violet".to_string(),
+                    duration_seconds: 3.2,
+                    intensity: 1.45,
+                    ..Default::default()
+                },
+                taskbar: TaskbarConfig {
+                    enabled: true,
+                    style: "transparent".to_string(),
+                    dynamic_on_maximize: true,
+                    maximized_style: "blur".to_string(),
+                    color: "#0d0f18".to_string(),
+                    opacity: 140,
+                    floating_dock: true,
+                    dock_margin_percent: 16,
+                    dock_corner_radius: 20,
+                    alignment: "center".to_string(),
+                    hide_search: true,
+                    hide_task_view: true,
+                    hide_widgets: true,
+                    ..Default::default()
+                },
+                top_bar: TopBarConfig {
+                    enabled: true,
+                    style: "islands".to_string(),
+                    position: "top".to_string(),
+                    height: 36,
+                    opacity: 220,
+                    show_workspaces: true,
+                    show_cpu: true,
+                    show_ram: true,
+                    show_network: true,
+                    ..Default::default()
+                },
+                linux_details: LinuxDetailsConfig {
+                    rofi_enabled: true,
+                    hyprland_borders_enabled: true,
+                    border_color: "#7c5cff".to_string(),
+                    inactive_border_color: "#24273a".to_string(),
+                    window_corners: "round".to_string(),
+                    picom_opacity_enabled: true,
+                    inactive_window_opacity: 90,
+                    tiling_enabled: true,
+                    tiling_gap: 12,
+                    winuxfetch_enabled: true,
+                    winuxfetch_position: "top_right".to_string(),
+                    winuxfetch_opacity: 205,
+                    ..Default::default()
+                },
+                system: SystemConfig {
+                    accent_color: "#7c5cff".to_string(),
+                    ..Default::default()
+                },
+            },
+        },
+        PresetMeta {
+            key: "arch_minimal",
+            name: "Arch Minimal / TTY",
+            subtitle: "Apagado systemd, barra fina sólida y esquinas cuadradas",
+            colors: ["#1793d1", "#10141d", "#94a3b8"],
+            config: WinuxConfig {
+                active_preset: "arch_minimal".to_string(),
+                shutdown_fx: ShutdownFxConfig {
+                    animation: "systemd_linux".to_string(),
+                    systemd_distro: "Arch Linux".to_string(),
+                    duration_seconds: 3.5,
+                    intensity: 1.0,
+                    play_sound: false,
+                    ..Default::default()
+                },
+                taskbar: TaskbarConfig {
+                    enabled: true,
+                    style: "solid".to_string(),
+                    dynamic_on_maximize: true,
+                    maximized_style: "solid".to_string(),
+                    color: "#0f111a".to_string(),
+                    opacity: 235,
+                    floating_dock: false,
+                    alignment: "left".to_string(),
+                    size: "small".to_string(),
+                    hide_search: true,
+                    hide_task_view: true,
+                    hide_widgets: true,
+                    ..Default::default()
+                },
+                top_bar: TopBarConfig {
+                    enabled: true,
+                    style: "full_bar".to_string(),
+                    position: "top".to_string(),
+                    height: 30,
+                    opacity: 235,
+                    ..Default::default()
+                },
+                linux_details: LinuxDetailsConfig {
+                    rofi_enabled: true,
+                    hyprland_borders_enabled: true,
+                    border_color: "#1793d1".to_string(),
+                    inactive_border_color: "#1f2937".to_string(),
+                    window_corners: "square".to_string(),
+                    tiling_enabled: true,
+                    tiling_gap: 8,
+                    winuxfetch_enabled: true,
+                    winuxfetch_position: "bottom_right".to_string(),
+                    winuxfetch_opacity: 215,
+                    ..Default::default()
+                },
+                system: SystemConfig {
+                    accent_color: "#1793d1".to_string(),
+                    ..Default::default()
+                },
+            },
+        },
+        PresetMeta {
+            key: "retro_crt",
+            name: "Retro CRT Cyber",
+            subtitle: "TV de tubo al apagar, verde fósforo y HUD retro",
+            colors: ["#22c55e", "#ef4444", "#090d12"],
+            config: WinuxConfig {
+                active_preset: "retro_crt".to_string(),
+                shutdown_fx: ShutdownFxConfig {
+                    animation: "crt_tv".to_string(),
+                    duration_seconds: 2.4,
+                    intensity: 1.3,
+                    play_sound: true,
+                    ..Default::default()
+                },
+                taskbar: TaskbarConfig {
+                    enabled: true,
+                    style: "blur".to_string(),
+                    dynamic_on_maximize: true,
+                    maximized_style: "solid".to_string(),
+                    color: "#091310".to_string(),
+                    opacity: 190,
+                    floating_dock: true,
+                    dock_margin_percent: 10,
+                    dock_corner_radius: 12,
+                    alignment: "center".to_string(),
+                    hide_widgets: true,
+                    ..Default::default()
+                },
+                top_bar: TopBarConfig {
+                    enabled: true,
+                    style: "floating_pill".to_string(),
+                    position: "top".to_string(),
+                    height: 32,
+                    opacity: 220,
+                    ..Default::default()
+                },
+                linux_details: LinuxDetailsConfig {
+                    rofi_enabled: true,
+                    hyprland_borders_enabled: true,
+                    border_color: "#22c55e".to_string(),
+                    inactive_border_color: "#183024".to_string(),
+                    window_corners: "round_small".to_string(),
+                    winuxfetch_enabled: true,
+                    winuxfetch_position: "top_right".to_string(),
+                    winuxfetch_opacity: 215,
+                    ..Default::default()
+                },
+                system: SystemConfig {
+                    accent_color: "#22c55e".to_string(),
+                    ..Default::default()
+                },
+            },
+        },
+    ]
+}
+
+pub fn presets_map() -> HashMap<&'static str, PresetMeta> {
+    all_presets().into_iter().map(|p| (p.key, p)).collect()
+}
+
+pub fn get_preset_config(preset_key: &str) -> Result<WinuxConfig, String> {
+    all_presets()
+        .into_iter()
+        .find(|p| p.key == preset_key)
+        .map(|p| p.config)
+        .ok_or_else(|| format!("Perfil desconocido: {preset_key}"))
+}
