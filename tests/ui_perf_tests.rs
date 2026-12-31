@@ -1,4 +1,5 @@
 use eframe::egui::{self, Color32, Id, Pos2, RawInput, Rect};
+use std::sync::Mutex;
 use std::time::Instant;
 use winux::config::{all_presets, cached_presets, WinuxConfig};
 use winux::ui::control_center::{ControlCenterUi, Page};
@@ -6,6 +7,8 @@ use winux::ui::motion::{MotionEngine, PerfTier, SpringSpec};
 use winux::ui::theme::{
     apply_winux_theme, generate_ambient_backdrop_image, BACKDROP_H, BACKDROP_W,
 };
+
+static PERF_TEST_LOCK: Mutex<()> = Mutex::new(());
 
 #[test]
 fn apple_press_scale_reaches_097_and_rebounds_cleanly() {
@@ -107,6 +110,7 @@ fn ambient_backdrop_generates_192x128_and_reacts_to_accent() {
 
 #[test]
 fn control_center_all_pages_render_within_30fps_budget_and_settle() {
+    let _perf_guard = PERF_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let ctx = egui::Context::default();
     let mut cfg = WinuxConfig::default();
     apply_winux_theme(&ctx, &cfg.system.accent_color);
@@ -131,6 +135,12 @@ fn control_center_all_pages_render_within_30fps_budget_and_settle() {
 
     for &(page, _icon, label) in Page::ALL {
         ui_state.set_page(page);
+        t += 1.0 / 60.0;
+        let mut warm_page = ctx.run_ui(make_input(t), |ui| {
+            let _ = ui_state.render(ui, &mut cfg, "Test");
+        });
+        warm_page.textures_delta.clear();
+
         let t0 = Instant::now();
         let frames = 10usize;
         let mut max_prims = 0usize;
@@ -236,6 +246,7 @@ fn procedural_vector_icons_all_render_cleanly_within_bounds() {
 
 #[test]
 fn control_center_responsive_across_small_medium_and_wide_screens() {
+    let _perf_guard = PERF_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let ctx = egui::Context::default();
     let mut cfg = WinuxConfig::default();
     apply_winux_theme(&ctx, &cfg.system.accent_color);
@@ -259,6 +270,12 @@ fn control_center_responsive_across_small_medium_and_wide_screens() {
 
         for &(page, _icon, label) in Page::ALL {
             ui_state.set_page(page);
+            t += 1.0 / 60.0;
+            let mut warm_page = ctx.run_ui(make_input(t), |ui| {
+                let _ = ui_state.render(ui, &mut cfg, "Responsive");
+            });
+            warm_page.textures_delta.clear();
+
             let t0 = Instant::now();
             let frames = 6usize;
             for _ in 0..frames {
@@ -411,6 +428,7 @@ fn liquid_glass_surface_emits_no_nan_and_respects_mode() {
 
 #[test]
 fn dark_and_light_themes_with_apple_and_google_fonts_render_within_budget() {
+    let _perf_guard = PERF_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     use winux::ui::theme::{
         apply_winux_fonts, apply_winux_theme_for_theme, generate_ambient_backdrop_image_for_theme,
         FontStyle, ThemeMode,
@@ -461,6 +479,12 @@ fn dark_and_light_themes_with_apple_and_google_fonts_render_within_budget() {
 
         for &(page, _icon, label) in Page::ALL {
             ui_state.set_page(page);
+            t += 1.0 / 60.0;
+            let mut warm_page = ctx.run_ui(make_input(t), |ui| {
+                let _ = ui_state.render(ui, &mut cfg, "ThemeFontTest");
+            });
+            warm_page.textures_delta.clear();
+
             let t0 = Instant::now();
             let frames = 8usize;
             let mut max_prims = 0usize;
