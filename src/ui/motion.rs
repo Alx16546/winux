@@ -57,6 +57,42 @@ impl PerfTier {
     }
 }
 
+/// User-selectable visual rendering mode balancing Liquid Glass optics vs flat speed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UiQualityMode {
+    Quality,
+    Performance,
+}
+
+impl UiQualityMode {
+    pub fn from_key(key: &str) -> Self {
+        if key == "performance" {
+            Self::Performance
+        } else {
+            Self::Quality
+        }
+    }
+
+    pub fn as_key(self) -> &'static str {
+        match self {
+            Self::Quality => "quality",
+            Self::Performance => "performance",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Quality => "Modo Calidad",
+            Self::Performance => "Modo Rendimiento",
+        }
+    }
+
+    #[inline]
+    pub fn is_quality(self) -> bool {
+        matches!(self, Self::Quality)
+    }
+}
+
 /// Computed per-widget hover/press/scale/flash animation state.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct InteractionAnim {
@@ -151,6 +187,7 @@ pub struct MotionEngine {
     any_active: bool,
     ema_frame_ms: f32,
     perf_tier: PerfTier,
+    quality_mode: UiQualityMode,
     elapsed_time: f64,
 }
 
@@ -170,6 +207,7 @@ impl MotionEngine {
             any_active: false,
             ema_frame_ms: 12.0,
             perf_tier: PerfTier::Full,
+            quality_mode: UiQualityMode::Quality,
             elapsed_time: 0.0,
         }
     }
@@ -377,6 +415,16 @@ impl MotionEngine {
     #[inline]
     pub fn perf_tier(&self) -> PerfTier {
         self.perf_tier
+    }
+
+    #[inline]
+    pub fn set_quality_mode(&mut self, mode: UiQualityMode) {
+        self.quality_mode = mode;
+    }
+
+    #[inline]
+    pub fn quality_mode(&self) -> UiQualityMode {
+        self.quality_mode
     }
 
     #[inline]

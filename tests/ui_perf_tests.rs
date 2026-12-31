@@ -110,7 +110,7 @@ fn control_center_all_pages_render_within_30fps_budget_and_settle() {
     apply_winux_theme(&ctx, &cfg.system.accent_color);
 
     let mut ui_state = ControlCenterUi::default();
-    ui_state.show_toast("Toast de prueba alpha 1.3.1");
+    ui_state.show_toast("Toast de prueba alpha 1.3.2");
     ui_state.confirm_restore_modal = false;
 
     let make_input = |time: f64| RawInput {
@@ -194,7 +194,7 @@ fn cached_presets_matches_all_presets_and_reuses_slice() {
 fn procedural_vector_icons_all_render_cleanly_within_bounds() {
     use winux::ui::icons::{paint_icon, Icon};
 
-    assert_eq!(Icon::ALL.len(), 24);
+    assert_eq!(Icon::ALL.len(), 26);
     let ctx = egui::Context::default();
     for &sz in &[14.0f32, 20.0, 32.0] {
         for &icon in Icon::ALL {
@@ -328,6 +328,158 @@ fn setting_card_hover_settles_without_oscillation() {
     assert!(
         !motion.has_active_animations(),
         "setting_card hover spring oscillated instead of settling while hovered"
+    );
+}
+
+#[test]
+fn liquid_glass_surface_emits_no_nan_and_respects_mode() {
+    use winux::ui::motion::UiQualityMode;
+    use winux::ui::widgets::{build_glass_surface_shapes, GlassSurfaceSpec};
+
+    let rect = Rect::from_min_size(Pos2::new(10.0, 10.0), egui::vec2(260.0, 110.0));
+    let spec = GlassSurfaceSpec {
+        fill: Color32::from_rgba_unmultiplied(255, 255, 255, 20),
+        border: Color32::from_rgba_unmultiplied(255, 255, 255, 50),
+        border_width: 1.0,
+        radius: 16,
+        specular_alpha: 200,
+        glow_color: Some(Color32::from_rgb(0, 212, 255)),
+        glow_alpha: 30,
+        glow_blur: 14.0,
+    };
+
+    let perf_shapes = build_glass_surface_shapes(
+        rect,
+        GlassSurfaceSpec {
+            fill: spec.fill,
+            border: spec.border,
+            border_width: spec.border_width,
+            radius: spec.radius,
+            specular_alpha: spec.specular_alpha,
+            glow_color: spec.glow_color,
+            glow_alpha: spec.glow_alpha,
+            glow_blur: spec.glow_blur,
+        },
+        UiQualityMode::Performance,
+        PerfTier::Full,
+    );
+    assert_eq!(
+        perf_shapes.len(),
+        1,
+        "Performance mode must emit exactly 1 flat RectShape"
+    );
+
+    let qual_shapes = build_glass_surface_shapes(
+        rect,
+        spec,
+        UiQualityMode::Quality,
+        PerfTier::Full,
+    );
+    assert_eq!(
+        qual_shapes.len(),
+        4,
+        "Quality mode should emit shadow + body + volumetric glaze + curved specular rim"
+    );
+
+    let ctx = egui::Context::default();
+    let raw = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(320.0, 160.0))),
+        ..Default::default()
+    };
+    let mut out = ctx.run_ui(raw, |ui| {
+        for sh in qual_shapes.iter().cloned() {
+            ui.painter().add(sh);
+        }
+    });
+    out.textures_delta.clear();
+    let prims = ctx.tessellate(out.shapes, out.pixels_per_point);
+    assert!(!prims.is_empty());
+    for clipped in &prims {
+        if let egui::epaint::Primitive::Mesh(mesh) = &clipped.primitive {
+            for v in &mesh.vertices {
+                assert!(
+                    v.pos.x.is_finite() && v.pos.y.is_finite(),
+                    "Liquid Glass mesh emitted non-finite vertex: {:?}",
+                    v.pos
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn quality_and_performance_modes_render_within_budget_and_differ() {
+    use winux::ui::motion::UiQualityMode;
+    use winux::ui::theme::apply_winux_theme_for_mode;
+
+    let measure_mode = |mode: UiQualityMode| -> (usize, usize) {
+        let ctx = egui::Context::default();
+        let mut cfg = WinuxConfig::default();
+        cfg.system.ui_mode = mode.as_key().to_string();
+        apply_winux_theme_for_mode(&ctx, &cfg.system.accent_color, mode);
+        let mut ui_state = ControlCenterUi::default();
+
+        let make_input = |time: f64| RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1040.0, 680.0))),
+            time: Some(time),
+            predicted_dt: 1.0 / 60.0,
+            ..Default::default()
+        };
+
+        let mut t = 0.0;
+        let mut warm = ctx.run_ui(make_input(t), |ui| {
+            let _ = ui_state.render(ui, &mut cfg, "ModeTest");
+        });
+        warm.textures_delta.clear();
+
+        let mut total_verts = 0usize;
+        let mut total_indices = 0usize;
+        for &(page, _icon, label) in Page::ALL {
+            ui_state.set_page(page);
+            let t0 = Instant::now();
+            let frames = 8usize;
+            let mut last_prims = Vec::new();
+            for _ in 0..frames {
+                t += 1.0 / 60.0;
+                let mut out = ctx.run_ui(make_input(t), |ui| {
+                    let _ = ui_state.render(ui, &mut cfg, "ModeTest");
+                });
+                out.textures_delta.clear();
+                last_prims = ctx.tessellate(out.shapes, out.pixels_per_point);
+            }
+            let avg_ms = t0.elapsed().as_secs_f64() * 1000.0 / frames as f64;
+            assert!(
+                avg_ms < 25.0,
+                "mode {mode:?} page {label} exceeded 30 FPS budget: {avg_ms:.2} ms/frame"
+            );
+            for clipped in &last_prims {
+                if let egui::epaint::Primitive::Mesh(mesh) = &clipped.primitive {
+                    total_verts += mesh.vertices.len();
+                    total_indices += mesh.indices.len();
+                }
+            }
+        }
+
+        ui_state.advance_page_elapsed(5.0);
+        for _ in 0..120 {
+            t += 1.0 / 60.0;
+            let mut idle_out = ctx.run_ui(make_input(t), |ui| {
+                let _ = ui_state.render(ui, &mut cfg, "ModeTest");
+            });
+            idle_out.textures_delta.clear();
+        }
+        assert!(
+            !ui_state.motion().has_active_animations(),
+            "mode {mode:?} must settle to idle"
+        );
+        (total_verts, total_indices)
+    };
+
+    let (perf_v, perf_i) = measure_mode(UiQualityMode::Performance);
+    let (qual_v, qual_i) = measure_mode(UiQualityMode::Quality);
+    assert!(
+        perf_v < qual_v && perf_i < qual_i,
+        "Performance mode ({perf_v} verts, {perf_i} idx) should emit strictly less geometry than Quality mode ({qual_v} verts, {qual_i} idx)"
     );
 }
 

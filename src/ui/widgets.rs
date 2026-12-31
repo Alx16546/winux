@@ -1,20 +1,25 @@
 use crate::config::{PresetMeta, TaskbarConfig};
 use crate::ui::icons::{paint_icon, Icon};
-use crate::ui::motion::{ease_out_cubic, EntranceAnim, MotionEngine, PerfTier, SpringSpec};
-use crate::ui::theme::{
-    color32_to_hex, hex_to_color32, lerp_color, multiply_alpha, scale_color, tint_glass,
-    with_alpha, DANGER_RED, GLASS_BORDER, GLASS_BORDER_HOVER, GLASS_CARD_ACTIVE, GLASS_CARD_FILL,
-    GLASS_CARD_HOVER, GLASS_CONTROL_FILL, GLASS_CONTROL_HOVER, GLASS_MODAL_FILL,
-    GLASS_TOAST_FILL, SUCCESS_GREEN, TEXT_MUTED, TEXT_PRIMARY,
+use crate::ui::motion::{
+    ease_out_cubic, EntranceAnim, MotionEngine, PerfTier, SpringSpec, UiQualityMode,
 };
-use eframe::egui::epaint::RectShape;
+use crate::ui::theme::{
+    color32_to_hex, hex_to_color32, lerp_color, multiply_alpha, scale_color,
+    surface_fill_for_mode, tint_glass, with_alpha, BORDER_CONTROL, BORDER_SUBTLE, DANGER_RED,
+    GLASS_BORDER, GLASS_BORDER_HOVER, GLASS_CARD_ACTIVE, GLASS_CARD_FILL, GLASS_CARD_HOVER,
+    GLASS_CONTROL_FILL, GLASS_CONTROL_HOVER, GLASS_MODAL_FILL, GLASS_TOAST_FILL, PERF_CARD_FILL,
+    PERF_CARD_HOVER, PERF_CONTROL_FILL, PERF_CONTROL_HOVER, SUCCESS_GREEN, TEXT_MUTED,
+    TEXT_PRIMARY,
+};
+use eframe::egui::epaint::{Mesh, RectShape, Shape};
 use eframe::egui::{
-    self, Align, Align2, Color32, CornerRadius, FontId, Frame, Key, Layout, Margin, Rect,
+    self, Align, Align2, Color32, CornerRadius, FontId, Frame, Key, Layout, Margin, Pos2, Rect,
     Response, Sense, Shadow, Stroke, StrokeKind, TextureId, Ui, Vec2,
 };
+use std::f32::consts::FRAC_PI_2;
 use std::time::Instant;
 
-/// Parameters for painting a true flat frosted-glass surface with whisper-thin border.
+/// Parameters for painting a Liquid Glass surface (Quality Mode) or crisp flat card (Performance Mode).
 pub struct GlassSurfaceSpec {
     pub fill: Color32,
     pub border: Color32,
@@ -32,37 +37,254 @@ impl Default for GlassSurfaceSpec {
             fill: GLASS_CARD_FILL,
             border: GLASS_BORDER,
             border_width: 1.0,
-            radius: 12,
-            specular_alpha: 0,
+            radius: 14,
+            specular_alpha: 150,
             glow_color: None,
-            glow_alpha: 0,
-            glow_blur: 0.0,
+            glow_alpha: 20,
+            glow_blur: 6.0,
         }
     }
 }
 
-/// Paints a true flat-glass rectangle with an inside hairline border.
-/// Outer neon blur halos and fake-3D top bevel lines are intentionally omitted.
-pub fn paint_glass_surface(
-    painter: &egui::Painter,
+/// Samples a rounded rectangle perimeter clockwise with exact outward unit normals.
+/// Produces `4 * (corner_steps + 1)` samples (e.g. `corner_steps = 5` -> 24 samples).
+fn rounded_rect_perimeter(rect: Rect, radius: f32, corner_steps: usize) -> Vec<(Pos2, Vec2)> {
+    let w = rect.width();
+    let h = rect.height();
+    let r = radius.min(w * 0.5).min(h * 0.5).max(0.0);
+    let steps = corner_steps.max(1);
+    let mut pts = Vec::with_capacity(4 * (steps + 1));
+
+    let corners = [
+        // Top-left (PI -> 1.5*PI)
+        (
+            Pos2::new(rect.left() + r, rect.top() + r),
+            std::f32::consts::PI,
+        ),
+        // Top-right (1.5*PI -> 2*PI)
+        (
+            Pos2::new(rect.right() - r, rect.top() + r),
+            3.0 * FRAC_PI_2,
+        ),
+        // Bottom-right (0 -> 0.5*PI)
+        (Pos2::new(rect.right() - r, rect.bottom() - r), 0.0),
+        // Bottom-left (0.5*PI -> PI)
+        (Pos2::new(rect.left() + r, rect.bottom() - r), FRAC_PI_2),
+    ];
+
+    for (center, start_angle) in corners {
+        for i in 0..=steps {
+            let t = i as f32 / steps as f32;
+            let a = start_angle + t * FRAC_PI_2;
+            let nx = a.cos();
+            let ny = a.sin();
+            let p = Pos2::new(center.x + nx * r, center.y + ny * r);
+            pts.push((p, Vec2::new(nx, ny)));
+        }
+    }
+    pts
+}
+
+/// Builds draw shapes for a Liquid Glass surface (Quality Mode) or a single flat `RectShape` (Performance Mode).
+pub fn build_glass_surface_shapes(
     rect: Rect,
     spec: GlassSurfaceSpec,
+    mode: UiQualityMode,
     perf_tier: PerfTier,
-) {
-    let _ = (
-        spec.specular_alpha,
-        spec.glow_color,
-        spec.glow_alpha,
-        spec.glow_blur,
-        perf_tier,
-    );
+) -> Vec<Shape> {
+    if rect.width() < 4.0 || rect.height() < 4.0 {
+        return Vec::new();
+    }
     let cr = CornerRadius::same(spec.radius);
-    let stroke = if spec.border_width > 0.0 && spec.border.a() > 0 {
+    let base_stroke = if spec.border_width > 0.0 && spec.border.a() > 0 {
         Stroke::new(spec.border_width, spec.border)
     } else {
         Stroke::NONE
     };
-    painter.add(RectShape::new(rect, cr, spec.fill, stroke, StrokeKind::Inside));
+
+    if !mode.is_quality() {
+        return vec![Shape::from(RectShape::new(
+            rect,
+            cr,
+            spec.fill,
+            base_stroke,
+            StrokeKind::Inside,
+        ))];
+    }
+
+    let mut shapes = Vec::with_capacity(4);
+    let min_dim = rect.width().min(rect.height());
+    let radius_f = (spec.radius as f32).min(min_dim * 0.5);
+    let corner_steps = if perf_tier == PerfTier::Full { 5 } else { 3 };
+
+    // 1. Soft floating ambient drop shadow (Quality + Full tier).
+    if spec.glow_blur > 0.5 && perf_tier == PerfTier::Full {
+        let shadow_off = (spec.glow_blur * 0.42).round().clamp(2.0, 12.0) as i8;
+        let shadow_blur = spec.glow_blur.round().clamp(6.0, 28.0) as u8;
+        let shadow_alpha = (spec.glow_blur * 4.2).clamp(28.0, 108.0) as u8;
+        let shadow = Shadow {
+            offset: [0, shadow_off],
+            blur: shadow_blur,
+            spread: 0,
+            color: Color32::from_rgba_unmultiplied(3, 7, 18, shadow_alpha),
+        };
+        shapes.push(Shape::from(shadow.as_shape(rect, cr)));
+    }
+
+    // 2. Frosted translucent crystal body + hairline border.
+    shapes.push(Shape::from(RectShape::new(
+        rect,
+        cr,
+        spec.fill,
+        base_stroke,
+        StrokeKind::Inside,
+    )));
+
+    // 3. Inner volumetric glass glaze (single convex fan Mesh).
+    if spec.glow_alpha > 0 && rect.width() >= 10.0 && rect.height() >= 10.0 {
+        let glaze_rect = rect.shrink(1.0);
+        let glaze_r = (radius_f - 1.0).max(0.0);
+        let perim = rounded_rect_perimeter(glaze_rect, glaze_r, corner_steps);
+        let n_pts = perim.len();
+        if n_pts >= 4 {
+            let mut mesh = Mesh::default();
+            let center_col = Color32::from_rgba_unmultiplied(255, 255, 255, spec.glow_alpha / 4);
+            mesh.colored_vertex(glaze_rect.center(), center_col);
+
+            let light_dir = Vec2::new(-0.66, -0.75);
+            let tint = spec.glow_color.unwrap_or(Color32::from_rgb(56, 130, 246));
+
+            for &(pos, normal) in &perim {
+                let ndl = normal.dot(light_dir);
+                let col = if ndl > 0.0 {
+                    let a = (spec.glow_alpha as f32 * ndl).round().clamp(0.0, 255.0) as u8;
+                    Color32::from_rgba_unmultiplied(255, 255, 255, a)
+                } else {
+                    let depth = (-ndl).clamp(0.0, 1.0);
+                    let a = (spec.glow_alpha as f32 * 0.55 * depth)
+                        .round()
+                        .clamp(0.0, 255.0) as u8;
+                    if spec.glow_color.is_some() {
+                        Color32::from_rgba_unmultiplied(
+                            (tint.r() as f32 * 0.45 + 10.0) as u8,
+                            (tint.g() as f32 * 0.45 + 14.0) as u8,
+                            (tint.b() as f32 * 0.45 + 26.0) as u8,
+                            a,
+                        )
+                    } else {
+                        Color32::from_rgba_unmultiplied(8, 12, 24, a)
+                    }
+                };
+                mesh.colored_vertex(pos, col);
+            }
+
+            for i in 0..n_pts {
+                let next = (i + 1) % n_pts;
+                mesh.indices.push(0);
+                mesh.indices.push((i + 1) as u32);
+                mesh.indices.push((next + 1) as u32);
+            }
+            shapes.push(Shape::mesh(mesh));
+        }
+    }
+
+    // 4. Curved directional Liquid Glass dual-arc specular rim + inner caustic band (single Mesh).
+    if spec.specular_alpha > 0 && rect.width() >= 8.0 && rect.height() >= 8.0 {
+        let perim = rounded_rect_perimeter(rect, radius_f, corner_steps);
+        let n_pts = perim.len();
+        if n_pts >= 4 {
+            let outer_w = 1.45f32.min(min_dim * 0.12).max(0.75);
+            let inner_w = (radius_f * 0.44)
+                .clamp(3.0, 7.0)
+                .min(min_dim * 0.24)
+                .max(outer_w + 0.5);
+            let clamp_box = rect.shrink(0.5);
+            let clamp_pos = |p: Pos2| {
+                Pos2::new(
+                    p.x.clamp(clamp_box.left(), clamp_box.right()),
+                    p.y.clamp(clamp_box.top(), clamp_box.bottom()),
+                )
+            };
+
+            let spec_f = spec.specular_alpha as f32;
+            let primary_dir = Vec2::new(-0.64, -0.77);
+            let counter_dir = Vec2::new(0.64, 0.77);
+            let prism_tr_dir = Vec2::new(0.72, -0.69);
+            let prism_bl_dir = Vec2::new(-0.72, 0.69);
+            let do_prism = perf_tier == PerfTier::Full && spec.glow_color.is_some();
+            let bl_tint = spec
+                .glow_color
+                .map(|c| lerp_color(c, Color32::from_rgb(196, 181, 253), 0.55))
+                .unwrap_or(Color32::from_rgb(196, 181, 253));
+
+            let mut mesh = Mesh::default();
+            mesh.vertices.reserve(n_pts * 3);
+            mesh.indices.reserve(n_pts * 12);
+
+            for &(pos, normal) in &perim {
+                let p1 = normal.dot(primary_dir).max(0.0).powf(2.0);
+                let p2 = normal.dot(counter_dir).max(0.0).powf(2.4) * 0.78;
+                let rim_intensity = (0.12 + p1 + p2).clamp(0.0, 1.0);
+                let rim_alpha = (spec_f * rim_intensity).round().clamp(0.0, 255.0) as u8;
+
+                let (mut rr, mut rg, mut rb) = (255.0f32, 255.0f32, 255.0f32);
+                if do_prism {
+                    let tr_w = normal.dot(prism_tr_dir).max(0.0).powf(1.8) * 0.55;
+                    let bl_w = normal.dot(prism_bl_dir).max(0.0).powf(1.8) * 0.42;
+                    rr = rr * (1.0 - tr_w) + 125.0 * tr_w;
+                    rg = rg * (1.0 - tr_w) + 211.0 * tr_w;
+                    rb = rb * (1.0 - tr_w) + 252.0 * tr_w;
+
+                    rr = rr * (1.0 - bl_w) + bl_tint.r() as f32 * bl_w;
+                    rg = rg * (1.0 - bl_w) + bl_tint.g() as f32 * bl_w;
+                    rb = rb * (1.0 - bl_w) + bl_tint.b() as f32 * bl_w;
+                }
+                let rim_r = rr.round().clamp(0.0, 255.0) as u8;
+                let rim_g = rg.round().clamp(0.0, 255.0) as u8;
+                let rim_b = rb.round().clamp(0.0, 255.0) as u8;
+
+                let outer_col = Color32::from_rgba_unmultiplied(rim_r, rim_g, rim_b, rim_alpha);
+                let mid_alpha = (spec_f * 0.24 * rim_intensity).round().clamp(0.0, 255.0) as u8;
+                let mid_col = Color32::from_rgba_unmultiplied(rim_r, rim_g, rim_b, mid_alpha);
+                let inner_col = Color32::from_rgba_unmultiplied(rim_r, rim_g, rim_b, 0);
+
+                mesh.colored_vertex(clamp_pos(pos), outer_col);
+                mesh.colored_vertex(clamp_pos(pos - normal * outer_w), mid_col);
+                mesh.colored_vertex(clamp_pos(pos - normal * inner_w), inner_col);
+            }
+
+            for i in 0..n_pts {
+                let next = (i + 1) % n_pts;
+                let a0 = (i * 3) as u32;
+                let a1 = a0 + 1;
+                let a2 = a0 + 2;
+                let b0 = (next * 3) as u32;
+                let b1 = b0 + 1;
+                let b2 = b0 + 2;
+
+                // Outer crisp specular rim quad
+                mesh.indices.extend_from_slice(&[a0, b0, b1, a0, b1, a1]);
+                // Inner soft caustic refraction fade quad
+                mesh.indices.extend_from_slice(&[a1, b1, b2, a1, b2, a2]);
+            }
+            shapes.push(Shape::mesh(mesh));
+        }
+    }
+
+    shapes
+}
+
+/// Paints a Liquid Glass surface (Quality Mode) or crisp flat rectangle (Performance Mode).
+pub fn paint_glass_surface(
+    painter: &egui::Painter,
+    rect: Rect,
+    spec: GlassSurfaceSpec,
+    mode: UiQualityMode,
+    perf_tier: PerfTier,
+) {
+    for shape in build_glass_surface_shapes(rect, spec, mode, perf_tier) {
+        painter.add(shape);
+    }
 }
 
 pub fn page_header(ui: &mut Ui, title: &str, subtitle: &str, entrance: EntranceAnim) {
@@ -83,7 +305,7 @@ pub fn page_header(ui: &mut Ui, title: &str, subtitle: &str, entrance: EntranceA
     ui.add_space(12.0);
 }
 
-/// Clean uppercase section label with generous flat breathing room (no noisy divider line).
+/// Clean uppercase section label with generous breathing room.
 pub fn section_label(ui: &mut Ui, text_upper: &str) {
     ui.add_space(14.0);
     ui.label(
@@ -122,7 +344,7 @@ impl<'a> ButtonSpec<'a> {
             accent,
             min_height: 34.0,
             full_width: false,
-            radius: 10,
+            radius: 12,
         }
     }
 
@@ -132,8 +354,8 @@ impl<'a> ButtonSpec<'a> {
     }
 }
 
-/// Tactile flat-glass button with Apple `0.97` scale press feedback, aligned vector icon,
-/// subtle hover tint, and click flash.
+/// Tactile Liquid Glass capsule button with Apple `0.97` scale press feedback, aligned vector icon,
+/// curved dual-arc reflections in Quality Mode, and crisp flat rendering in Performance Mode.
 pub fn apple_button(ui: &mut Ui, motion: &mut MotionEngine, spec: ButtonSpec<'_>) -> Response {
     let font = FontId::proportional(12.6);
     let icon_sz = 14.0f32;
@@ -149,12 +371,16 @@ pub fn apple_button(ui: &mut Ui, motion: &mut MotionEngine, spec: ButtonSpec<'_>
     let desired_w = if spec.full_width {
         ui.available_width().max(60.0)
     } else {
-        (content_w + 26.0).max(80.0).min(ui.available_width().max(80.0))
+        (content_w + 28.0)
+            .max(82.0)
+            .min(ui.available_width().max(82.0))
     };
     let desired = Vec2::new(desired_w, spec.min_height);
     let (rect, response) = ui.allocate_exact_size(desired, Sense::click());
 
     if ui.is_rect_visible(rect) {
+        let mode = motion.quality_mode();
+        let is_quality = mode.is_quality();
         let anim = motion.press_hover(
             response.id,
             response.hovered(),
@@ -163,36 +389,53 @@ pub fn apple_button(ui: &mut Ui, motion: &mut MotionEngine, spec: ButtonSpec<'_>
         );
         let draw_rect = rect.scale_from_center(anim.scale);
 
-        let (base_fill, hover_fill, base_border, hover_border, text_col) = match spec.tone {
-            ButtonTone::Primary => (
-                with_alpha(spec.accent, 235),
-                scale_color(spec.accent, 1.12),
-                Color32::TRANSPARENT,
-                Color32::TRANSPARENT,
-                Color32::WHITE,
-            ),
-            ButtonTone::Glass => (
-                GLASS_CONTROL_FILL,
-                GLASS_CONTROL_HOVER,
-                GLASS_BORDER,
-                GLASS_BORDER_HOVER,
-                TEXT_PRIMARY,
-            ),
-            ButtonTone::Danger => (
-                with_alpha(DANGER_RED, 28),
-                with_alpha(DANGER_RED, 52),
-                with_alpha(DANGER_RED, 88),
-                with_alpha(DANGER_RED, 155),
-                Color32::from_rgb(0xff, 0xb8, 0xb2),
-            ),
-            ButtonTone::Subtle => (
-                Color32::TRANSPARENT,
-                Color32::from_rgba_unmultiplied(255, 255, 255, 14),
-                Color32::TRANSPARENT,
-                GLASS_BORDER,
-                TEXT_MUTED,
-            ),
-        };
+        let (base_fill, hover_fill, base_border, hover_border, text_col, spec_a, glow_a, blur, glow_col) =
+            match spec.tone {
+                ButtonTone::Primary => (
+                    with_alpha(spec.accent, if is_quality { 226 } else { 240 }),
+                    scale_color(spec.accent, 1.12),
+                    Color32::TRANSPARENT,
+                    Color32::TRANSPARENT,
+                    Color32::WHITE,
+                    185u8,
+                    34u8,
+                    10.0f32,
+                    Some(spec.accent),
+                ),
+                ButtonTone::Glass => (
+                    surface_fill_for_mode(GLASS_CONTROL_FILL, PERF_CONTROL_FILL, mode),
+                    surface_fill_for_mode(GLASS_CONTROL_HOVER, PERF_CONTROL_HOVER, mode),
+                    surface_fill_for_mode(GLASS_BORDER, BORDER_SUBTLE, mode),
+                    surface_fill_for_mode(GLASS_BORDER_HOVER, BORDER_CONTROL, mode),
+                    TEXT_PRIMARY,
+                    (175.0 + 55.0 * anim.hover).round() as u8,
+                    (26.0 + 16.0 * anim.hover).round() as u8,
+                    8.0 + 4.0 * anim.hover,
+                    Some(spec.accent),
+                ),
+                ButtonTone::Danger => (
+                    with_alpha(DANGER_RED, if is_quality { 34 } else { 30 }),
+                    with_alpha(DANGER_RED, 58),
+                    with_alpha(DANGER_RED, 96),
+                    with_alpha(DANGER_RED, 165),
+                    Color32::from_rgb(0xff, 0xc2, 0xbc),
+                    145u8,
+                    22u8,
+                    6.0f32,
+                    Some(DANGER_RED),
+                ),
+                ButtonTone::Subtle => (
+                    Color32::TRANSPARENT,
+                    Color32::from_rgba_unmultiplied(255, 255, 255, if is_quality { 18 } else { 14 }),
+                    Color32::TRANSPARENT,
+                    surface_fill_for_mode(GLASS_BORDER, BORDER_SUBTLE, mode),
+                    TEXT_MUTED,
+                    (85.0 * anim.hover).round() as u8,
+                    (14.0 * anim.hover).round() as u8,
+                    0.0f32,
+                    None,
+                ),
+            };
 
         let mut fill = lerp_color(base_fill, hover_fill, anim.hover);
         if anim.press > 0.01 {
@@ -202,10 +445,20 @@ pub fn apple_button(ui: &mut Ui, motion: &mut MotionEngine, spec: ButtonSpec<'_>
             fill = lerp_color(
                 fill,
                 with_alpha(Color32::WHITE, fill.a().max(180)),
-                anim.click_flash * 0.20,
+                anim.click_flash * 0.22,
             );
         }
         let border = lerp_color(base_border, hover_border, anim.hover);
+
+        // Subtle dark outer contact hairline in Quality mode (Photo 3 tactile glass groove).
+        if is_quality && !matches!(spec.tone, ButtonTone::Subtle) {
+            ui.painter().rect_stroke(
+                draw_rect.expand(0.6),
+                CornerRadius::same(spec.radius.saturating_add(1)),
+                Stroke::new(0.8, Color32::from_rgba_unmultiplied(2, 6, 16, 78)),
+                StrokeKind::Outside,
+            );
+        }
 
         paint_glass_surface(
             ui.painter(),
@@ -215,11 +468,12 @@ pub fn apple_button(ui: &mut Ui, motion: &mut MotionEngine, spec: ButtonSpec<'_>
                 border,
                 border_width: if border.a() > 0 { 1.0 } else { 0.0 },
                 radius: spec.radius,
-                specular_alpha: 0,
-                glow_color: None,
-                glow_alpha: 0,
-                glow_blur: 0.0,
+                specular_alpha: spec_a,
+                glow_color: glow_col,
+                glow_alpha: glow_a,
+                glow_blur: blur,
             },
+            mode,
             motion.perf_tier(),
         );
 
@@ -325,7 +579,8 @@ pub fn danger_button_icon(
     apple_button(ui, motion, spec)
 }
 
-/// Pure flat iOS / macOS spring toggle switch with `0.97` press scale and knob stretch.
+/// iOS / macOS spring toggle switch with `0.97` press scale, knob stretch,
+/// glass rim highlight in Quality Mode, and flat pill styling in Performance Mode.
 pub fn toggle_switch(
     ui: &mut Ui,
     motion: &mut MotionEngine,
@@ -340,6 +595,8 @@ pub fn toggle_switch(
     }
 
     if ui.is_rect_visible(rect) {
+        let mode = motion.quality_mode();
+        let is_quality = mode.is_quality();
         let held = response.is_pointer_button_down_on();
         let anim = motion.press_hover(response.id, response.hovered(), held, response.clicked());
         let how_on = motion
@@ -358,11 +615,23 @@ pub fn toggle_switch(
             .clamp(0.0, 1.0);
 
         let track_rect = rect.scale_from_center(anim.scale);
-        let off_track = Color32::from_rgba_unmultiplied(255, 255, 255, 28);
+        let off_track = if is_quality {
+            Color32::from_rgba_unmultiplied(255, 255, 255, 34)
+        } else {
+            PERF_CONTROL_FILL
+        };
         let track_bg = lerp_color(off_track, accent, how_on.clamp(0.0, 1.0));
         let border_col = lerp_color(
-            Color32::from_rgba_unmultiplied(255, 255, 255, 20),
-            Color32::from_rgba_unmultiplied(255, 255, 255, 44),
+            surface_fill_for_mode(
+                Color32::from_rgba_unmultiplied(255, 255, 255, 32),
+                BORDER_SUBTLE,
+                mode,
+            ),
+            surface_fill_for_mode(
+                Color32::from_rgba_unmultiplied(255, 255, 255, 70),
+                BORDER_CONTROL,
+                mode,
+            ),
             anim.hover.max(how_on.clamp(0.0, 1.0) * 0.3),
         );
 
@@ -376,11 +645,16 @@ pub fn toggle_switch(
                 border: border_col,
                 border_width: 1.0,
                 radius: track_r,
-                specular_alpha: 0,
-                glow_color: None,
-                glow_alpha: 0,
-                glow_blur: 0.0,
+                specular_alpha: 125,
+                glow_color: if is_quality && how_on > 0.2 {
+                    Some(accent)
+                } else {
+                    None
+                },
+                glow_alpha: (18.0 * how_on.clamp(0.0, 1.0)) as u8,
+                glow_blur: if is_quality { 4.0 } else { 0.0 },
             },
+            mode,
             motion.perf_tier(),
         );
 
@@ -395,13 +669,24 @@ pub fn toggle_switch(
             Vec2::new(knob_w, knob_h),
         );
         let knob_r = (knob_h * 0.5).round() as u8;
+        if is_quality {
+            painter.add(Shape::from(
+                Shadow {
+                    offset: [0, 2],
+                    blur: 5,
+                    spread: 0,
+                    color: Color32::from_rgba_unmultiplied(0, 0, 0, 75),
+                }
+                .as_shape(knob_rect, CornerRadius::same(knob_r)),
+            ));
+        }
         painter.rect_filled(knob_rect, CornerRadius::same(knob_r), Color32::WHITE);
     }
 
     response
 }
 
-/// Flat glass segmented control with responsive width and smoothly gliding pill.
+/// Glass segmented control with responsive width, recessed trough, and smoothly gliding pill.
 pub fn glass_segmented(
     ui: &mut Ui,
     motion: &mut MotionEngine,
@@ -412,9 +697,9 @@ pub fn glass_segmented(
 ) -> bool {
     let count = options.len().max(1);
     let ideal_slot_w = match count {
-        2 => 88.0,
-        3 => 78.0,
-        _ => 70.0,
+        2 => 92.0,
+        3 => 80.0,
+        _ => 72.0,
     };
     let track_h = 30.0;
     let total_w = (ideal_slot_w * count as f32 + 6.0).min(ui.available_width().max(120.0));
@@ -447,20 +732,26 @@ pub fn glass_segmented(
     }
 
     if ui.is_rect_visible(track_rect) {
+        let mode = motion.quality_mode();
         let painter = ui.painter();
         paint_glass_surface(
             painter,
             track_rect,
             GlassSurfaceSpec {
-                fill: Color32::from_rgba_unmultiplied(255, 255, 255, 10),
-                border: GLASS_BORDER,
+                fill: surface_fill_for_mode(
+                    Color32::from_rgba_unmultiplied(8, 13, 24, 96),
+                    PERF_CONTROL_FILL,
+                    mode,
+                ),
+                border: surface_fill_for_mode(GLASS_BORDER, BORDER_SUBTLE, mode),
                 border_width: 1.0,
-                radius: 9,
-                specular_alpha: 0,
+                radius: 10,
+                specular_alpha: 90,
                 glow_color: None,
                 glow_alpha: 0,
                 glow_blur: 0.0,
             },
+            mode,
             motion.perf_tier(),
         );
 
@@ -475,15 +766,28 @@ pub fn glass_segmented(
             painter,
             pill_rect,
             GlassSurfaceSpec {
-                fill: tint_glass(Color32::from_rgba_unmultiplied(255, 255, 255, 26), accent, 0.22),
-                border: Color32::from_rgba_unmultiplied(255, 255, 255, 34),
+                fill: surface_fill_for_mode(
+                    tint_glass(
+                        Color32::from_rgba_unmultiplied(255, 255, 255, 42),
+                        accent,
+                        0.24,
+                    ),
+                    tint_glass(PERF_CONTROL_HOVER, accent, 0.30),
+                    mode,
+                ),
+                border: surface_fill_for_mode(
+                    Color32::from_rgba_unmultiplied(255, 255, 255, 58),
+                    with_alpha(accent, 110),
+                    mode,
+                ),
                 border_width: 1.0,
-                radius: 7,
-                specular_alpha: 0,
-                glow_color: None,
-                glow_alpha: 0,
-                glow_blur: 0.0,
+                radius: 8,
+                specular_alpha: 195,
+                glow_color: Some(accent),
+                glow_alpha: 32,
+                glow_blur: 4.0,
             },
+            mode,
             motion.perf_tier(),
         );
 
@@ -518,7 +822,7 @@ pub fn glass_segmented(
     changed
 }
 
-/// Responsive flat-glass slider with spring-expanded Apple thumb and pill readout.
+/// Responsive Liquid Glass slider with spring-expanded Apple thumb and glass readout pill.
 pub fn glass_slider_f32(
     ui: &mut Ui,
     motion: &mut MotionEngine,
@@ -554,6 +858,8 @@ pub fn glass_slider_f32(
     }
 
     if ui.is_rect_visible(full_rect) {
+        let mode = motion.quality_mode();
+        let is_quality = mode.is_quality();
         let base_id = ui.make_persistent_id(id_salt);
         let raw_t = ((*value - min) / (max - min)).clamp(0.0, 1.0);
         let visual_t = if resp.dragged() {
@@ -582,19 +888,23 @@ pub fn glass_slider_f32(
         painter.rect_filled(
             track_rect,
             CornerRadius::same(3),
-            Color32::from_rgba_unmultiplied(255, 255, 255, 22),
+            surface_fill_for_mode(
+                Color32::from_rgba_unmultiplied(255, 255, 255, 34),
+                PERF_CONTROL_FILL,
+                mode,
+            ),
         );
         let fill_w = (track_rect.width() * visual_t).max(0.0);
         let fill_rect = Rect::from_min_size(track_rect.min, Vec2::new(fill_w, track_rect.height()));
         painter.rect_filled(fill_rect, CornerRadius::same(3), accent);
 
         let thumb_center = egui::pos2(track_rect.left() + fill_w, track_rect.center().y);
-        if active_anim > 0.02 {
-            let halo_r = 10.5 + 2.6 * drag_anim;
+        if is_quality && active_anim > 0.02 {
+            let halo_r = 11.0 + 2.8 * drag_anim;
             painter.circle_filled(
                 thumb_center,
                 halo_r,
-                with_alpha(accent, ((32.0 + 34.0 * drag_anim) * active_anim) as u8),
+                with_alpha(accent, ((38.0 + 36.0 * drag_anim) * active_anim) as u8),
             );
         }
         let thumb_r = 6.8 + 1.4 * active_anim - 0.6 * drag_anim;
@@ -608,15 +918,28 @@ pub fn glass_slider_f32(
             painter,
             pill_rect,
             GlassSurfaceSpec {
-                fill: lerp_color(GLASS_CONTROL_FILL, GLASS_CONTROL_HOVER, active_anim),
-                border: lerp_color(GLASS_BORDER, GLASS_BORDER_HOVER, active_anim),
+                fill: surface_fill_for_mode(
+                    lerp_color(GLASS_CONTROL_FILL, GLASS_CONTROL_HOVER, active_anim),
+                    lerp_color(PERF_CONTROL_FILL, PERF_CONTROL_HOVER, active_anim),
+                    mode,
+                ),
+                border: surface_fill_for_mode(
+                    lerp_color(GLASS_BORDER, GLASS_BORDER_HOVER, active_anim),
+                    lerp_color(BORDER_SUBTLE, BORDER_CONTROL, active_anim),
+                    mode,
+                ),
                 border_width: 1.0,
-                radius: 7,
-                specular_alpha: 0,
-                glow_color: None,
-                glow_alpha: 0,
+                radius: 8,
+                specular_alpha: 140,
+                glow_color: if is_quality && active_anim > 0.1 {
+                    Some(accent)
+                } else {
+                    None
+                },
+                glow_alpha: 20,
                 glow_blur: 0.0,
             },
+            mode,
             motion.perf_tier(),
         );
         painter.text(
@@ -652,27 +975,36 @@ pub fn glass_slider_i32(
     false
 }
 
-/// True flat frosted-glass setting card with responsive stacking on narrow screens
-/// and single-stepped hover spring (no oscillation bug).
+/// Liquid Glass setting card (Quality Mode) or crisp flat card (Performance Mode)
+/// with responsive stacking on narrow screens and single-stepped hover spring (no oscillation bug).
 pub fn setting_card<R>(
     ui: &mut Ui,
     motion: &mut MotionEngine,
     title: &str,
     description: &str,
-    _accent: Color32,
+    accent: Color32,
     entrance: EntranceAnim,
     add_control: impl FnOnce(&mut Ui, &mut MotionEngine) -> R,
 ) -> R {
     let card_id = ui.make_persistent_id(("setting_card", title));
     // Read previous frame's hover value without stepping the spring twice in one frame.
     let hover_val = motion.peek_spring(card_id.with("hover")).clamp(0.0, 1.0);
+    let mode = motion.quality_mode();
 
     let bg = multiply_alpha(
-        lerp_color(GLASS_CARD_FILL, GLASS_CARD_HOVER, hover_val),
+        surface_fill_for_mode(
+            lerp_color(GLASS_CARD_FILL, GLASS_CARD_HOVER, hover_val),
+            lerp_color(PERF_CARD_FILL, PERF_CARD_HOVER, hover_val),
+            mode,
+        ),
         entrance.alpha,
     );
     let border = multiply_alpha(
-        lerp_color(GLASS_BORDER, GLASS_BORDER_HOVER, hover_val),
+        surface_fill_for_mode(
+            lerp_color(GLASS_BORDER, GLASS_BORDER_HOVER, hover_val),
+            lerp_color(BORDER_SUBTLE, BORDER_CONTROL, hover_val),
+            mode,
+        ),
         entrance.alpha,
     );
 
@@ -680,12 +1012,9 @@ pub fn setting_card<R>(
         ui.add_space(entrance.offset_y.max(0.0) * 0.35);
     }
 
+    let bg_slot = ui.painter().add(Shape::Noop);
     let stacked = ui.available_width() < 500.0;
-    let frame = Frame::new()
-        .fill(bg)
-        .stroke(Stroke::new(1.0, border))
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::symmetric(16, 12));
+    let frame = Frame::NONE.inner_margin(Margin::symmetric(16, 12));
 
     let inner = frame.show(ui, |ui| {
         ui.set_min_width(ui.available_width());
@@ -741,6 +1070,23 @@ pub fn setting_card<R>(
     });
 
     let card_rect = inner.response.rect;
+    let shapes = build_glass_surface_shapes(
+        card_rect,
+        GlassSurfaceSpec {
+            fill: bg,
+            border,
+            border_width: 1.0,
+            radius: 14,
+            specular_alpha: ((130.0 + 60.0 * hover_val) * entrance.alpha).round() as u8,
+            glow_color: Some(accent),
+            glow_alpha: ((18.0 + 12.0 * hover_val) * entrance.alpha).round() as u8,
+            glow_blur: 6.0 * entrance.alpha,
+        },
+        mode,
+        motion.perf_tier(),
+    );
+    ui.painter().set(bg_slot, Shape::Vec(shapes));
+
     let is_hovered = ui.rect_contains_pointer(card_rect);
     let _ = motion.spring(
         card_id.with("hover"),
@@ -786,6 +1132,7 @@ pub fn color_swatch(
             let (badge_rect, b_resp) =
                 ui.allocate_exact_size(Vec2::new(84.0, 26.0), Sense::hover());
             if ui.is_rect_visible(badge_rect) {
+                let mode = motion.quality_mode();
                 let anim = motion.press_hover(
                     b_resp.id,
                     resp.hovered() || b_resp.hovered(),
@@ -797,15 +1144,20 @@ pub fn color_swatch(
                     ui.painter(),
                     draw_r,
                     GlassSurfaceSpec {
-                        fill: GLASS_CONTROL_FILL,
-                        border: lerp_color(GLASS_BORDER, GLASS_BORDER_HOVER, anim.hover),
+                        fill: surface_fill_for_mode(GLASS_CONTROL_FILL, PERF_CONTROL_FILL, mode),
+                        border: surface_fill_for_mode(
+                            lerp_color(GLASS_BORDER, GLASS_BORDER_HOVER, anim.hover),
+                            lerp_color(BORDER_SUBTLE, BORDER_CONTROL, anim.hover),
+                            mode,
+                        ),
                         border_width: 1.0,
                         radius: 8,
-                        specular_alpha: 0,
-                        glow_color: None,
-                        glow_alpha: 0,
+                        specular_alpha: 135,
+                        glow_color: Some(c),
+                        glow_alpha: 20,
                         glow_blur: 0.0,
                     },
+                    mode,
                     motion.perf_tier(),
                 );
                 let dot_c = egui::pos2(draw_r.left() + 13.0, draw_r.center().y);
@@ -813,7 +1165,7 @@ pub fn color_swatch(
                 ui.painter().circle_stroke(
                     dot_c,
                     5.5,
-                    Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 80)),
+                    Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 95)),
                 );
                 let buf = format_hex_upper_buf(c);
                 let hex_str = std::str::from_utf8(&buf).unwrap_or("#7C5CFF");
@@ -830,8 +1182,8 @@ pub fn color_swatch(
     changed
 }
 
-/// True flat-glass preset card with `0.97` press scale, clipped non-overlapping header/subtitle,
-/// and minimalist vector `Icon::Check` active badge.
+/// Liquid Glass preset card (Quality Mode) or crisp flat card (Performance Mode)
+/// with `0.97` press scale, clipped non-overlapping header/subtitle, and minimalist active badge.
 pub fn preset_card(
     ui: &mut Ui,
     motion: &mut MotionEngine,
@@ -843,6 +1195,8 @@ pub fn preset_card(
     let (rect, response) = ui.allocate_exact_size(desired, Sense::click());
 
     if ui.is_rect_visible(rect) {
+        let mode = motion.quality_mode();
+        let is_quality = mode.is_quality();
         let anim = motion.press_hover(
             response.id,
             response.hovered(),
@@ -860,15 +1214,25 @@ pub fn preset_card(
             .translate(Vec2::new(0.0, entrance.offset_y * 0.45))
             .scale_from_center(anim.scale * entrance.scale);
 
-        let base_fill = lerp_color(GLASS_CARD_FILL, GLASS_CARD_HOVER, anim.hover);
-        let fill = multiply_alpha(
-            lerp_color(base_fill, tint_glass(GLASS_CARD_ACTIVE, c0, 0.14), active_clamped),
-            entrance.alpha,
+        let base_fill = surface_fill_for_mode(
+            lerp_color(GLASS_CARD_FILL, GLASS_CARD_HOVER, anim.hover),
+            lerp_color(PERF_CARD_FILL, PERF_CARD_HOVER, anim.hover),
+            mode,
         );
+        let active_fill = surface_fill_for_mode(
+            tint_glass(GLASS_CARD_ACTIVE, c0, 0.18),
+            tint_glass(PERF_CARD_HOVER, c0, 0.22),
+            mode,
+        );
+        let fill = multiply_alpha(lerp_color(base_fill, active_fill, active_clamped), entrance.alpha);
         let border = multiply_alpha(
             lerp_color(
-                lerp_color(GLASS_BORDER, GLASS_BORDER_HOVER, anim.hover),
-                with_alpha(c0, 145),
+                surface_fill_for_mode(
+                    lerp_color(GLASS_BORDER, GLASS_BORDER_HOVER, anim.hover),
+                    lerp_color(BORDER_SUBTLE, BORDER_CONTROL, anim.hover),
+                    mode,
+                ),
+                with_alpha(c0, if is_quality { 175 } else { 150 }),
                 active_clamped,
             ),
             entrance.alpha,
@@ -881,12 +1245,15 @@ pub fn preset_card(
                 fill,
                 border,
                 border_width: 1.0,
-                radius: 13,
-                specular_alpha: 0,
-                glow_color: None,
-                glow_alpha: 0,
-                glow_blur: 0.0,
+                radius: 16,
+                specular_alpha: ((145.0 + 75.0 * anim.hover.max(active_clamped)) * entrance.alpha)
+                    .round() as u8,
+                glow_color: Some(c0),
+                glow_alpha: ((24.0 + 10.0 * active_clamped.max(anim.hover)) * entrance.alpha)
+                    .round() as u8,
+                glow_blur: (8.0 + 4.0 * anim.hover) * entrance.alpha,
             },
+            mode,
             motion.perf_tier(),
         );
 
@@ -895,7 +1262,10 @@ pub fn preset_card(
         // Clipped header title so it never collides with top-right palette dots.
         let title_clip = Rect::from_min_max(
             draw_rect.left_top() + Vec2::new(14.0, 12.0),
-            egui::pos2((draw_rect.right() - 78.0).max(draw_rect.left() + 80.0), draw_rect.top() + 34.0),
+            egui::pos2(
+                (draw_rect.right() - 78.0).max(draw_rect.left() + 80.0),
+                draw_rect.top() + 34.0,
+            ),
         );
         let title_p = p.with_clip_rect(title_clip);
         let title_galley = title_p.layout_no_wrap(
@@ -903,9 +1273,13 @@ pub fn preset_card(
             FontId::proportional(13.2),
             multiply_alpha(TEXT_PRIMARY, entrance.alpha),
         );
-        title_p.galley(title_clip.left_top(), title_galley, multiply_alpha(TEXT_PRIMARY, entrance.alpha));
+        title_p.galley(
+            title_clip.left_top(),
+            title_galley,
+            multiply_alpha(TEXT_PRIMARY, entrance.alpha),
+        );
 
-        // 3 flat palette dots smoothly scaling on hover.
+        // 3 palette dots smoothly scaling on hover.
         for (i, hex) in preset.colors.iter().enumerate() {
             let spread = 15.0 + 1.5 * anim.hover;
             let cx = draw_rect.right() - 18.0 - (2 - i) as f32 * spread;
@@ -919,7 +1293,10 @@ pub fn preset_card(
             p.circle_stroke(
                 egui::pos2(cx, cy),
                 dot_r,
-                Stroke::new(1.0, multiply_alpha(with_alpha(Color32::WHITE, 60), entrance.alpha)),
+                Stroke::new(
+                    1.0,
+                    multiply_alpha(with_alpha(Color32::WHITE, 82), entrance.alpha),
+                ),
             );
         }
 
@@ -935,9 +1312,13 @@ pub fn preset_card(
             multiply_alpha(TEXT_MUTED, entrance.alpha),
             sub_rect.width(),
         );
-        sub_p.galley(sub_rect.left_top(), galley, multiply_alpha(TEXT_MUTED, entrance.alpha));
+        sub_p.galley(
+            sub_rect.left_top(),
+            galley,
+            multiply_alpha(TEXT_MUTED, entrance.alpha),
+        );
 
-        // Minimalist flat active pill with procedural Check vector icon.
+        // Active pill with procedural Check vector icon (glossy glass in Quality Mode).
         if active_t > 0.02 {
             let pill_scale = (0.76 + 0.24 * active_t).clamp(0.55, 1.12);
             let pill_rect = Rect::from_min_size(
@@ -946,16 +1327,21 @@ pub fn preset_card(
             )
             .scale_from_center(pill_scale);
             let a = (active_clamped * entrance.alpha).clamp(0.0, 1.0);
-            p.rect_filled(
+            paint_glass_surface(
+                p,
                 pill_rect,
-                CornerRadius::same(10),
-                multiply_alpha(with_alpha(c0, 42), a),
-            );
-            p.rect_stroke(
-                pill_rect,
-                CornerRadius::same(10),
-                Stroke::new(1.0, multiply_alpha(with_alpha(c0, 140), a)),
-                StrokeKind::Inside,
+                GlassSurfaceSpec {
+                    fill: multiply_alpha(with_alpha(c0, if is_quality { 58 } else { 44 }), a),
+                    border: multiply_alpha(with_alpha(c0, 155), a),
+                    border_width: 1.0,
+                    radius: 10,
+                    specular_alpha: (175.0 * a).round() as u8,
+                    glow_color: None,
+                    glow_alpha: 0,
+                    glow_blur: 0.0,
+                },
+                mode,
+                motion.perf_tier(),
             );
             paint_icon(
                 p,
@@ -991,6 +1377,7 @@ pub fn taskbar_preview(
         return;
     }
 
+    let mode = motion.quality_mode();
     let pid = ui.make_persistent_id("winux_taskbar_preview");
     let target_h = match cfg.size.as_str() {
         "small" => 28.0,
@@ -1044,14 +1431,15 @@ pub fn taskbar_preview(
         rect,
         GlassSurfaceSpec {
             fill: Color32::TRANSPARENT,
-            border: GLASS_BORDER,
+            border: surface_fill_for_mode(GLASS_BORDER_HOVER, BORDER_SUBTLE, mode),
             border_width: 1.0,
             radius: 14,
-            specular_alpha: 0,
+            specular_alpha: 160,
             glow_color: None,
             glow_alpha: 0,
-            glow_blur: 0.0,
+            glow_blur: 10.0,
         },
+        mode,
         motion.perf_tier(),
     );
 
@@ -1077,14 +1465,14 @@ pub fn taskbar_preview(
         Align2::LEFT_TOP,
         header_txt,
         FontId::proportional(11.6),
-        with_alpha(TEXT_PRIMARY, 220),
+        with_alpha(TEXT_PRIMARY, 228),
     );
     p.text(
         rect.right_top() + Vec2::new(-14.0, 12.0),
         Align2::RIGHT_TOP,
         style_label,
         FontId::monospace(10.2),
-        with_alpha(TEXT_MUTED, 220),
+        with_alpha(TEXT_MUTED, 230),
     );
 
     if cfg.enabled && cfg.style == "hidden" {
@@ -1108,25 +1496,25 @@ pub fn taskbar_preview(
     let (target_fill, target_border) = if !cfg.enabled || cfg.style == "default" {
         (
             Color32::from_rgba_unmultiplied(24, 27, 36, 225),
-            Color32::from_rgba_unmultiplied(255, 255, 255, 30),
+            Color32::from_rgba_unmultiplied(255, 255, 255, 42),
         )
     } else {
         match cfg.style.as_str() {
             "transparent" => (
                 with_alpha(base, 24),
-                Color32::from_rgba_unmultiplied(255, 255, 255, 38),
+                Color32::from_rgba_unmultiplied(255, 255, 255, 50),
             ),
             "blur" => (
                 with_alpha(base, (cfg.opacity / 2).clamp(48, 210) as u8),
-                Color32::from_rgba_unmultiplied(255, 255, 255, 42),
+                Color32::from_rgba_unmultiplied(255, 255, 255, 54),
             ),
             "acrylic" => (
                 with_alpha(base, cfg.opacity.clamp(38, 230) as u8),
-                Color32::from_rgba_unmultiplied(255, 255, 255, 50),
+                Color32::from_rgba_unmultiplied(255, 255, 255, 66),
             ),
             _ => (
                 with_alpha(base, 248),
-                Color32::from_rgba_unmultiplied(255, 255, 255, 36),
+                Color32::from_rgba_unmultiplied(255, 255, 255, 46),
             ),
         }
     };
@@ -1139,11 +1527,12 @@ pub fn taskbar_preview(
             border: target_border,
             border_width: 1.0,
             radius,
-            specular_alpha: 0,
+            specular_alpha: 155,
             glow_color: None,
-            glow_alpha: 0,
-            glow_blur: 0.0,
+            glow_alpha: 24,
+            glow_blur: 6.0,
         },
+        mode,
         motion.perf_tier(),
     );
 
@@ -1198,7 +1587,11 @@ pub fn taskbar_preview(
             egui::pos2(sx + i as f32 * (icon_sz + gap), sy),
             Vec2::splat(icon_sz),
         );
-        bar_clip.rect_filled(ir, CornerRadius::same((icon_sz * 0.28).round().max(2.0) as u8), *ic);
+        bar_clip.rect_filled(
+            ir,
+            CornerRadius::same((icon_sz * 0.28).round().max(2.0) as u8),
+            *ic,
+        );
     }
 
     if !cfg.hide_widgets && align_t > 0.5 && center_sx > bar_rect.left() + 46.0 {
@@ -1209,7 +1602,7 @@ pub fn taskbar_preview(
         bar_clip.rect_filled(
             wr,
             CornerRadius::same(4),
-            Color32::from_rgba_unmultiplied(255, 255, 255, 68),
+            Color32::from_rgba_unmultiplied(255, 255, 255, 76),
         );
     }
 
@@ -1225,7 +1618,7 @@ pub fn taskbar_preview(
     ui.add_space(6.0);
 }
 
-/// Floating responsive Dynamic-Island style flat-glass toast notification.
+/// Floating responsive Dynamic-Island style Liquid Glass toast notification.
 pub fn glass_toast(
     ctx: &egui::Context,
     motion: &mut MotionEngine,
@@ -1252,6 +1645,7 @@ pub fn glass_toast(
         motion.mark_active();
     }
 
+    let mode = motion.quality_mode();
     let alpha = enter.clamp(0.0, 1.0);
     let y_off = 14.0 - (1.0 - alpha) * 24.0;
     let progress_left = (1.0 - elapsed / TOTAL_LIFE).clamp(0.0, 1.0);
@@ -1279,15 +1673,22 @@ pub fn glass_toast(
                 p,
                 draw_rect,
                 GlassSurfaceSpec {
-                    fill: multiply_alpha(GLASS_TOAST_FILL, alpha),
-                    border: multiply_alpha(GLASS_BORDER_HOVER, alpha),
+                    fill: multiply_alpha(
+                        surface_fill_for_mode(GLASS_TOAST_FILL, PERF_CARD_FILL, mode),
+                        alpha,
+                    ),
+                    border: multiply_alpha(
+                        surface_fill_for_mode(GLASS_BORDER_HOVER, BORDER_CONTROL, mode),
+                        alpha,
+                    ),
                     border_width: 1.0,
-                    radius: 16,
-                    specular_alpha: 0,
-                    glow_color: None,
-                    glow_alpha: 0,
-                    glow_blur: 0.0,
+                    radius: 18,
+                    specular_alpha: (205.0 * alpha).round() as u8,
+                    glow_color: Some(accent),
+                    glow_alpha: (28.0 * alpha).round() as u8,
+                    glow_blur: 16.0 * alpha,
                 },
+                mode,
                 motion.perf_tier(),
             );
 
@@ -1311,12 +1712,12 @@ pub fn glass_toast(
                     egui::pos2(track_x0, track_y),
                     egui::pos2(track_x0 + track_w * progress_left, track_y),
                 ],
-                Stroke::new(2.0, multiply_alpha(with_alpha(accent, 190), alpha)),
+                Stroke::new(2.0, multiply_alpha(with_alpha(accent, 195), alpha)),
             );
         });
 }
 
-/// Centered responsive flat-glass confirmation modal with Escape and backdrop-click dismiss.
+/// Centered responsive Liquid Glass confirmation modal with Escape and backdrop-click dismiss.
 /// Returns `Some(true)` to confirm, `Some(false)` to cancel, `None` while undecided.
 pub fn glass_confirm_modal(
     ctx: &egui::Context,
@@ -1336,6 +1737,7 @@ pub fn glass_confirm_modal(
         return None;
     }
 
+    let mode = motion.quality_mode();
     let screen = ctx.content_rect();
     let eased = ease_out_cubic(t);
     let mut result = None;
@@ -1352,7 +1754,7 @@ pub fn glass_confirm_modal(
             ui.painter().rect_filled(
                 rect,
                 CornerRadius::ZERO,
-                Color32::from_rgba_unmultiplied(4, 6, 12, (168.0 * eased) as u8),
+                Color32::from_rgba_unmultiplied(4, 8, 18, (162.0 * eased) as u8),
             );
             if open && resp.clicked() {
                 result = Some(false);
@@ -1365,31 +1767,28 @@ pub fn glass_confirm_modal(
         .anchor(Align2::CENTER_CENTER, [0.0, (1.0 - eased) * 12.0])
         .show(ctx, |ui| {
             ui.set_opacity(eased);
-            let frame = Frame::new()
-                .fill(multiply_alpha(GLASS_MODAL_FILL, eased))
-                .stroke(Stroke::new(1.0, multiply_alpha(GLASS_BORDER_HOVER, eased)))
-                .corner_radius(CornerRadius::same(16))
-                .shadow(Shadow {
-                    offset: [0, 14],
-                    blur: 28,
-                    spread: 0,
-                    color: Color32::from_rgba_unmultiplied(0, 0, 0, (148.0 * eased) as u8),
-                })
-                .inner_margin(Margin::same(22));
+            let bg_slot = ui.painter().add(Shape::Noop);
+            let frame = Frame::NONE.inner_margin(Margin::same(22));
 
-            frame.show(ui, |ui| {
+            let inner = frame.show(ui, |ui| {
                 ui.set_width((card_w - 44.0).max(200.0));
                 ui.horizontal(|ui| {
                     let (badge, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
-                    ui.painter().circle_filled(
-                        badge.center(),
-                        15.0,
-                        multiply_alpha(with_alpha(DANGER_RED, 34), eased),
-                    );
-                    ui.painter().circle_stroke(
-                        badge.center(),
-                        15.0,
-                        Stroke::new(1.0, multiply_alpha(with_alpha(DANGER_RED, 95), eased)),
+                    paint_glass_surface(
+                        ui.painter(),
+                        badge,
+                        GlassSurfaceSpec {
+                            fill: multiply_alpha(with_alpha(DANGER_RED, 38), eased),
+                            border: multiply_alpha(with_alpha(DANGER_RED, 110), eased),
+                            border_width: 1.0,
+                            radius: 15,
+                            specular_alpha: (170.0 * eased).round() as u8,
+                            glow_color: Some(DANGER_RED),
+                            glow_alpha: (22.0 * eased).round() as u8,
+                            glow_blur: 0.0,
+                        },
+                        mode,
+                        motion.perf_tier(),
                     );
                     paint_icon(
                         ui.painter(),
@@ -1427,6 +1826,29 @@ pub fn glass_confirm_modal(
                     }
                 });
             });
+
+            let shapes = build_glass_surface_shapes(
+                inner.response.rect,
+                GlassSurfaceSpec {
+                    fill: multiply_alpha(
+                        surface_fill_for_mode(GLASS_MODAL_FILL, PERF_CARD_FILL, mode),
+                        eased,
+                    ),
+                    border: multiply_alpha(
+                        surface_fill_for_mode(GLASS_BORDER_HOVER, BORDER_CONTROL, mode),
+                        eased,
+                    ),
+                    border_width: 1.0,
+                    radius: 18,
+                    specular_alpha: (210.0 * eased).round() as u8,
+                    glow_color: Some(accent),
+                    glow_alpha: (28.0 * eased).round() as u8,
+                    glow_blur: 20.0 * eased,
+                },
+                mode,
+                motion.perf_tier(),
+            );
+            ui.painter().set(bg_slot, Shape::Vec(shapes));
         });
 
     result

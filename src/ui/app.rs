@@ -5,10 +5,11 @@ use crate::core::hotkeys::{GlobalHotkeyService, HotkeyConfig, HotkeyEvent};
 use crate::core::system_stats::SystemStatsService;
 use crate::platform::{PlatformBackend, PowerAction};
 use crate::ui::control_center::ControlCenterUi;
+use crate::ui::motion::UiQualityMode;
 use crate::ui::power_menu::{show_power_menu, PowerMenuState};
 use crate::ui::rofi_launcher::{show_rofi, RofiState};
 use crate::ui::shutdown_overlay::{show_shutdown_overlay, OverlayOutcome, ShutdownOverlayState};
-use crate::ui::theme::apply_winux_theme;
+use crate::ui::theme::apply_winux_theme_for_mode;
 use crate::ui::top_bar::show_top_bar;
 use crate::ui::winuxfetch::show_winuxfetch;
 use eframe::egui::{self, ViewportCommand};
@@ -222,7 +223,7 @@ impl Drop for EnforcementWorker {
     }
 }
 
-pub const CONTROL_CENTER_TITLE: &str = "Winux alpha 1.3.1 — Centro de Control";
+pub const CONTROL_CENTER_TITLE: &str = "Winux alpha 1.3.2 — Centro de Control";
 
 #[cfg(target_os = "windows")]
 fn apply_dark_titlebar_if_windows(backend: &dyn PlatformBackend) {
@@ -312,7 +313,7 @@ mod tray_mod {
         }));
 
         let tray = TrayIconBuilder::new()
-            .with_tooltip("Winux alpha 1.3.1 — Flat Glass & Apple Motion")
+            .with_tooltip("Winux alpha 1.3.2 — Liquid Glass & Apple Motion")
             .with_menu(Box::new(menu))
             .with_icon(icon)
             .build()
@@ -362,6 +363,7 @@ pub struct WinuxApp {
     last_config_edit: Instant,
     last_startup_state: Option<(bool, bool)>,
     last_accent_color: String,
+    last_ui_mode: String,
     last_hotkey_cfg: HotkeyConfig,
     last_appbar_state: Option<(isize, String, i32)>,
     hidden_paint_requested: bool,
@@ -376,7 +378,11 @@ impl WinuxApp {
     ) -> Self {
         let mut config = load_config(None);
         config.normalize();
-        apply_winux_theme(&cc.egui_ctx, &config.system.accent_color);
+        apply_winux_theme_for_mode(
+            &cc.egui_ctx,
+            &config.system.accent_color,
+            UiQualityMode::from_key(&config.system.ui_mode),
+        );
 
         // Lazy WGSL shader initialization keeps startup instantaneous;
         // ShutdownPaintCallback::prepare creates the pipeline on first preview.
@@ -417,6 +423,7 @@ impl WinuxApp {
 
         let initial_screen = Self::query_primary_screen_size(backend.as_ref());
         let last_accent_color = config.system.accent_color.clone();
+        let last_ui_mode = config.system.ui_mode.clone();
 
         let mut power_menu = PowerMenuState::default();
         power_menu.selected_anim = config.shutdown_fx.animation.clone();
@@ -448,6 +455,7 @@ impl WinuxApp {
             last_config_edit: Instant::now(),
             last_startup_state: None,
             last_accent_color,
+            last_ui_mode,
             last_hotkey_cfg: hk_cfg,
             last_appbar_state: None,
             hidden_paint_requested: false,
@@ -564,9 +572,16 @@ impl WinuxApp {
             self.last_config_edit = Instant::now();
         }
 
-        if self.config.system.accent_color != self.last_accent_color {
-            apply_winux_theme(ctx, &self.config.system.accent_color);
+        if self.config.system.accent_color != self.last_accent_color
+            || self.config.system.ui_mode != self.last_ui_mode
+        {
+            apply_winux_theme_for_mode(
+                ctx,
+                &self.config.system.accent_color,
+                UiQualityMode::from_key(&self.config.system.ui_mode),
+            );
             self.last_accent_color = self.config.system.accent_color.clone();
+            self.last_ui_mode = self.config.system.ui_mode.clone();
         }
 
         if let Some(enf) = &self.enforcer {
@@ -587,8 +602,11 @@ impl WinuxApp {
     }
 
     fn apply_preset(&mut self, ctx: &egui::Context, key: &str) {
+        let prev_ui_mode = self.config.system.ui_mode.clone();
         match get_preset_config(key) {
-            Ok(cfg) => {
+            Ok(mut cfg) => {
+                // Keep the user's chosen visual Quality/Performance mode across Windows presets.
+                cfg.system.ui_mode = prev_ui_mode;
                 self.config = cfg;
                 self.on_config_changed(ctx, true);
                 self.control_center
@@ -816,7 +834,7 @@ impl eframe::App for WinuxApp {
                 self.backend.platform_summary(),
             );
             if actions.config_changed {
-                let immediate = actions.accent_changed;
+                let immediate = actions.accent_changed || actions.ui_mode_changed;
                 self.on_config_changed(&ctx, immediate);
             }
             if let Some(key) = actions.apply_preset {
@@ -892,6 +910,8 @@ impl eframe::App for WinuxApp {
             }
         }
 
+        let ui_mode = UiQualityMode::from_key(&self.config.system.ui_mode);
+
         // Only grab telemetry snapshot when an overlay actually displays it.
         if (self.config.top_bar.enabled || self.config.linux_details.winuxfetch_enabled)
             && self.active_overlay.is_none()
@@ -911,6 +931,7 @@ impl eframe::App for WinuxApp {
                     &active_title,
                     &mut self.workspace,
                     logical_screen,
+                    ui_mode,
                 );
                 if tb_actions.launcher_clicked {
                     self.rofi.open(self.backend.as_ref());
@@ -932,6 +953,7 @@ impl eframe::App for WinuxApp {
                     self.stats.static_info(),
                     &snap,
                     logical_screen,
+                    ui_mode,
                 );
             }
         }
@@ -943,12 +965,15 @@ impl eframe::App for WinuxApp {
             self.backend.as_ref(),
             &self.config.system.accent_color,
             logical_screen,
+            ui_mode,
         ) {
             self.handle_rofi_command(&ctx, &cmd);
         }
 
         // Power Menu Overlay
-        if let Some((action, anim)) = show_power_menu(&ctx, &mut self.power_menu, logical_screen) {
+        if let Some((action, anim)) =
+            show_power_menu(&ctx, &mut self.power_menu, logical_screen, ui_mode)
+        {
             let quit_after = self.quit_when_overlay_done;
             self.run_power_sequence(action, &anim, quit_after);
         }

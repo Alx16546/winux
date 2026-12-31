@@ -152,3 +152,31 @@ fn missing_or_corrupt_returns_default() {
     std::fs::write(&corrupt, "{broken json").expect("write corrupt");
     assert_eq!(load_config(Some(&corrupt)).shutdown_fx.animation, "black_hole");
 }
+
+#[test]
+fn ui_mode_config_roundtrip_and_invalid_fallback() {
+    let dir = tempdir().expect("tempdir");
+    let path = dir.path().join("ui_mode.json");
+
+    let mut cfg = WinuxConfig::default();
+    assert_eq!(cfg.system.ui_mode, "quality");
+
+    cfg.system.ui_mode = "performance".to_string();
+    save_config(&cfg, Some(&path)).expect("save config");
+    assert_eq!(load_config(Some(&path)).system.ui_mode, "performance");
+
+    let invalid = json!({
+        "system": {
+            "accent_color": "#00d4ff",
+            "ui_mode": "ultra_raytrace"
+        }
+    });
+    assert_eq!(WinuxConfig::from_json_value(&invalid).system.ui_mode, "quality");
+
+    let legacy = json!({
+        "system": {
+            "accent_color": "#7c5cff"
+        }
+    });
+    assert_eq!(WinuxConfig::from_json_value(&legacy).system.ui_mode, "quality");
+}

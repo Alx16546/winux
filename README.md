@@ -1,25 +1,23 @@
-# Winux alpha 1.3.1 (Flat Glass + Minimalist Vector Icons)
+# Winux alpha 1.3.2 (Liquid Glass + Quality/Performance Modes)
 
-Programa de personalización nativo en **Rust** para **Windows 10/11** con **detalles opcionales de Linux**, interfaz **Flat Design + Glassmorphism**, iconos vectoriales minimalistas procedurales, diseño adaptable a cualquier resolución/DPI, animaciones estilo **Apple** (escala `0.97` al pulsar) y optimización adaptativa con meta de **30+ FPS mínimos en cualquier PC**.
+Programa de personalización nativo en **Rust** para **Windows 10/11** con **detalles opcionales de Linux**, estética **Liquid Glassmorphism** con reflejos especulares curvos, **Modo Calidad** y **Modo Rendimiento** seleccionables en 1 clic, iconos vectoriales minimalistas procedurales, diseño adaptable a cualquier resolución/DPI y animaciones estilo **Apple** (escala `0.97` al pulsar).
 
-> **Novedad en alpha 1.3.1**: rediseño completo a iconos vectoriales minimalistas, verdadero **Flat Glass** sin halos ni biseles 3D, adaptación responsiva + corrección DPI `PerMonitorV2` en todos los monitores, y corrección del recuadro negro del Dock Flotante en la barra de tareas de Windows 11.
+> **Novedad en alpha 1.3.2**: cristal **Liquid Glassmorphism** inspirado en ondas sedosas con reflejos direccionales curvos, dispersión cromática sutil y sombras flotantes — más un **Modo Rendimiento** plano ultraligero (sin reflejos ni sombras) que puedes alternar desde la barra lateral o desde *Sistema y Atajos*.
 
 ---
 
-## Novedades principales de Winux alpha 1.3.1
+## Novedades principales de Winux alpha 1.3.2
 
-- **Iconos vectoriales minimalistas (`src/ui/icons.rs`)**: 24 iconos geométricos estilo SF Symbols / Lucide dibujados con precisión vectorial (sin emojis ni glifos Unicode chuecos) centrados y recortados dentro de cada botón y tarjeta.
-- **Flat Design real + Glassmorphism neutro**: eliminados halos de neón, brillos/biseles blancos superiores, barras laterales ruidosas, divisores horizontales y tarjetas azuladas opacas; ahora usa cristal neutro plano con bordes de `1px` y fondo ambiental suave pre-renderizado en caché GPU (`192×128`).
-- **Diseño responsivo y DPI `PerMonitorV2`**: funciona de forma limpia desde `700×480` hasta 4K/ultrawide; los menús y barras secundarias (`top_bar`, `winuxfetch`, `rofi_launcher`, `power_menu` y `shutdown_overlay`) escalan correctamente en coordenadas lógicas de Windows.
-- **Corrección del Dock Flotante (barra de tareas)**:
-  - Sin recuadro negro al recortar la barra: caché de `SetWindowCompositionAttribute`, supresión de bordes/renderizado no-cliente DWM, recorte de hijos XAML (`Windows.UI.Composition.DesktopWindowContentBridge` en Windows 11), `SWP_FRAMECHANGED`, invalidación del escritorio y `DwmFlush`.
-  - Respeta `dynamic_on_maximize` para expandirse automáticamente al maximizar una ventana.
-  - Vista previa de barra con fondo atmosférico suave y autoajuste de iconos para no pisar el reloj.
-- **Correcciones de UI y textura**:
-  - Píldora deslizante del menú lateral alineada al píxel con el botón activo.
-  - Eliminada oscilación de hover en `setting_card`, parpadeo del chip de estado y superposiciones en `preset_card` / `top_bar`.
-  - Etiquetas de estilo `tb_max` en español, caché de búsqueda en Rofi, reinicio de animación de `toast`, cierre con `Esc` / clic fuera en modales y Menú de Energía.
-- **Animaciones estilo Apple y meta 30+ FPS**: *press feedback* elástico `scale 1.0 → 0.97`, física de resorte estable, repintado bajo demanda (0% CPU/GPU en reposo) y nivel adaptativo automático.
+- **Liquid Glassmorphism (Modo Calidad)**:
+  - Fondo ambiental `192×128` rediseñado con ondas sedosas diagonales, cresta nacarada, onda cian secundaria y neblina atmosférica superior izquierda.
+  - Óptica procedural en cada panel, botón, tarjeta, toggle, segmento, toast, modal, Menú de Energía, Barra Linux, Rofi y WinuxFetch: sombra flotante suave, cuerpo translúcido esmerilado, velo volumétrico interno y borde especular curvo de doble arco con ligera refracción prismática.
+- **Modo Rendimiento (plano ultraligero)**:
+  - Un solo clic en la píldora inferior de la barra lateral (`Modo Calidad` / `Modo Rendimiento`) o en *Sistema y Atajos*.
+  - Desactiva el fondo con textura, sombras, velos internos y reflejos especulares; renderiza superficies planas nítidas de alto contraste (1 primitiva por tarjeta).
+  - Se guarda automáticamente en `config.json` (`system.ui_mode`) y se conserva al cambiar de perfil de Windows.
+- **26 iconos vectoriales minimalistas (`src/ui/icons.rs`)**: añade `Sparkle` (Calidad) y `Bolt` (Rendimiento) junto a los 24 iconos geométricos sin emojis ni glifos chuecos.
+- **Benchmark dual (`--benchmark`)**: mide por separado **Modo Calidad (Liquid Glass)** y **Modo Rendimiento (Flat)** en las 6 páginas de la UI y en el motor multicore.
+- **Mantiene intactas las mejoras de alpha 1.3.1**: diseño responsivo (`700×480` a 4K/ultrawide), DPI `PerMonitorV2` en overlays, corrección del recuadro negro del Dock Flotante en Windows 11, hover estable y píldora lateral alineada.
 
 ---
 
@@ -62,7 +60,7 @@ Programa de personalización nativo en **Rust** para **Windows 10/11** con **det
 ## Instalación y ejecución en Windows
 
 ### Opción recomendada (Release ZIP)
-1. Descarga **`Winux-v1.3.1-Windows-x64.zip`** desde GitHub Releases.
+1. Descarga **`Winux-v1.3.2-Windows-x64.zip`** desde GitHub Releases.
 2. Descomprime el ZIP en una carpeta.
 3. Haz doble clic en **`Winux.exe`** (no requiere Python ni dependencias).
 
@@ -83,7 +81,7 @@ Winux.exe --preview systemd_linux
 Winux.exe --power-menu           # Abrir directamente el Menú de Energía
 Winux.exe --minimized            # Iniciar en la bandeja del sistema
 Winux.exe --restore              # Restaurar barra y bordes originales
-Winux.exe --benchmark            # Medir FPS/ms de la UI alpha 1.3.1 y motor multicore
+Winux.exe --benchmark            # Medir FPS/ms en Modo Calidad, Modo Rendimiento y motor multicore
 Winux.exe --simulate             # Modo simulación (sin tocar Win32)
 ```
 
@@ -106,4 +104,4 @@ Winux.exe --simulate             # Modo simulación (sin tocar Win32)
 cargo clippy --all-targets -- -D warnings
 cargo test --all-targets
 ```
-Incluye validación semántica del shader WGSL con `naga`, pruebas de iconos vectoriales procedurales, layout responsivo en pantallas pequeñas/medianas/grandes, estabilidad de hover en tarjetas, física de resortes y escala `0.97`, presupuesto de rendimiento 30+ FPS en todas las páginas de la UI, compatibilidad de configuración alpha 1.0.0 / alpha 1.1.0 / alpha 1.3.0 / alpha 1.3.1, predicados del Dock Flotante y layouts Win32 ABI, síntesis WAV y renderizado de todos los efectos.
+Incluye validación semántica del shader WGSL con `naga`, pruebas de 26 iconos vectoriales procedurales, óptica Liquid Glass vs plano en Modo Rendimiento, layout responsivo en pantallas pequeñas/medianas/grandes, estabilidad de hover en tarjetas, física de resortes y escala `0.97`, presupuesto de rendimiento 30+ FPS en ambos modos y todas las páginas de la UI, compatibilidad de configuración alpha 1.0.0 / alpha 1.1.0 / alpha 1.3.0 / alpha 1.3.1 / alpha 1.3.2, predicados del Dock Flotante y layouts Win32 ABI, síntesis WAV y renderizado de todos los efectos.

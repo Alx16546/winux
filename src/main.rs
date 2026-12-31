@@ -14,7 +14,7 @@ use winux::effects::{AnimationKind, BlackHolePalette};
 use winux::platform::create_backend;
 use winux::ui::app::{LaunchMode, WinuxApp};
 use winux::ui::control_center::{ControlCenterUi, Page};
-use winux::ui::theme::apply_winux_theme;
+use winux::ui::theme::apply_winux_theme_for_mode;
 
 #[derive(Debug, Clone, ValueEnum)]
 enum PreviewChoice {
@@ -48,8 +48,8 @@ impl PreviewChoice {
 #[derive(Debug, Parser)]
 #[command(
     name = "Winux",
-    version = "alpha 1.3.1",
-    about = "Winux alpha 1.3.1 (Flat Glass + Apple Motion): personalización para Windows con detalles de Linux."
+    version = "alpha 1.3.2",
+    about = "Winux alpha 1.3.2 (Liquid Glass + Quality/Performance Modes): personalización para Windows con detalles de Linux."
 )]
 struct Cli {
     /// Reproduce directamente una animación de apagado en modo vista previa segura.
@@ -72,16 +72,21 @@ struct Cli {
     #[arg(long)]
     simulate: bool,
 
-    /// Ejecuta un benchmark de la UI alpha 1.3.1 (meta 30+ FPS) y del motor multicore Rust.
+    /// Ejecuta un benchmark de la UI alpha 1.3.2 (Calidad y Rendimiento) y del motor multicore Rust.
     #[arg(long)]
     benchmark: bool,
 }
 
-fn run_ui_benchmark() {
-    println!("Winux alpha 1.3.1 — Benchmark UI (Flat Glass + Apple Motion) @ 1040x680");
+fn run_ui_benchmark_mode(mode_key: &str, mode_title: &str) {
+    println!("Winux alpha 1.3.2 — Benchmark UI ({mode_title}) @ 1040x680");
     let ctx = egui::Context::default();
     let mut cfg = WinuxConfig::default();
-    apply_winux_theme(&ctx, &cfg.system.accent_color);
+    cfg.system.ui_mode = mode_key.to_string();
+    apply_winux_theme_for_mode(
+        &ctx,
+        &cfg.system.accent_color,
+        winux::ui::motion::UiQualityMode::from_key(mode_key),
+    );
     let mut cc_ui = ControlCenterUi::default();
 
     let raw_input = || egui::RawInput {
@@ -121,10 +126,15 @@ fn run_ui_benchmark() {
     println!();
 }
 
+fn run_ui_benchmark() {
+    run_ui_benchmark_mode("quality", "Modo Calidad — Liquid Glass");
+    run_ui_benchmark_mode("performance", "Modo Rendimiento — Flat");
+}
+
 fn run_benchmark() {
     run_ui_benchmark();
 
-    println!("Winux alpha 1.3.1 — Benchmark CPU Multicore (Rayon) @ 640x360");
+    println!("Winux alpha 1.3.2 — Benchmark CPU Multicore (Rayon) @ 640x360");
     println!("(Nota: En modo GPU WGSL nativo los efectos corren en la GPU a 60–240+ FPS)");
     let desktop = build_simulated_desktop(1280, 720);
     let mut renderer = CpuEffectRenderer::new(

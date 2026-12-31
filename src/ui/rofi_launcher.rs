@@ -1,9 +1,14 @@
 use crate::core::math_eval::safe_eval_math;
 use crate::platform::{AppEntry, PlatformBackend};
 use crate::ui::icons::{paint_icon, Icon};
+use crate::ui::motion::{PerfTier, UiQualityMode};
 use crate::ui::theme::{
-    hex_to_color32, with_alpha, GLASS_BORDER, GLASS_BORDER_HOVER, TEXT_MUTED, TEXT_PRIMARY,
+    hex_to_color32, surface_fill_for_mode, with_alpha, BORDER_CONTROL, BORDER_SUBTLE,
+    GLASS_BORDER, GLASS_BORDER_HOVER, GLASS_CONTROL_FILL, GLASS_MODAL_FILL, PERF_CARD_FILL,
+    PERF_CONTROL_FILL, TEXT_MUTED, TEXT_PRIMARY,
 };
+use crate::ui::widgets::{build_glass_surface_shapes, GlassSurfaceSpec};
+use eframe::egui::epaint::Shape;
 use eframe::egui::{
     self, Color32, CornerRadius, Frame, Key, Margin, Sense, Stroke, Vec2, ViewportBuilder,
     ViewportId, WindowLevel,
@@ -181,6 +186,7 @@ pub fn show_rofi(
     backend: &dyn PlatformBackend,
     accent_hex: &str,
     screen_size: (f32, f32),
+    ui_mode: UiQualityMode,
 ) -> Option<String> {
     if !state.visible {
         return None;
@@ -201,6 +207,7 @@ pub fn show_rofi(
         .with_inner_size([w, h]);
 
     let accent = hex_to_color32(accent_hex);
+    let is_quality = ui_mode.is_quality();
     let mut triggered_cmd: Option<String> = None;
     let mut activate_entry: Option<LauncherItem> = None;
     let mut close_now = false;
@@ -230,21 +237,46 @@ pub fn show_rofi(
             activate_entry = Some(item.clone());
         }
 
-        let outer = Frame::new()
-            .fill(Color32::from_rgba_unmultiplied(15, 17, 24, 246))
-            .stroke(Stroke::new(1.0, GLASS_BORDER_HOVER))
-            .corner_radius(CornerRadius::same(16))
-            .inner_margin(Margin::same(16));
+        let outer = if is_quality {
+            Frame::NONE.inner_margin(Margin::same(16))
+        } else {
+            Frame::new()
+                .fill(PERF_CARD_FILL)
+                .stroke(Stroke::new(1.0, BORDER_CONTROL))
+                .corner_radius(CornerRadius::same(16))
+                .inner_margin(Margin::same(16))
+        };
 
         egui::CentralPanel::default()
             .frame(outer)
             .show(ui, |ui| {
-                let input_frame = Frame::new()
-                    .fill(Color32::from_rgba_unmultiplied(255, 255, 255, 12))
-                    .stroke(Stroke::new(1.0, GLASS_BORDER))
-                    .corner_radius(CornerRadius::same(10))
-                    .inner_margin(Margin::symmetric(12, 8));
-                input_frame.show(ui, |ui| {
+                if is_quality {
+                    let bg_slot = ui.painter().add(Shape::Noop);
+                    let shapes = build_glass_surface_shapes(
+                        ui.max_rect().expand(16.0),
+                        GlassSurfaceSpec {
+                            fill: surface_fill_for_mode(GLASS_MODAL_FILL, PERF_CARD_FILL, ui_mode),
+                            border: surface_fill_for_mode(
+                                GLASS_BORDER_HOVER,
+                                BORDER_CONTROL,
+                                ui_mode,
+                            ),
+                            border_width: 1.0,
+                            radius: 18,
+                            specular_alpha: 205,
+                            glow_color: Some(accent),
+                            glow_alpha: 28,
+                            glow_blur: 0.0,
+                        },
+                        ui_mode,
+                        PerfTier::Full,
+                    );
+                    ui.painter().set(bg_slot, Shape::Vec(shapes));
+                }
+
+                let input_slot = ui.painter().add(Shape::Noop);
+                let input_frame = Frame::NONE.inner_margin(Margin::symmetric(12, 8));
+                let input_resp = input_frame.show(ui, |ui| {
                     ui.horizontal(|ui| {
                         let (icon_box, _) =
                             ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
@@ -270,6 +302,22 @@ pub fn show_rofi(
                         }
                     });
                 });
+                let input_shapes = build_glass_surface_shapes(
+                    input_resp.response.rect,
+                    GlassSurfaceSpec {
+                        fill: surface_fill_for_mode(GLASS_CONTROL_FILL, PERF_CONTROL_FILL, ui_mode),
+                        border: surface_fill_for_mode(GLASS_BORDER, BORDER_SUBTLE, ui_mode),
+                        border_width: 1.0,
+                        radius: 11,
+                        specular_alpha: 145,
+                        glow_color: None,
+                        glow_alpha: 18,
+                        glow_blur: 0.0,
+                    },
+                    ui_mode,
+                    PerfTier::Full,
+                );
+                ui.painter().set(input_slot, Shape::Vec(input_shapes));
 
                 ui.add_space(10.0);
 

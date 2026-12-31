@@ -30,6 +30,8 @@ pub enum Icon {
     AppGrid,
     Calc,
     Refresh,
+    Sparkle,
+    Bolt,
 }
 
 impl Icon {
@@ -58,6 +60,8 @@ impl Icon {
         Icon::AppGrid,
         Icon::Calc,
         Icon::Refresh,
+        Icon::Sparkle,
+        Icon::Bolt,
     ];
 }
 
@@ -280,6 +284,33 @@ pub fn paint_icon(painter: &egui::Painter, icon: Icon, center: Pos2, size: f32, 
                 vec![p(-0.14, 0.18), p(-0.29, 0.14), p(-0.31, 0.31)],
                 stroke,
             ));
+        }
+        Icon::Sparkle => {
+            // Minimalist 4-point star/crystal for Liquid Glass Quality Mode.
+            let star = vec![
+                p(0.0, -0.44),
+                p(0.11, -0.11),
+                p(0.44, 0.0),
+                p(0.11, 0.11),
+                p(0.0, 0.44),
+                p(-0.11, 0.11),
+                p(-0.44, 0.0),
+                p(-0.11, -0.11),
+            ];
+            painter.add(PathShape::closed_line(star, stroke));
+            painter.circle_filled(p(0.32, -0.32), (0.055 * s).clamp(1.0, 2.2), color);
+        }
+        Icon::Bolt => {
+            // Crisp lightning bolt inset slightly so sharp miter joins stay inside icon bounds.
+            let bolt = vec![
+                p(0.06, -0.34),
+                p(-0.22, 0.04),
+                p(-0.01, 0.04),
+                p(-0.06, 0.34),
+                p(0.22, -0.04),
+                p(0.01, -0.04),
+            ];
+            painter.add(PathShape::closed_line(bolt, stroke));
         }
     }
 }

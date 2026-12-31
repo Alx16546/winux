@@ -1,14 +1,15 @@
 use crate::effects::AnimationKind;
 use crate::platform::PowerAction;
 use crate::ui::icons::{paint_icon, Icon};
-use crate::ui::motion::{ease_out_expo, MotionEngine};
+use crate::ui::motion::{ease_out_expo, MotionEngine, UiQualityMode};
 use crate::ui::theme::{
-    hex_to_color32, lerp_color, multiply_alpha, with_alpha, GLASS_BORDER, GLASS_CARD_FILL,
-    GLASS_CARD_HOVER, TEXT_MUTED, TEXT_PRIMARY,
+    hex_to_color32, lerp_color, multiply_alpha, surface_fill_for_mode, with_alpha, BORDER_CONTROL,
+    BORDER_SUBTLE, GLASS_BORDER, GLASS_CARD_FILL, GLASS_CARD_HOVER, PERF_CARD_FILL,
+    PERF_CARD_HOVER, TEXT_MUTED, TEXT_PRIMARY,
 };
 use crate::ui::widgets::{paint_glass_surface, GlassSurfaceSpec};
 use eframe::egui::{
-    self, Color32, Frame, Key, Rect, Sense, Stroke, Vec2, ViewportBuilder, ViewportId, WindowLevel,
+    self, Color32, Frame, Key, Rect, Sense, Vec2, ViewportBuilder, ViewportId, WindowLevel,
 };
 use std::time::Instant;
 
@@ -52,6 +53,7 @@ pub fn show_power_menu(
     ctx: &egui::Context,
     state: &mut PowerMenuState,
     screen_size: (f32, f32),
+    ui_mode: UiQualityMode,
 ) -> Option<(PowerAction, String)> {
     if !state.visible {
         return None;
@@ -85,6 +87,7 @@ pub fn show_power_menu(
             return;
         }
 
+        state.motion.set_quality_mode(ui_mode);
         state.motion.begin_frame(ui.ctx());
         let bg_t = ease_out_expo((elapsed / 0.28).clamp(0.0, 1.0));
         if elapsed < 0.30 {
@@ -92,10 +95,10 @@ pub fn show_power_menu(
         }
 
         let frame = Frame::new().fill(Color32::from_rgba_unmultiplied(
-            7,
-            9,
-            15,
-            (218.0 * bg_t) as u8,
+            6,
+            10,
+            20,
+            ((if ui_mode.is_quality() { 196.0 } else { 222.0 }) * bg_t) as u8,
         ));
         egui::CentralPanel::default()
             .frame(frame)
@@ -182,12 +185,22 @@ pub fn show_power_menu(
                         .translate(Vec2::new(0.0, ent.offset_y * 1.1 - 2.5 * anim.hover))
                         .scale_from_center(lift_scale * (0.93 + 0.07 * ent.alpha));
 
+                    let mode = motion.quality_mode();
+                    let is_quality = mode.is_quality();
                     let fill = multiply_alpha(
-                        lerp_color(GLASS_CARD_FILL, GLASS_CARD_HOVER, anim.hover),
+                        surface_fill_for_mode(
+                            lerp_color(GLASS_CARD_FILL, GLASS_CARD_HOVER, anim.hover),
+                            lerp_color(PERF_CARD_FILL, PERF_CARD_HOVER, anim.hover),
+                            mode,
+                        ),
                         ent.alpha,
                     );
                     let border = multiply_alpha(
-                        lerp_color(GLASS_BORDER, with_alpha(col, 165), anim.hover),
+                        lerp_color(
+                            surface_fill_for_mode(GLASS_BORDER, BORDER_SUBTLE, mode),
+                            with_alpha(col, if is_quality { 175 } else { 155 }),
+                            anim.hover,
+                        ),
                         ent.alpha,
                     );
 
@@ -198,27 +211,45 @@ pub fn show_power_menu(
                             fill,
                             border,
                             border_width: 1.0,
-                            radius: 16,
-                            specular_alpha: 0,
-                            glow_color: None,
-                            glow_alpha: 0,
-                            glow_blur: 0.0,
+                            radius: 18,
+                            specular_alpha: ((175.0 + 60.0 * anim.hover) * ent.alpha).round() as u8,
+                            glow_color: Some(col),
+                            glow_alpha: ((28.0 + 14.0 * anim.hover) * ent.alpha).round() as u8,
+                            glow_blur: (14.0 + 6.0 * anim.hover) * ent.alpha,
                         },
+                        mode,
                         motion.perf_tier(),
                     );
 
                     let p = ui.painter();
                     let badge_center = draw_rect.center() + Vec2::new(0.0, -card_h * 0.19);
                     let badge_r = (card_h * 0.155).clamp(18.0, 22.0);
-                    p.circle_filled(
-                        badge_center,
-                        badge_r,
-                        multiply_alpha(with_alpha(col, 24), ent.alpha),
-                    );
-                    p.circle_stroke(
-                        badge_center,
-                        badge_r,
-                        Stroke::new(1.0, multiply_alpha(with_alpha(col, 64), ent.alpha)),
+                    let badge_rect = Rect::from_center_size(badge_center, Vec2::splat(badge_r * 2.0));
+                    paint_glass_surface(
+                        p,
+                        badge_rect,
+                        GlassSurfaceSpec {
+                            fill: multiply_alpha(
+                                with_alpha(col, if is_quality { 36 } else { 26 }),
+                                ent.alpha,
+                            ),
+                            border: multiply_alpha(
+                                surface_fill_for_mode(
+                                    with_alpha(col, 98),
+                                    BORDER_CONTROL,
+                                    mode,
+                                ),
+                                ent.alpha,
+                            ),
+                            border_width: 1.0,
+                            radius: badge_r.round() as u8,
+                            specular_alpha: (190.0 * ent.alpha).round() as u8,
+                            glow_color: Some(col),
+                            glow_alpha: (30.0 * ent.alpha).round() as u8,
+                            glow_blur: 0.0,
+                        },
+                        mode,
+                        motion.perf_tier(),
                     );
                     paint_icon(
                         p,

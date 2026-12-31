@@ -1,10 +1,14 @@
 use crate::config::TopBarConfig;
 use crate::core::system_stats::{format_rate, SystemSnapshot};
 use crate::ui::icons::{paint_icon, Icon};
+use crate::ui::motion::{PerfTier, UiQualityMode};
 use crate::ui::theme::{
-    hex_to_color32, with_alpha, DANGER_RED, GLASS_BORDER_HOVER, TEXT_MUTED, TEXT_PRIMARY,
+    hex_to_color32, surface_fill_for_mode, with_alpha, BORDER_SUBTLE, DANGER_RED,
+    GLASS_BORDER_HOVER, PERF_SIDEBAR_FILL, TEXT_MUTED, TEXT_PRIMARY,
 };
+use crate::ui::widgets::{build_glass_surface_shapes, GlassSurfaceSpec};
 use chrono::{Datelike, Local, Timelike};
+use eframe::egui::epaint::Shape;
 use eframe::egui::{
     self, Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, Sense, Stroke, UiBuilder,
     Vec2, ViewportBuilder, ViewportId, WindowLevel,
@@ -25,6 +29,7 @@ pub fn viewport_id() -> ViewportId {
     ViewportId::from_hash_of("winux_top_bar")
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn show_top_bar(
     ctx: &egui::Context,
     cfg: &TopBarConfig,
@@ -33,6 +38,7 @@ pub fn show_top_bar(
     active_title: &str,
     workspace: &mut u8,
     screen_size: (f32, f32),
+    ui_mode: UiQualityMode,
 ) -> TopBarActions {
     let mut actions = TopBarActions::default();
     let (sw, sh) = (screen_size.0.max(480.0), screen_size.1.max(360.0));
@@ -68,27 +74,62 @@ pub fn show_top_bar(
     let alpha = cfg.opacity.clamp(60, 255) as u8;
     let is_islands = cfg.style == "islands";
     let is_pill = cfg.style == "floating_pill";
+    let is_quality = ui_mode.is_quality();
+    let bar_rad = if is_pill { 12u8 } else { 0u8 };
 
     ctx.show_viewport_immediate(viewport_id(), builder, |ui, _class| {
         let outer_frame = if is_islands {
             Frame::new().fill(Color32::TRANSPARENT)
+        } else if is_quality {
+            Frame::NONE.inner_margin(Margin::symmetric(8, 2))
         } else {
             Frame::new()
-                .fill(Color32::from_rgba_unmultiplied(15, 17, 24, alpha))
-                .stroke(Stroke::new(1.0, GLASS_BORDER_HOVER))
-                .corner_radius(CornerRadius::same(if is_pill { 11 } else { 0 }))
+                .fill(with_alpha(PERF_SIDEBAR_FILL, alpha.max(210)))
+                .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                .corner_radius(CornerRadius::same(bar_rad))
                 .inner_margin(Margin::symmetric(8, 2))
         };
 
-        let island_frame = || {
-            if is_islands {
-                Frame::new()
-                    .fill(Color32::from_rgba_unmultiplied(16, 18, 26, alpha))
-                    .stroke(Stroke::new(1.0, GLASS_BORDER_HOVER))
-                    .corner_radius(CornerRadius::same(10))
+        let show_island = |ui: &mut egui::Ui, add_contents: &mut dyn FnMut(&mut egui::Ui)| {
+            if is_islands && is_quality {
+                let bg_slot = ui.painter().add(Shape::Noop);
+                let inner = Frame::NONE
                     .inner_margin(Margin::symmetric(10, 2))
+                    .show(ui, add_contents);
+                let shapes = build_glass_surface_shapes(
+                    inner.response.rect,
+                    GlassSurfaceSpec {
+                        fill: Color32::from_rgba_unmultiplied(16, 22, 36, alpha),
+                        border: GLASS_BORDER_HOVER,
+                        border_width: 1.0,
+                        radius: 11,
+                        specular_alpha: 175,
+                        glow_color: Some(accent),
+                        glow_alpha: 24,
+                        glow_blur: 0.0,
+                    },
+                    ui_mode,
+                    PerfTier::Full,
+                );
+                ui.painter().set(bg_slot, Shape::Vec(shapes));
             } else {
-                Frame::new().inner_margin(Margin::symmetric(4, 1))
+                let frame = if is_islands {
+                    Frame::new()
+                        .fill(surface_fill_for_mode(
+                            Color32::from_rgba_unmultiplied(16, 22, 36, alpha),
+                            with_alpha(PERF_SIDEBAR_FILL, alpha.max(215)),
+                            ui_mode,
+                        ))
+                        .stroke(Stroke::new(
+                            1.0,
+                            surface_fill_for_mode(GLASS_BORDER_HOVER, BORDER_SUBTLE, ui_mode),
+                        ))
+                        .corner_radius(CornerRadius::same(11))
+                        .inner_margin(Margin::symmetric(10, 2))
+                } else {
+                    Frame::new().inner_margin(Margin::symmetric(4, 1))
+                };
+                frame.show(ui, add_contents);
             }
         };
 
@@ -96,6 +137,25 @@ pub fn show_top_bar(
             .frame(outer_frame)
             .show(ui, |ui| {
                 let bar_rect = ui.max_rect();
+                if !is_islands && is_quality {
+                    let bg_slot = ui.painter().add(Shape::Noop);
+                    let shapes = build_glass_surface_shapes(
+                        bar_rect.expand2(Vec2::new(8.0, 2.0)),
+                        GlassSurfaceSpec {
+                            fill: Color32::from_rgba_unmultiplied(16, 22, 36, alpha),
+                            border: GLASS_BORDER_HOVER,
+                            border_width: 1.0,
+                            radius: bar_rad,
+                            specular_alpha: 175,
+                            glow_color: Some(accent),
+                            glow_alpha: 24,
+                            glow_blur: 0.0,
+                        },
+                        ui_mode,
+                        PerfTier::Full,
+                    );
+                    ui.painter().set(bg_slot, Shape::Vec(shapes));
+                }
                 let center_w = if cfg.show_clock {
                     158.0f32.min(bar_rect.width() * 0.34)
                 } else {
@@ -131,7 +191,7 @@ pub fn show_top_bar(
                         .max_rect(left_rect)
                         .layout(Layout::left_to_right(Align::Center)),
                     |ui| {
-                        island_frame().show(ui, |ui| {
+                        show_island(ui, &mut |ui| {
                             ui.horizontal_centered(|ui| {
                                 ui.spacing_mut().item_spacing.x = 6.0;
                                 let (logo_rect, logo_resp) = ui.allocate_exact_size(
@@ -237,7 +297,7 @@ pub fn show_top_bar(
                             .max_rect(center_rect)
                             .layout(Layout::centered_and_justified(egui::Direction::LeftToRight)),
                         |ui| {
-                            island_frame().show(ui, |ui| {
+                            show_island(ui, &mut |ui| {
                                 let now = Local::now();
                                 let day = ES_DAYS[now.weekday().num_days_from_monday() as usize];
                                 let mon = ES_MONTHS[(now.month().saturating_sub(1)) as usize];
@@ -264,7 +324,7 @@ pub fn show_top_bar(
                         .max_rect(right_rect)
                         .layout(Layout::right_to_left(Align::Center)),
                     |ui| {
-                        island_frame().show(ui, |ui| {
+                        show_island(ui, &mut |ui| {
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 ui.spacing_mut().item_spacing.x = 9.0;
                                 if cfg.show_power_button {

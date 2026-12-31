@@ -1,22 +1,23 @@
 use crate::config::{cached_presets, WinuxConfig};
 use crate::effects::{AnimationKind, BlackHolePalette};
 use crate::ui::icons::{paint_icon, Icon};
-use crate::ui::motion::{EntranceAnim, MotionEngine, SpringSpec};
+use crate::ui::motion::{EntranceAnim, MotionEngine, SpringSpec, UiQualityMode};
 use crate::ui::theme::{
-    hex_to_color32, lerp_color, multiply_alpha, tint_glass, with_alpha, AmbientBackdropCache,
-    GLASS_BORDER, GLASS_BORDER_HOVER, GLASS_CARD_FILL, GLASS_CARD_HOVER, GLASS_CONTROL_FILL,
-    GLASS_SIDEBAR_FILL, INFO_CYAN, SUCCESS_GREEN, TEXT_MUTED, TEXT_PRIMARY, WARNING_AMBER,
+    hex_to_color32, lerp_color, multiply_alpha, surface_fill_for_mode, tint_glass, with_alpha,
+    AmbientBackdropCache, BORDER_CONTROL, BORDER_SUBTLE, GLASS_BORDER, GLASS_BORDER_HOVER,
+    GLASS_CARD_FILL, GLASS_CARD_HOVER, GLASS_CONTROL_FILL, GLASS_SIDEBAR_QUALITY, INFO_CYAN,
+    PERF_CARD_FILL, PERF_CARD_HOVER, PERF_CONTROL_FILL, PERF_CONTROL_HOVER, PERF_SIDEBAR_FILL,
+    SUCCESS_GREEN, TEXT_MUTED, TEXT_PRIMARY, WARNING_AMBER,
 };
 use crate::ui::widgets::{
-    color_swatch, danger_button_icon, glass_button_icon, glass_confirm_modal, glass_segmented,
-    glass_slider_f32, glass_slider_i32, glass_toast, page_header, paint_glass_surface,
-    preset_card, primary_button_icon, section_label, setting_card, taskbar_preview, toggle_switch,
-    GlassSurfaceSpec,
+    build_glass_surface_shapes, color_swatch, danger_button_icon, glass_button_icon,
+    glass_confirm_modal, glass_segmented, glass_slider_f32, glass_slider_i32, glass_toast,
+    page_header, paint_glass_surface, preset_card, primary_button_icon, section_label,
+    setting_card, taskbar_preview, toggle_switch, GlassSurfaceSpec,
 };
-use eframe::egui::epaint::RectShape;
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Frame, Margin, Rect, RichText, Sense, Shape,
-    Stroke, StrokeKind, TextureId, Ui, Vec2,
+    Stroke, TextureId, Ui, Vec2,
 };
 use std::time::Instant;
 
@@ -37,6 +38,7 @@ const CONTENT_MAX_W: f32 = 960.0;
 pub struct ControlCenterActions {
     pub config_changed: bool,
     pub accent_changed: bool,
+    pub ui_mode_changed: bool,
     pub apply_preset: Option<String>,
     pub preview_animation: Option<String>,
     pub open_power_menu: bool,
@@ -156,15 +158,19 @@ impl ControlCenterUi {
     ) -> ControlCenterActions {
         let mut actions = ControlCenterActions::default();
         let accent = hex_to_color32(&cfg.system.accent_color);
+        let ui_mode = UiQualityMode::from_key(&cfg.system.ui_mode);
+        let is_quality = ui_mode.is_quality();
         let ctx = ui.ctx().clone();
         let win_w = ui.available_width();
         let sidebar_w = (win_w * 0.22).clamp(196.0, 232.0);
         let pad_x: i8 = if win_w < 840.0 { 16 } else { 24 };
 
+        self.motion.set_quality_mode(ui_mode);
         self.motion.begin_frame(&ctx);
 
-        // Paint cached calm Obsidian/Graphite backdrop (single quad, 2 triangles).
-        self.backdrop.paint(ui, ui.max_rect(), accent);
+        // Paint cached Liquid Glass silk-wave backdrop (Quality) or flat fill (Performance).
+        self.backdrop
+            .paint_for_mode(ui, ui.max_rect(), accent, ui_mode);
 
         let wall_tex = if self.page == Page::Taskbar {
             Some(self.backdrop.preview_texture_id(&ctx, accent))
@@ -178,7 +184,11 @@ impl ControlCenterUi {
             .resizable(false)
             .frame(
                 Frame::new()
-                    .fill(GLASS_SIDEBAR_FILL)
+                    .fill(surface_fill_for_mode(
+                        GLASS_SIDEBAR_QUALITY,
+                        PERF_SIDEBAR_FILL,
+                        ui_mode,
+                    ))
                     .stroke(Stroke::NONE)
                     .inner_margin(Margin::symmetric(SB_PAD_X, SB_PAD_Y)),
             )
@@ -190,7 +200,10 @@ impl ControlCenterUi {
                         egui::pos2(div_x, sb_rect.top() - SB_PAD_Y as f32),
                         egui::pos2(div_x, sb_rect.bottom() + SB_PAD_Y as f32),
                     ],
-                    Stroke::new(1.0, GLASS_BORDER),
+                    Stroke::new(
+                        1.0,
+                        surface_fill_for_mode(GLASS_BORDER_HOVER, BORDER_SUBTLE, ui_mode),
+                    ),
                 );
 
                 // Minimalist Brand header
@@ -201,15 +214,16 @@ impl ControlCenterUi {
                         ui.painter(),
                         emblem_rect,
                         GlassSurfaceSpec {
-                            fill: with_alpha(accent, 34),
-                            border: with_alpha(accent, 90),
+                            fill: with_alpha(accent, if is_quality { 46 } else { 36 }),
+                            border: with_alpha(accent, if is_quality { 130 } else { 96 }),
                             border_width: 1.0,
-                            radius: 10,
-                            specular_alpha: 0,
-                            glow_color: None,
-                            glow_alpha: 0,
-                            glow_blur: 0.0,
+                            radius: 11,
+                            specular_alpha: 195,
+                            glow_color: Some(accent),
+                            glow_alpha: 34,
+                            glow_blur: 8.0,
                         },
+                        ui_mode,
                         self.motion.perf_tier(),
                     );
                     paint_icon(
@@ -217,7 +231,7 @@ impl ControlCenterUi {
                         Icon::Brand,
                         emblem_rect.center(),
                         18.0,
-                        accent,
+                        if is_quality { Color32::WHITE } else { accent },
                     );
                     ui.add_space(4.0);
                     ui.vertical(|ui| {
@@ -229,9 +243,13 @@ impl ControlCenterUi {
                                 .color(TEXT_PRIMARY),
                         );
                         ui.label(
-                            RichText::new("alpha 1.3.1 • Flat Glass")
-                                .size(10.5)
-                                .color(TEXT_MUTED),
+                            RichText::new(if is_quality {
+                                "alpha 1.3.2 • Liquid Glass"
+                            } else {
+                                "alpha 1.3.2 • Rendimiento"
+                            })
+                            .size(10.2)
+                            .color(TEXT_MUTED),
                         );
                     });
                 });
@@ -265,12 +283,12 @@ impl ControlCenterUi {
                         if !active && anim.hover > 0.01 {
                             ui.painter().rect_filled(
                                 draw_rect,
-                                CornerRadius::same(10),
+                                CornerRadius::same(11),
                                 Color32::from_rgba_unmultiplied(
                                     255,
                                     255,
                                     255,
-                                    (12.0 * anim.hover) as u8,
+                                    ((if is_quality { 18.0 } else { 12.0 }) * anim.hover) as u8,
                                 ),
                             );
                         }
@@ -324,28 +342,42 @@ impl ControlCenterUi {
                         Vec2::new(list_w, nav_h),
                     );
                     let bar_rect = Rect::from_center_size(
-                        egui::pos2(pill_rect.left() + 3.0, pill_rect.center().y),
+                        egui::pos2(pill_rect.left() + 3.5, pill_rect.center().y),
                         Vec2::new(2.5, 16.0),
                     );
 
-                    let pill_shapes = vec![
-                        Shape::from(RectShape::new(
-                            pill_rect,
-                            CornerRadius::same(10),
-                            tint_glass(
-                                Color32::from_rgba_unmultiplied(255, 255, 255, 20),
-                                accent,
-                                0.16,
+                    let mut pill_shapes = build_glass_surface_shapes(
+                        pill_rect,
+                        GlassSurfaceSpec {
+                            fill: surface_fill_for_mode(
+                                tint_glass(
+                                    Color32::from_rgba_unmultiplied(255, 255, 255, 30),
+                                    accent,
+                                    0.20,
+                                ),
+                                tint_glass(PERF_CONTROL_HOVER, accent, 0.22),
+                                ui_mode,
                             ),
-                            Stroke::new(1.0, GLASS_BORDER_HOVER),
-                            StrokeKind::Inside,
-                        )),
-                        Shape::from(RectShape::filled(
-                            bar_rect,
-                            CornerRadius::same(2),
-                            accent,
-                        )),
-                    ];
+                            border: surface_fill_for_mode(
+                                GLASS_BORDER_HOVER,
+                                with_alpha(accent, 96),
+                                ui_mode,
+                            ),
+                            border_width: 1.0,
+                            radius: 11,
+                            specular_alpha: 195,
+                            glow_color: Some(accent),
+                            glow_alpha: 30,
+                            glow_blur: 4.0,
+                        },
+                        ui_mode,
+                        self.motion.perf_tier(),
+                    );
+                    pill_shapes.push(Shape::from(eframe::egui::epaint::RectShape::filled(
+                        bar_rect,
+                        CornerRadius::same(2),
+                        accent,
+                    )));
                     ui.painter().set(pill_slot, Shape::Vec(pill_shapes));
                 });
 
@@ -353,54 +385,96 @@ impl ControlCenterUi {
                     self.set_page(next);
                 }
 
-                // Bottom flat-glass action dock
+                // Bottom Liquid Glass action dock with clickable Quality / Performance toggle pill.
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
-                    let tier_label = self.motion.perf_tier().label();
                     let (status_rect, status_resp) = ui.allocate_exact_size(
-                        Vec2::new(ui.available_width(), 28.0),
-                        Sense::hover(),
+                        Vec2::new(ui.available_width(), 30.0),
+                        Sense::click(),
                     );
+                    let pill_anim = self.motion.press_hover(
+                        status_resp.id,
+                        status_resp.hovered(),
+                        status_resp.is_pointer_button_down_on(),
+                        status_resp.clicked(),
+                    );
+                    let draw_status = status_rect.scale_from_center(pill_anim.scale);
                     paint_glass_surface(
                         ui.painter(),
-                        status_rect,
+                        draw_status,
                         GlassSurfaceSpec {
-                            fill: GLASS_CONTROL_FILL,
-                            border: GLASS_BORDER,
+                            fill: surface_fill_for_mode(
+                                lerp_color(
+                                    GLASS_CONTROL_FILL,
+                                    Color32::from_rgba_unmultiplied(255, 255, 255, 34),
+                                    pill_anim.hover,
+                                ),
+                                lerp_color(PERF_CONTROL_FILL, PERF_CONTROL_HOVER, pill_anim.hover),
+                                ui_mode,
+                            ),
+                            border: surface_fill_for_mode(
+                                lerp_color(GLASS_BORDER, GLASS_BORDER_HOVER, pill_anim.hover),
+                                lerp_color(BORDER_SUBTLE, BORDER_CONTROL, pill_anim.hover),
+                                ui_mode,
+                            ),
                             border_width: 1.0,
-                            radius: 9,
-                            specular_alpha: 0,
-                            glow_color: None,
-                            glow_alpha: 0,
+                            radius: 10,
+                            specular_alpha: (145.0 + 50.0 * pill_anim.hover).round() as u8,
+                            glow_color: Some(if is_quality { INFO_CYAN } else { SUCCESS_GREEN }),
+                            glow_alpha: (20.0 + 12.0 * pill_anim.hover).round() as u8,
                             glow_blur: 0.0,
                         },
+                        ui_mode,
                         self.motion.perf_tier(),
                     );
-                    ui.painter().circle_filled(
-                        egui::pos2(status_rect.left() + 12.0, status_rect.center().y),
-                        3.2,
-                        SUCCESS_GREEN,
+                    let mode_icon = if is_quality {
+                        Icon::Sparkle
+                    } else {
+                        Icon::Bolt
+                    };
+                    let mode_col = if is_quality { INFO_CYAN } else { SUCCESS_GREEN };
+                    paint_icon(
+                        ui.painter(),
+                        mode_icon,
+                        egui::pos2(draw_status.left() + 14.0, draw_status.center().y),
+                        12.0,
+                        mode_col,
                     );
                     let status_clip =
                         ui.painter()
-                            .with_clip_rect(status_rect.shrink2(Vec2::new(22.0, 2.0)));
+                            .with_clip_rect(draw_status.shrink2(Vec2::new(26.0, 2.0)));
                     status_clip.text(
-                        egui::pos2(status_rect.left() + 21.0, status_rect.center().y),
+                        egui::pos2(draw_status.left() + 26.0, draw_status.center().y),
                         Align2::LEFT_CENTER,
-                        tier_label,
-                        FontId::proportional(10.4),
-                        TEXT_MUTED,
+                        ui_mode.label(),
+                        FontId::proportional(10.6),
+                        lerp_color(TEXT_MUTED, TEXT_PRIMARY, 0.45 + 0.55 * pill_anim.hover),
                     );
                     if self.motion.has_active_animations() {
                         let fps_lbl = format!("{:.0}", self.motion.fps_estimate());
                         ui.painter().text(
-                            egui::pos2(status_rect.right() - 10.0, status_rect.center().y),
+                            egui::pos2(draw_status.right() - 10.0, draw_status.center().y),
                             Align2::RIGHT_CENTER,
                             fps_lbl,
                             FontId::monospace(9.8),
-                            INFO_CYAN,
+                            mode_col,
                         );
                     }
-                    let _ = status_resp.on_hover_text(platform_summary);
+                    if status_resp
+                        .on_hover_text(format!(
+                            "Clic para cambiar entre Modo Calidad y Modo Rendimiento\n{platform_summary}"
+                        ))
+                        .clicked()
+                    {
+                        if is_quality {
+                            cfg.system.ui_mode = "performance".to_string();
+                            self.show_toast("Modo Rendimiento activado (plano ligero)");
+                        } else {
+                            cfg.system.ui_mode = "quality".to_string();
+                            self.show_toast("Modo Calidad activado (Liquid Glass + reflejos)");
+                        }
+                        actions.ui_mode_changed = true;
+                        actions.config_changed = true;
+                    }
 
                     ui.add_space(8.0);
                     if glass_button_icon(
@@ -517,25 +591,35 @@ impl ControlCenterUi {
             let draw_rect = rect
                 .translate(Vec2::new(0.0, entrance.offset_y * 0.35))
                 .scale_from_center(anim.scale * entrance.scale);
+            let mode = motion.quality_mode();
             paint_glass_surface(
                 ui.painter(),
                 draw_rect,
                 GlassSurfaceSpec {
                     fill: multiply_alpha(
-                        lerp_color(GLASS_CARD_FILL, GLASS_CARD_HOVER, anim.hover),
+                        surface_fill_for_mode(
+                            lerp_color(GLASS_CARD_FILL, GLASS_CARD_HOVER, anim.hover),
+                            lerp_color(PERF_CARD_FILL, PERF_CARD_HOVER, anim.hover),
+                            mode,
+                        ),
                         entrance.alpha,
                     ),
                     border: multiply_alpha(
-                        lerp_color(GLASS_BORDER, GLASS_BORDER_HOVER, anim.hover),
+                        surface_fill_for_mode(
+                            lerp_color(GLASS_BORDER, GLASS_BORDER_HOVER, anim.hover),
+                            lerp_color(BORDER_SUBTLE, BORDER_CONTROL, anim.hover),
+                            mode,
+                        ),
                         entrance.alpha,
                     ),
                     border_width: 1.0,
-                    radius: 12,
-                    specular_alpha: 0,
-                    glow_color: None,
-                    glow_alpha: 0,
-                    glow_blur: 0.0,
+                    radius: 14,
+                    specular_alpha: ((145.0 + 60.0 * anim.hover) * entrance.alpha).round() as u8,
+                    glow_color: Some(dot_color),
+                    glow_alpha: (22.0 * entrance.alpha).round() as u8,
+                    glow_blur: 6.0 * entrance.alpha,
                 },
+                mode,
                 motion.perf_tier(),
             );
             let p = ui.painter();
@@ -578,36 +662,28 @@ impl ControlCenterUi {
         accent: Color32,
         actions: &mut ControlCenterActions,
     ) {
+        let ui_mode = self.motion.quality_mode();
         let e0 = self.card_entrance(0);
         page_header(
             ui,
-            "Bienvenido a Winux alpha 1.3.1",
-            "Interfaz Flat Glassmorphism con iconos vectoriales minimalistas y animaciones fluidas.",
+            "Bienvenido a Winux alpha 1.3.2",
+            "Liquid Glassmorphism con reflejos especulares, iconos vectoriales y modo Rendimiento.",
             e0,
         );
 
         let avail_w = ui.available_width();
         let e1 = self.card_entrance(1);
-        let hero_frame = Frame::new()
-            .fill(multiply_alpha(
-                tint_glass(GLASS_CARD_FILL, accent, 0.14),
-                e1.alpha,
-            ))
-            .stroke(Stroke::new(
-                1.0,
-                multiply_alpha(GLASS_BORDER_HOVER, e1.alpha),
-            ))
-            .corner_radius(CornerRadius::same(14))
-            .inner_margin(Margin::symmetric(20, 18));
+        let hero_slot = ui.painter().add(Shape::Noop);
+        let hero_frame = Frame::NONE.inner_margin(Margin::symmetric(20, 18));
 
-        hero_frame.show(ui, |ui| {
+        let hero_resp = hero_frame.show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.set_opacity(e1.alpha);
             let stacked = avail_w < 640.0;
             if stacked {
                 ui.vertical(|ui| {
                     ui.label(
-                        RichText::new("Diseño Cristal Plano + Animaciones Apple")
+                        RichText::new("Liquid Glass + Modo Rendimiento")
                             .size(16.5)
                             .strong()
                             .color(TEXT_PRIMARY),
@@ -615,8 +691,8 @@ impl ControlCenterUi {
                     ui.add_space(5.0);
                     ui.label(
                         RichText::new(
-                            "Cada botón, interruptor y tarjeta responde con escala elástica 0.97 al pulsar \
-                             y físicas de resorte fluidas. Optimizado para mantener 30+ FPS en cualquier PC.",
+                            "Cada botón, interruptor y tarjeta luce cristal refractivo con reflejos curvos \
+                             en Modo Calidad, o plano ultraligero en Modo Rendimiento. Escala 0.97 estilo Apple.",
                         )
                         .size(12.3)
                         .color(TEXT_MUTED),
@@ -667,7 +743,7 @@ impl ControlCenterUi {
                     ui.vertical(|ui| {
                         ui.set_max_width((ui.available_width() - 224.0).max(190.0));
                         ui.label(
-                            RichText::new("Diseño Cristal Plano + Animaciones Apple")
+                            RichText::new("Liquid Glass + Modo Rendimiento")
                                 .size(16.5)
                                 .strong()
                                 .color(TEXT_PRIMARY),
@@ -675,9 +751,8 @@ impl ControlCenterUi {
                         ui.add_space(5.0);
                         ui.label(
                             RichText::new(
-                                "Cada botón, interruptor y tarjeta responde con escala elástica 0.97 al pulsar \
-                                 y físicas de resorte fluidas. Optimizado para mantener 30+ FPS en cualquier PC \
-                                 sin alterar tus transformaciones de Windows.",
+                                "Cristal refractivo con reflejos direccionales curvos en Modo Calidad o interfaz \
+                                 plana ultraligera en Modo Rendimiento. Animaciones Apple con escala 0.97 y meta de 30+ FPS.",
                             )
                             .size(12.3)
                             .color(TEXT_MUTED),
@@ -733,6 +808,32 @@ impl ControlCenterUi {
                 });
             }
         });
+        let hero_shapes = build_glass_surface_shapes(
+            hero_resp.response.rect,
+            GlassSurfaceSpec {
+                fill: multiply_alpha(
+                    surface_fill_for_mode(
+                        tint_glass(GLASS_CARD_FILL, accent, 0.16),
+                        tint_glass(PERF_CARD_FILL, accent, 0.12),
+                        ui_mode,
+                    ),
+                    e1.alpha,
+                ),
+                border: multiply_alpha(
+                    surface_fill_for_mode(GLASS_BORDER_HOVER, BORDER_CONTROL, ui_mode),
+                    e1.alpha,
+                ),
+                border_width: 1.0,
+                radius: 18,
+                specular_alpha: (215.0 * e1.alpha).round() as u8,
+                glow_color: Some(accent),
+                glow_alpha: (34.0 * e1.alpha).round() as u8,
+                glow_blur: 16.0 * e1.alpha,
+            },
+            ui_mode,
+            self.motion.perf_tier(),
+        );
+        ui.painter().set(hero_slot, Shape::Vec(hero_shapes));
 
         // Interactive Quick-Status Glass Chips
         ui.add_space(10.0);
@@ -2108,8 +2209,31 @@ impl ControlCenterUi {
         page_header(
             ui,
             "Sistema, Atajos y Perfiles",
-            "Configura el acento del cristal, atajos globales, inicio automático y perfiles JSON.",
+            "Configura el modo visual, el acento del cristal, atajos globales e inicio automático.",
             e0,
+        );
+
+        let e_mode = self.card_entrance(1);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Modo visual de la aplicación",
+            "Calidad activa Liquid Glass, reflejos curvos y sombras suaves; Rendimiento usa diseño plano ultraligero.",
+            accent,
+            e_mode,
+            |ui, m| {
+                if glass_segmented(
+                    ui,
+                    m,
+                    "sys_ui_mode",
+                    &mut cfg.system.ui_mode,
+                    &[("quality", "Calidad"), ("performance", "Rendimiento")],
+                    accent,
+                ) {
+                    actions.ui_mode_changed = true;
+                    actions.config_changed = true;
+                }
+            },
         );
 
         let e1 = self.card_entrance(1);
@@ -2133,7 +2257,7 @@ impl ControlCenterUi {
             ui,
             &mut self.motion,
             "Paletas rápidas de acento",
-            "Cambia al instante el tinte del cristal de Winux alpha 1.3.1.",
+            "Cambia al instante el tinte del cristal de Winux alpha 1.3.2.",
             accent,
             e2,
             |ui, m| {
@@ -2343,28 +2467,30 @@ impl ControlCenterUi {
         }
 
         ui.add_space(16.0);
+        let ui_mode = self.motion.quality_mode();
         let stacked_info = ui.available_width() < 540.0;
-        let info_frame = Frame::new()
-            .fill(GLASS_CARD_FILL)
-            .stroke(Stroke::new(1.0, GLASS_BORDER))
-            .corner_radius(CornerRadius::same(13))
-            .inner_margin(Margin::symmetric(18, 14));
-        info_frame.show(ui, |ui| {
+        let info_slot = ui.painter().add(Shape::Noop);
+        let info_frame = Frame::NONE.inner_margin(Margin::symmetric(18, 14));
+        let info_resp = info_frame.show(ui, |ui| {
             ui.set_min_width(ui.available_width());
+            let mode_lbl = ui_mode.label();
             let tier_lbl = self.motion.perf_tier().label();
             let ms_lbl = format!("{:.1} ms/frame", self.motion.frame_ms());
             let draw_badge = |ui: &mut Ui| {
                 Frame::new()
-                    .fill(with_alpha(accent, 28))
-                    .stroke(Stroke::new(1.0, with_alpha(accent, 90)))
+                    .fill(with_alpha(accent, if ui_mode.is_quality() { 34 } else { 28 }))
+                    .stroke(Stroke::new(
+                        1.0,
+                        with_alpha(accent, if ui_mode.is_quality() { 118 } else { 90 }),
+                    ))
                     .corner_radius(CornerRadius::same(10))
                     .inner_margin(Margin::symmetric(12, 6))
                     .show(ui, |ui| {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 1.0;
                             ui.label(
-                                RichText::new(tier_lbl)
-                                    .size(10.8)
+                                RichText::new(format!("{mode_lbl} • {tier_lbl}"))
+                                    .size(10.5)
                                     .strong()
                                     .color(TEXT_PRIMARY),
                             );
@@ -2376,7 +2502,7 @@ impl ControlCenterUi {
             if stacked_info {
                 ui.vertical(|ui| {
                     ui.label(
-                        RichText::new("Winux alpha 1.3.1 — Flat Glass & Apple Motion")
+                        RichText::new("Winux alpha 1.3.2 — Liquid Glass & Apple Motion")
                             .strong()
                             .size(14.0)
                             .color(TEXT_PRIMARY),
@@ -2396,9 +2522,9 @@ impl ControlCenterUi {
             } else {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
-                        ui.set_max_width((ui.available_width() - 160.0).max(180.0));
+                        ui.set_max_width((ui.available_width() - 210.0).max(180.0));
                         ui.label(
-                            RichText::new("Winux alpha 1.3.1 — Flat Glass & Apple Motion")
+                            RichText::new("Winux alpha 1.3.2 — Liquid Glass & Apple Motion")
                                 .strong()
                                 .size(14.0)
                                 .color(TEXT_PRIMARY),
@@ -2419,5 +2545,21 @@ impl ControlCenterUi {
                 });
             }
         });
+        let info_shapes = build_glass_surface_shapes(
+            info_resp.response.rect,
+            GlassSurfaceSpec {
+                fill: surface_fill_for_mode(GLASS_CARD_FILL, PERF_CARD_FILL, ui_mode),
+                border: surface_fill_for_mode(GLASS_BORDER, BORDER_SUBTLE, ui_mode),
+                border_width: 1.0,
+                radius: 15,
+                specular_alpha: 150,
+                glow_color: Some(accent),
+                glow_alpha: 20,
+                glow_blur: 6.0,
+            },
+            ui_mode,
+            self.motion.perf_tier(),
+        );
+        ui.painter().set(info_slot, Shape::Vec(info_shapes));
     }
 }

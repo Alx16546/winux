@@ -185,13 +185,13 @@ fn main() {
         res.set("ProductName", "Winux");
         res.set(
             "FileDescription",
-            "Winux alpha 1.3.1 - Minimalist Icons, Flat Glass, Responsive DPI y Taskbar Dock Fix",
+            "Winux alpha 1.3.2 - Liquid Glassmorphism, Modos Calidad/Rendimiento y Apple Motion",
         );
-        res.set("FileVersion", "1.3.1");
-        res.set("ProductVersion", "alpha 1.3.1");
+        res.set("FileVersion", "1.3.2");
+        res.set("ProductVersion", "alpha 1.3.2");
         res.set_manifest(
             r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0" xmlns:asmv3="urn:schemas-microsoft-com:asm.v3">
-  <assemblyIdentity version="1.3.1.0" processorArchitecture="*" name="Winux" type="win32"/>
+  <assemblyIdentity version="1.3.2.0" processorArchitecture="*" name="Winux" type="win32"/>
   <asmv3:application>
     <asmv3:windowsSettings>
       <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>

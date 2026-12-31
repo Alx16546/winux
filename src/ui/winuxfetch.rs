@@ -1,6 +1,12 @@
 use crate::config::LinuxDetailsConfig;
 use crate::core::system_stats::{StaticSystemInfo, SystemSnapshot};
-use crate::ui::theme::{hex_to_color32, TEXT_PRIMARY};
+use crate::ui::motion::{PerfTier, UiQualityMode};
+use crate::ui::theme::{
+    hex_to_color32, surface_fill_for_mode, with_alpha, BORDER_SUBTLE, GLASS_BORDER_HOVER,
+    PERF_CARD_FILL, TEXT_PRIMARY,
+};
+use crate::ui::widgets::{build_glass_surface_shapes, GlassSurfaceSpec};
+use eframe::egui::epaint::Shape;
 use eframe::egui::{
     self, Color32, CornerRadius, Frame, Margin, Stroke, ViewportBuilder, ViewportId, WindowLevel,
 };
@@ -21,7 +27,8 @@ fn gauge_bar(ui: &mut egui::Ui, prefix: &str, percent: f32, accent: Color32) {
         CornerRadius::same(5),
         Color32::from_rgba_unmultiplied(255, 255, 255, 24),
     );
-    let fill_rect = egui::Rect::from_min_size(rect.min, egui::Vec2::new(rect.width() * pct, rect.height()));
+    let fill_rect =
+        egui::Rect::from_min_size(rect.min, egui::Vec2::new(rect.width() * pct, rect.height()));
     p.rect_filled(fill_rect, CornerRadius::same(5), accent);
     p.text(
         rect.center(),
@@ -32,6 +39,7 @@ fn gauge_bar(ui: &mut egui::Ui, prefix: &str, percent: f32, accent: Color32) {
     );
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn show_winuxfetch(
     ctx: &egui::Context,
     cfg: &LinuxDetailsConfig,
@@ -40,6 +48,7 @@ pub fn show_winuxfetch(
     static_info: &StaticSystemInfo,
     snap: &SystemSnapshot,
     screen_size: (f32, f32),
+    ui_mode: UiQualityMode,
 ) {
     let (sw, sh) = (screen_size.0.max(400.0), screen_size.1.max(260.0));
     let w = 368.0f32.min((sw - 24.0).max(260.0));
@@ -70,17 +79,41 @@ pub fn show_winuxfetch(
 
     let accent = hex_to_color32(accent_hex);
     let alpha = cfg.winuxfetch_opacity.clamp(80, 255) as u8;
+    let is_quality = ui_mode.is_quality();
 
     ctx.show_viewport_immediate(viewport_id(), builder, |ui, _class| {
-        let frame = Frame::new()
-            .fill(Color32::from_rgba_unmultiplied(13, 15, 22, alpha))
-            .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 34)))
-            .corner_radius(CornerRadius::same(13))
-            .inner_margin(Margin::symmetric(16, 14));
+        let frame = if is_quality {
+            Frame::NONE.inner_margin(Margin::symmetric(16, 14))
+        } else {
+            Frame::new()
+                .fill(with_alpha(PERF_CARD_FILL, alpha.max(210)))
+                .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                .corner_radius(CornerRadius::same(13))
+                .inner_margin(Margin::symmetric(16, 14))
+        };
 
         egui::CentralPanel::default()
             .frame(frame)
             .show(ui, |ui| {
+                if is_quality {
+                    let bg_slot = ui.painter().add(Shape::Noop);
+                    let shapes = build_glass_surface_shapes(
+                        ui.max_rect().expand2(egui::Vec2::new(16.0, 14.0)),
+                        GlassSurfaceSpec {
+                            fill: Color32::from_rgba_unmultiplied(16, 22, 36, alpha),
+                            border: surface_fill_for_mode(GLASS_BORDER_HOVER, BORDER_SUBTLE, ui_mode),
+                            border_width: 1.0,
+                            radius: 16,
+                            specular_alpha: 185,
+                            glow_color: Some(accent),
+                            glow_alpha: 26,
+                            glow_blur: 0.0,
+                        },
+                        ui_mode,
+                        PerfTier::Full,
+                    );
+                    ui.painter().set(bg_slot, Shape::Vec(shapes));
+                }
                 ui.horizontal_centered(|ui| {
                     ui.label(
                         egui::RichText::new(WINUX_ASCII)
