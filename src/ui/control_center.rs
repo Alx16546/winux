@@ -1,4 +1,5 @@
 use crate::config::{cached_presets, WinuxConfig};
+use crate::core::hotkeys::parse_hotkey;
 use crate::effects::{AnimationKind, BlackHolePalette};
 use crate::ui::icons::{paint_icon, Icon};
 use crate::ui::motion::{EntranceAnim, MotionEngine, SpringSpec, UiQualityMode};
@@ -244,9 +245,9 @@ impl ControlCenterUi {
                         );
                         ui.label(
                             RichText::new(if is_quality {
-                                "alpha 1.3.2 • Liquid Glass"
+                                "alpha 1.3.4 • Liquid Glass"
                             } else {
-                                "alpha 1.3.2 • Rendimiento"
+                                "alpha 1.3.4 • Rendimiento"
                             })
                             .size(10.2)
                             .color(TEXT_MUTED),
@@ -666,8 +667,8 @@ impl ControlCenterUi {
         let e0 = self.card_entrance(0);
         page_header(
             ui,
-            "Bienvenido a Winux alpha 1.3.2",
-            "Liquid Glassmorphism con reflejos especulares, iconos vectoriales y modo Rendimiento.",
+            "Bienvenido a Winux alpha 1.3.4",
+            "Liquid Glassmorphism con Barra Linux adaptable, personalización total y apagado instantáneo.",
             e0,
         );
 
@@ -1771,7 +1772,7 @@ impl ControlCenterUi {
         page_header(
             ui,
             "Barra Linux (Waybar / Polybar)",
-            "Detalle opcional: añade una barra superior o inferior flotante con CPU, RAM, red, espacios y botón de apagado.",
+            "Personaliza geometría, colores, reloj, espacios de trabajo, adaptación de ventanas y energía prearmada.",
             e0,
         );
 
@@ -1780,7 +1781,7 @@ impl ControlCenterUi {
             ui,
             &mut self.motion,
             "Activar Barra Linux",
-            "Totalmente opcional.",
+            "Muestra una barra flotante, en islas o completa con telemetría en vivo.",
             accent,
             e1,
             |ui, m| {
@@ -1793,10 +1794,54 @@ impl ControlCenterUi {
         setting_card(
             ui,
             &mut self.motion,
+            "Reservar espacio de pantalla (AppBar)",
+            "Registra el área reservada en Windows para que las ventanas maximizadas no tapen la barra.",
+            accent,
+            e2,
+            |ui, m| {
+                if toggle_switch(ui, m, &mut cfg.top_bar.reserve_screen_space, accent).changed() {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        let e3 = self.card_entrance(3);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Adaptar ventanas abiertas automáticamente",
+            "Desplaza o reajusta las ventanas que estén invadiendo el espacio de la Barra Linux.",
+            accent,
+            e3,
+            |ui, m| {
+                if toggle_switch(ui, m, &mut cfg.top_bar.adapt_open_windows, accent).changed() {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        let e4 = self.card_entrance(4);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Confirmar apagado con animación precargada",
+            "Al pulsar apagar en la Barra Linux, precarga el efecto y pregunta si estás seguro antes de iniciar.",
+            accent,
+            e4,
+            |ui, m| {
+                if toggle_switch(ui, m, &mut cfg.top_bar.confirm_power_action, accent).changed() {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+
+        section_label(ui, "ESTILO Y GEOMETRÍA");
+        let e5 = self.card_entrance(5);
+        setting_card(
+            ui,
+            &mut self.motion,
             "Estilo visual",
             "",
             accent,
-            e2,
+            e5,
             |ui, m| {
                 if glass_segmented(
                     ui,
@@ -1814,8 +1859,8 @@ impl ControlCenterUi {
                 }
             },
         );
-        let e3 = self.card_entrance(3);
-        setting_card(ui, &mut self.motion, "Posición", "", accent, e3, |ui, m| {
+        let e6 = self.card_entrance(6);
+        setting_card(ui, &mut self.motion, "Posición", "", accent, e6, |ui, m| {
             if glass_segmented(
                 ui,
                 m,
@@ -1828,14 +1873,14 @@ impl ControlCenterUi {
             }
         });
         let h_txt = format!("{} px", cfg.top_bar.height);
-        let e4 = self.card_entrance(4);
+        let e7 = self.card_entrance(7);
         setting_card(
             ui,
             &mut self.motion,
             "Altura de la barra",
             "",
             accent,
-            e4,
+            e7,
             |ui, m| {
                 if glass_slider_i32(
                     ui,
@@ -1850,15 +1895,83 @@ impl ControlCenterUi {
                 }
             },
         );
+        let rad_txt = format!("{} px", cfg.top_bar.corner_radius);
+        let e8 = self.card_entrance(8);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Radio de esquinas",
+            "Se aplica en estilos Píldora e Islas.",
+            accent,
+            e8,
+            |ui, m| {
+                if glass_slider_i32(
+                    ui,
+                    m,
+                    "tp_radius_slider",
+                    &mut cfg.top_bar.corner_radius,
+                    0..=22,
+                    &rad_txt,
+                    accent,
+                ) {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        let mx_txt = format!("{} px", cfg.top_bar.margin_x);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Margen lateral (píldora/islas)",
+            "",
+            accent,
+            e8,
+            |ui, m| {
+                if glass_slider_i32(
+                    ui,
+                    m,
+                    "tp_mx_slider",
+                    &mut cfg.top_bar.margin_x,
+                    0..=64,
+                    &mx_txt,
+                    accent,
+                ) {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        let my_txt = format!("{} px", cfg.top_bar.margin_y);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Margen vertical (píldora/islas)",
+            "",
+            accent,
+            e8,
+            |ui, m| {
+                if glass_slider_i32(
+                    ui,
+                    m,
+                    "tp_my_slider",
+                    &mut cfg.top_bar.margin_y,
+                    0..=24,
+                    &my_txt,
+                    accent,
+                ) {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+
+        section_label(ui, "COLORES Y TRANSPARENCIA");
         let op_txt = format!("{}", cfg.top_bar.opacity);
-        let e5 = self.card_entrance(5);
         setting_card(
             ui,
             &mut self.motion,
             "Opacidad de la barra",
             "",
             accent,
-            e5,
+            e8,
             |ui, m| {
                 if glass_slider_i32(
                     ui,
@@ -1873,33 +1986,183 @@ impl ControlCenterUi {
                 }
             },
         );
-        let e6 = self.card_entrance(6);
         setting_card(
             ui,
             &mut self.motion,
-            "Reservar espacio de pantalla (AppBar)",
-            "Evita que las ventanas maximizadas queden debajo de la barra en Windows.",
+            "Color de fondo de Barra Linux",
+            "",
             accent,
-            e6,
+            e8,
             |ui, m| {
-                if toggle_switch(ui, m, &mut cfg.top_bar.reserve_screen_space, accent).changed() {
+                if color_swatch(ui, m, "tp_bg_col", &mut cfg.top_bar.bg_color) {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Usar acento personalizado en Barra Linux",
+            "Desactivado: sigue el color de acento global.",
+            accent,
+            e8,
+            |ui, m| {
+                if toggle_switch(ui, m, &mut cfg.top_bar.use_custom_accent, accent).changed() {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Color de acento de Barra Linux",
+            "",
+            accent,
+            e8,
+            |ui, m| {
+                if color_swatch(ui, m, "tp_acc_col", &mut cfg.top_bar.accent_color) {
+                    cfg.top_bar.use_custom_accent = true;
                     Self::mark_custom(cfg, actions);
                 }
             },
         );
 
-        section_label(ui, "MÓDULOS VISIBLES");
-        let e7 = self.card_entrance(7);
-        let toggles: [(&str, &mut bool); 8] = [
-            (
-                "Indicador de espacios de trabajo (1–4)",
-                &mut cfg.top_bar.show_workspaces,
-            ),
-            (
-                "Título de ventana activa",
-                &mut cfg.top_bar.show_active_window,
-            ),
-            ("Reloj central", &mut cfg.top_bar.show_clock),
+        section_label(ui, "LANZADOR, ESPACIOS Y RELOJ");
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Mostrar botón lanzador (Rofi)",
+            "",
+            accent,
+            e8,
+            |ui, m| {
+                if toggle_switch(ui, m, &mut cfg.top_bar.show_launcher_button, accent).changed() {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Texto del botón lanzador",
+            "Máximo 18 caracteres.",
+            accent,
+            e8,
+            |ui, _| {
+                if ui
+                    .add(
+                        egui::TextEdit::singleline(&mut cfg.top_bar.launcher_label)
+                            .desired_width(160.0),
+                    )
+                    .changed()
+                {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Indicador de espacios de trabajo",
+            "",
+            accent,
+            e8,
+            |ui, m| {
+                if toggle_switch(ui, m, &mut cfg.top_bar.show_workspaces, accent).changed() {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        let ws_txt = format!("{}", cfg.top_bar.workspace_count);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Cantidad de espacios de trabajo",
+            "Entre 1 y 8 espacios numerados.",
+            accent,
+            e8,
+            |ui, m| {
+                if glass_slider_i32(
+                    ui,
+                    m,
+                    "tp_ws_count",
+                    &mut cfg.top_bar.workspace_count,
+                    1..=8,
+                    &ws_txt,
+                    accent,
+                ) {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Título de ventana activa",
+            "",
+            accent,
+            e8,
+            |ui, m| {
+                if toggle_switch(ui, m, &mut cfg.top_bar.show_active_window, accent).changed() {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Reloj central",
+            "",
+            accent,
+            e8,
+            |ui, m| {
+                if toggle_switch(ui, m, &mut cfg.top_bar.show_clock, accent).changed() {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Formato 24 horas",
+            "Desactivado: formato 12 horas AM/PM.",
+            accent,
+            e8,
+            |ui, m| {
+                if toggle_switch(ui, m, &mut cfg.top_bar.clock_24h, accent).changed() {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Mostrar fecha en el reloj",
+            "",
+            accent,
+            e8,
+            |ui, m| {
+                if toggle_switch(ui, m, &mut cfg.top_bar.clock_show_date, accent).changed() {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Mostrar segundos en el reloj Linux",
+            "",
+            accent,
+            e8,
+            |ui, m| {
+                if toggle_switch(ui, m, &mut cfg.top_bar.clock_show_seconds, accent).changed() {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+
+        section_label(ui, "TELEMETRÍA Y ENERGÍA");
+        let toggles: [(&str, &mut bool); 5] = [
             ("Uso de CPU", &mut cfg.top_bar.show_cpu),
             ("Uso de RAM", &mut cfg.top_bar.show_ram),
             ("Velocidad de red", &mut cfg.top_bar.show_network),
@@ -1908,7 +2171,7 @@ impl ControlCenterUi {
         ];
         let mut changed = false;
         for (lbl, flag) in toggles {
-            setting_card(ui, &mut self.motion, lbl, "", accent, e7, |ui, m| {
+            setting_card(ui, &mut self.motion, lbl, "", accent, e8, |ui, m| {
                 if toggle_switch(ui, m, flag, accent).changed() {
                     changed = true;
                 }
@@ -1930,7 +2193,7 @@ impl ControlCenterUi {
         page_header(
             ui,
             "Detalles Opcionales de Linux",
-            "Inspirado en Hyprland, Rofi, Picom y Fastfetch — todos nativos y 100% reversibles.",
+            "Personaliza por completo Rofi, Hyprland, Picom, Tiling con huecos y WinuxFetch — 100% reversible.",
             e0,
         );
 
@@ -1939,26 +2202,224 @@ impl ControlCenterUi {
         setting_card(
             ui,
             &mut self.motion,
-            "Activar lanzador Rofi (Alt+Space)",
+            "Activar lanzador Rofi",
             "Busca apps, calcula '= 12*8', ejecuta '> cmd' o ':supernova'.",
             accent,
             e1,
             |ui, m| {
-                if toggle_switch(ui, m, &mut cfg.linux_details.rofi_enabled, accent).changed() {
+                ui.horizontal(|ui| {
+                    if glass_button_icon(ui, m, Icon::Launcher, "Probar", accent, false).clicked() {
+                        actions.toggle_rofi = true;
+                    }
+                    if toggle_switch(ui, m, &mut cfg.linux_details.rofi_enabled, accent).changed() {
+                        Self::mark_custom(cfg, actions);
+                    }
+                });
+            },
+        );
+        let e2 = self.card_entrance(2);
+        let rofi_hk_valid = parse_hotkey(&cfg.linux_details.rofi_hotkey).is_ok();
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Atajo global de Rofi",
+            if rofi_hk_valid {
+                "Atajo válido. Ejemplo: Alt+Space o Ctrl+Space."
+            } else {
+                "Atajo inválido (ejemplo válido: Alt+Space)."
+            },
+            accent,
+            e2,
+            |ui, _| {
+                ui.horizontal(|ui| {
+                    let badge_col = if rofi_hk_valid {
+                        SUCCESS_GREEN
+                    } else {
+                        WARNING_AMBER
+                    };
+                    ui.label(
+                        RichText::new(if rofi_hk_valid { "OK" } else { "!" })
+                            .monospace()
+                            .strong()
+                            .size(11.0)
+                            .color(badge_col),
+                    );
+                    if ui
+                        .add(
+                            egui::TextEdit::singleline(&mut cfg.linux_details.rofi_hotkey)
+                                .desired_width(148.0),
+                        )
+                        .changed()
+                    {
+                        Self::mark_custom(cfg, actions);
+                    }
+                });
+            },
+        );
+        let e3 = self.card_entrance(3);
+        let rw_txt = format!("{} px", cfg.linux_details.rofi_width);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Ancho de la ventana Rofi",
+            "",
+            accent,
+            e3,
+            |ui, m| {
+                if glass_slider_i32(
+                    ui,
+                    m,
+                    "lx_rofi_w",
+                    &mut cfg.linux_details.rofi_width,
+                    380..=820,
+                    &rw_txt,
+                    accent,
+                ) {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        let e4 = self.card_entrance(4);
+        let rmax_txt = format!("{}", cfg.linux_details.rofi_max_results);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Resultados máximos en Rofi",
+            "",
+            accent,
+            e4,
+            |ui, m| {
+                if glass_slider_i32(
+                    ui,
+                    m,
+                    "lx_rofi_max",
+                    &mut cfg.linux_details.rofi_max_results,
+                    6..=40,
+                    &rmax_txt,
+                    accent,
+                ) {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        let e5 = self.card_entrance(5);
+        let rop_txt = format!("{}", cfg.linux_details.rofi_opacity);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Opacidad de Rofi",
+            "",
+            accent,
+            e5,
+            |ui, m| {
+                if glass_slider_i32(
+                    ui,
+                    m,
+                    "lx_rofi_op",
+                    &mut cfg.linux_details.rofi_opacity,
+                    120..=255,
+                    &rop_txt,
+                    accent,
+                ) {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        let e6 = self.card_entrance(6);
+        let rrad_txt = format!("{} px", cfg.linux_details.rofi_corner_radius);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Radio de esquinas de Rofi",
+            "",
+            accent,
+            e6,
+            |ui, m| {
+                if glass_slider_i32(
+                    ui,
+                    m,
+                    "lx_rofi_rad",
+                    &mut cfg.linux_details.rofi_corner_radius,
+                    6..=26,
+                    &rrad_txt,
+                    accent,
+                ) {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        let e7 = self.card_entrance(7);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Color de fondo de Rofi",
+            "",
+            accent,
+            e7,
+            |ui, m| {
+                if color_swatch(ui, m, "lx_rofi_bg", &mut cfg.linux_details.rofi_bg_color) {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        let e8 = self.card_entrance(8);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Usar acento personalizado en Rofi",
+            "",
+            accent,
+            e8,
+            |ui, m| {
+                if toggle_switch(ui, m, &mut cfg.linux_details.rofi_use_custom_accent, accent)
+                    .changed()
+                {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Color de acento de Rofi",
+            "",
+            accent,
+            e8,
+            |ui, m| {
+                if color_swatch(ui, m, "lx_rofi_acc", &mut cfg.linux_details.rofi_accent_color) {
+                    cfg.linux_details.rofi_use_custom_accent = true;
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Texto de ayuda (placeholder)",
+            "",
+            accent,
+            e8,
+            |ui, _| {
+                if ui
+                    .add(
+                        egui::TextEdit::singleline(&mut cfg.linux_details.rofi_placeholder)
+                            .desired_width(210.0),
+                    )
+                    .changed()
+                {
                     Self::mark_custom(cfg, actions);
                 }
             },
         );
 
-        section_label(ui, "BORDES Y ESQUINAS ESTILO HYPRLAND (DWM WIN11)");
-        let e2 = self.card_entrance(2);
+        section_label(ui, "BORDES, ESQUINAS Y BARRA DE TÍTULO (HYPRLAND / DWM)");
         setting_card(
             ui,
             &mut self.motion,
             "Activar bordes Hyprland",
-            "Colorea ventana activa e inactivas.",
+            "Colorea ventana activa e inactivas en Windows 11.",
             accent,
-            e2,
+            e8,
             |ui, m| {
                 if toggle_switch(
                     ui,
@@ -1972,42 +2433,84 @@ impl ControlCenterUi {
                 }
             },
         );
-        let e3 = self.card_entrance(3);
         setting_card(
             ui,
             &mut self.motion,
             "Color de borde activo",
             "",
             accent,
-            e3,
+            e8,
             |ui, m| {
                 if color_swatch(ui, m, "lx_bcol", &mut cfg.linux_details.border_color) {
                     Self::mark_custom(cfg, actions);
                 }
             },
         );
-        let e4 = self.card_entrance(4);
         setting_card(
             ui,
             &mut self.motion,
             "Color de borde inactivo",
             "",
             accent,
-            e4,
+            e8,
             |ui, m| {
-                if color_swatch(ui, m, "lx_ibcol", &mut cfg.linux_details.inactive_border_color) {
+                if color_swatch(
+                    ui,
+                    m,
+                    "lx_ibcol",
+                    &mut cfg.linux_details.inactive_border_color,
+                ) {
                     Self::mark_custom(cfg, actions);
                 }
             },
         );
-        let e5 = self.card_entrance(5);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Ocultar borde en ventanas inactivas",
+            "Muestra el contorno de color solo en la ventana enfocada.",
+            accent,
+            e8,
+            |ui, m| {
+                if toggle_switch(
+                    ui,
+                    m,
+                    &mut cfg.linux_details.hyprland_hide_inactive_border,
+                    accent,
+                )
+                .changed()
+                {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Excluir ventanas maximizadas (bordes)",
+            "",
+            accent,
+            e8,
+            |ui, m| {
+                if toggle_switch(
+                    ui,
+                    m,
+                    &mut cfg.linux_details.hyprland_exclude_maximized,
+                    accent,
+                )
+                .changed()
+                {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
         setting_card(
             ui,
             &mut self.motion,
             "Estilo de esquinas de ventana",
             "",
             accent,
-            e5,
+            e8,
             |ui, m| {
                 if glass_segmented(
                     ui,
@@ -2026,16 +2529,54 @@ impl ControlCenterUi {
                 }
             },
         );
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Colorear barra de título nativa (Win11)",
+            "Aplica DWMWA_CAPTION_COLOR a las ventanas compatibles.",
+            accent,
+            e8,
+            |ui, m| {
+                if toggle_switch(
+                    ui,
+                    m,
+                    &mut cfg.linux_details.hyprland_titlebar_enabled,
+                    accent,
+                )
+                .changed()
+                {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Color de barra de título",
+            "",
+            accent,
+            e8,
+            |ui, m| {
+                if color_swatch(
+                    ui,
+                    m,
+                    "lx_tb_col",
+                    &mut cfg.linux_details.hyprland_titlebar_color,
+                ) {
+                    cfg.linux_details.hyprland_titlebar_enabled = true;
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
 
-        section_label(ui, "TRANSPARENCIA DE INACTIVAS (ESTILO PICOM)");
-        let e6 = self.card_entrance(6);
+        section_label(ui, "TRANSPARENCIA DE VENTANAS (ESTILO PICOM)");
         setting_card(
             ui,
             &mut self.motion,
             "Atenuar ventanas en segundo plano",
-            "",
+            "Limpia automáticamente WS_EX_LAYERED al desactivar.",
             accent,
-            e6,
+            e8,
             |ui, m| {
                 if toggle_switch(ui, m, &mut cfg.linux_details.picom_opacity_enabled, accent)
                     .changed()
@@ -2045,14 +2586,13 @@ impl ControlCenterUi {
             },
         );
         let p_op = format!("{}%", cfg.linux_details.inactive_window_opacity);
-        let e7 = self.card_entrance(7);
         setting_card(
             ui,
             &mut self.motion,
             "Opacidad de ventanas inactivas",
             "",
             accent,
-            e7,
+            e8,
             |ui, m| {
                 if glass_slider_i32(
                     ui,
@@ -2067,14 +2607,55 @@ impl ControlCenterUi {
                 }
             },
         );
+        let pa_op = format!("{}%", cfg.linux_details.active_window_opacity);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Opacidad de ventana activa",
+            "",
+            accent,
+            e8,
+            |ui, m| {
+                if glass_slider_i32(
+                    ui,
+                    m,
+                    "lx_picom_act_op",
+                    &mut cfg.linux_details.active_window_opacity,
+                    85..=100,
+                    &pa_op,
+                    accent,
+                ) {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Excluir ventanas maximizadas (opacidad)",
+            "",
+            accent,
+            e8,
+            |ui, m| {
+                if toggle_switch(
+                    ui,
+                    m,
+                    &mut cfg.linux_details.picom_exclude_maximized,
+                    accent,
+                )
+                .changed()
+                {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
 
         section_label(ui, "TILING CON HUECOS (GAPS)");
-        let e8 = self.card_entrance(8);
         setting_card(
             ui,
             &mut self.motion,
             "Atajos de tiling (Ctrl+Alt+Flechas)",
-            "Acomoda ventanas a izquierda, derecha, arriba o abajo respetando huecos.",
+            "Mitad izquierda, derecha, superior o inferior respetando Barra Linux.",
             accent,
             e8,
             |ui, m| {
@@ -2083,11 +2664,31 @@ impl ControlCenterUi {
                 }
             },
         );
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Activar cuadrantes (Ctrl+Alt+1..4)",
+            "Acomoda ventanas en las 4 esquinas del monitor activo.",
+            accent,
+            e8,
+            |ui, m| {
+                if toggle_switch(
+                    ui,
+                    m,
+                    &mut cfg.linux_details.tiling_quadrants_enabled,
+                    accent,
+                )
+                .changed()
+                {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
         let gap_txt = format!("{} px", cfg.linux_details.tiling_gap);
         setting_card(
             ui,
             &mut self.motion,
-            "Hueco (gap) entre ventanas",
+            "Hueco (gap) interior entre ventanas",
             "",
             accent,
             e8,
@@ -2105,13 +2706,35 @@ impl ControlCenterUi {
                 }
             },
         );
+        let ogap_txt = format!("{} px", cfg.linux_details.tiling_outer_gap);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Margen (gap) exterior de pantalla",
+            "",
+            accent,
+            e8,
+            |ui, m| {
+                if glass_slider_i32(
+                    ui,
+                    m,
+                    "lx_tile_ogap",
+                    &mut cfg.linux_details.tiling_outer_gap,
+                    0..=40,
+                    &ogap_txt,
+                    accent,
+                ) {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
 
         section_label(ui, "HUD DE ESCRITORIO WINUXFETCH");
         setting_card(
             ui,
             &mut self.motion,
             "Mostrar WinuxFetch en el escritorio",
-            "Especificaciones, uptime, CPU y RAM en vivo.",
+            "Se separa automáticamente de la Barra Linux (superior o inferior).",
             accent,
             e8,
             |ui, m| {
@@ -2159,6 +2782,66 @@ impl ControlCenterUi {
                     });
             },
         );
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Estilo de logo ASCII",
+            "",
+            accent,
+            e8,
+            |ui, _| {
+                let logo_lbl = match cfg.linux_details.winuxfetch_logo_style.as_str() {
+                    "arch" => "Arch Linux",
+                    "tux" => "Tux",
+                    "minimal" => "Minimal",
+                    "none" => "Sin logo",
+                    _ => "Winux",
+                };
+                egui::ComboBox::from_id_salt("lx_flogo")
+                    .width(160.0)
+                    .selected_text(logo_lbl)
+                    .show_ui(ui, |ui| {
+                        for (k, l) in [
+                            ("winux", "Winux"),
+                            ("arch", "Arch Linux"),
+                            ("tux", "Tux"),
+                            ("minimal", "Minimal"),
+                            ("none", "Sin logo"),
+                        ] {
+                            if ui
+                                .selectable_value(
+                                    &mut cfg.linux_details.winuxfetch_logo_style,
+                                    k.to_string(),
+                                    l,
+                                )
+                                .changed()
+                            {
+                                Self::mark_custom(cfg, actions);
+                            }
+                        }
+                    });
+            },
+        );
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Título personalizado (vacío = winux@host)",
+            "",
+            accent,
+            e8,
+            |ui, _| {
+                if ui
+                    .add(
+                        egui::TextEdit::singleline(&mut cfg.linux_details.winuxfetch_title)
+                            .hint_text("winux@equipo")
+                            .desired_width(180.0),
+                    )
+                    .changed()
+                {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
         let f_op = format!("{}", cfg.linux_details.winuxfetch_opacity);
         setting_card(
             ui,
@@ -2184,6 +2867,107 @@ impl ControlCenterUi {
         setting_card(
             ui,
             &mut self.motion,
+            "Color de fondo de WinuxFetch",
+            "",
+            accent,
+            e8,
+            |ui, m| {
+                if color_swatch(
+                    ui,
+                    m,
+                    "lx_fetch_bg",
+                    &mut cfg.linux_details.winuxfetch_bg_color,
+                ) {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Usar acento personalizado en WinuxFetch",
+            "",
+            accent,
+            e8,
+            |ui, m| {
+                if toggle_switch(
+                    ui,
+                    m,
+                    &mut cfg.linux_details.winuxfetch_use_custom_accent,
+                    accent,
+                )
+                .changed()
+                {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Color de acento de WinuxFetch",
+            "",
+            accent,
+            e8,
+            |ui, m| {
+                if color_swatch(
+                    ui,
+                    m,
+                    "lx_fetch_acc",
+                    &mut cfg.linux_details.winuxfetch_accent_color,
+                ) {
+                    cfg.linux_details.winuxfetch_use_custom_accent = true;
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        let frad_txt = format!("{} px", cfg.linux_details.winuxfetch_corner_radius);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Radio de esquinas de WinuxFetch",
+            "",
+            accent,
+            e8,
+            |ui, m| {
+                if glass_slider_i32(
+                    ui,
+                    m,
+                    "lx_fetch_rad",
+                    &mut cfg.linux_details.winuxfetch_corner_radius,
+                    0..=24,
+                    &frad_txt,
+                    accent,
+                ) {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        let fm_txt = format!("{} px", cfg.linux_details.winuxfetch_margin);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Margen desde los bordes",
+            "",
+            accent,
+            e8,
+            |ui, m| {
+                if glass_slider_i32(
+                    ui,
+                    m,
+                    "lx_fetch_m",
+                    &mut cfg.linux_details.winuxfetch_margin,
+                    8..=64,
+                    &fm_txt,
+                    accent,
+                ) {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        setting_card(
+            ui,
+            &mut self.motion,
             "Permitir clics a través (click-through)",
             "",
             accent,
@@ -2196,6 +2980,43 @@ impl ControlCenterUi {
                 }
             },
         );
+        let fetch_toggles: [(&str, &mut bool); 6] = [
+            (
+                "Mostrar sistema operativo (OS)",
+                &mut cfg.linux_details.winuxfetch_show_os,
+            ),
+            (
+                "Mostrar tiempo activo (Uptime)",
+                &mut cfg.linux_details.winuxfetch_show_uptime,
+            ),
+            (
+                "Mostrar perfil activo",
+                &mut cfg.linux_details.winuxfetch_show_preset,
+            ),
+            (
+                "Mostrar uso de disco",
+                &mut cfg.linux_details.winuxfetch_show_disk,
+            ),
+            (
+                "Mostrar barra de CPU",
+                &mut cfg.linux_details.winuxfetch_show_cpu,
+            ),
+            (
+                "Mostrar barra de RAM",
+                &mut cfg.linux_details.winuxfetch_show_ram,
+            ),
+        ];
+        let mut fetch_changed = false;
+        for (lbl, flag) in fetch_toggles {
+            setting_card(ui, &mut self.motion, lbl, "", accent, e8, |ui, m| {
+                if toggle_switch(ui, m, flag, accent).changed() {
+                    fetch_changed = true;
+                }
+            });
+        }
+        if fetch_changed {
+            Self::mark_custom(cfg, actions);
+        }
     }
 
     fn render_system(
@@ -2213,14 +3034,14 @@ impl ControlCenterUi {
             e0,
         );
 
-        let e_mode = self.card_entrance(1);
+        let e1 = self.card_entrance(1);
         setting_card(
             ui,
             &mut self.motion,
             "Modo visual de la aplicación",
             "Calidad activa Liquid Glass, reflejos curvos y sombras suaves; Rendimiento usa diseño plano ultraligero.",
             accent,
-            e_mode,
+            e1,
             |ui, m| {
                 if glass_segmented(
                     ui,
@@ -2236,14 +3057,14 @@ impl ControlCenterUi {
             },
         );
 
-        let e1 = self.card_entrance(1);
+        let e2 = self.card_entrance(2);
         setting_card(
             ui,
             &mut self.motion,
             "Color de acento global",
             "Actualiza el fondo ambiental de cristal, los controles, la Barra Linux y Rofi.",
             accent,
-            e1,
+            e2,
             |ui, m| {
                 if color_swatch(ui, m, "sys_accent", &mut cfg.system.accent_color) {
                     actions.accent_changed = true;
@@ -2252,14 +3073,14 @@ impl ControlCenterUi {
             },
         );
 
-        let e2 = self.card_entrance(2);
+        let e3 = self.card_entrance(3);
         setting_card(
             ui,
             &mut self.motion,
             "Paletas rápidas de acento",
-            "Cambia al instante el tinte del cristal de Winux alpha 1.3.2.",
+            "Cambia al instante el tinte del cristal de Winux alpha 1.3.4.",
             accent,
-            e2,
+            e3,
             |ui, m| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
@@ -2302,70 +3123,92 @@ impl ControlCenterUi {
             },
         );
 
-        let e3 = self.card_entrance(3);
+        let e4 = self.card_entrance(4);
+        let pwr_hk_valid = parse_hotkey(&cfg.shutdown_fx.power_menu_hotkey).is_ok();
         setting_card(
             ui,
             &mut self.motion,
             "Atajo del Menú de Energía",
-            "Ejemplo: Ctrl+Alt+P",
+            if pwr_hk_valid {
+                "Atajo válido. Ejemplo: Ctrl+Alt+P"
+            } else {
+                "Atajo inválido (ejemplo válido: Ctrl+Alt+P)."
+            },
             accent,
-            e3,
+            e4,
             |ui, _| {
-                if ui
-                    .add(
-                        egui::TextEdit::singleline(&mut cfg.shutdown_fx.power_menu_hotkey)
-                            .desired_width(170.0),
-                    )
-                    .lost_focus()
-                {
-                    Self::mark_custom(cfg, actions);
-                }
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(if pwr_hk_valid { "OK" } else { "!" })
+                            .monospace()
+                            .strong()
+                            .size(11.0)
+                            .color(if pwr_hk_valid {
+                                SUCCESS_GREEN
+                            } else {
+                                WARNING_AMBER
+                            }),
+                    );
+                    if ui
+                        .add(
+                            egui::TextEdit::singleline(&mut cfg.shutdown_fx.power_menu_hotkey)
+                                .desired_width(148.0),
+                        )
+                        .changed()
+                    {
+                        Self::mark_custom(cfg, actions);
+                    }
+                });
             },
         );
-        let e4 = self.card_entrance(4);
+        let e5 = self.card_entrance(5);
+        let rofi_hk_valid = parse_hotkey(&cfg.linux_details.rofi_hotkey).is_ok();
         setting_card(
             ui,
             &mut self.motion,
             "Atajo del Lanzador Rofi",
-            "Ejemplo: Alt+Space",
-            accent,
-            e4,
-            |ui, _| {
-                if ui
-                    .add(
-                        egui::TextEdit::singleline(&mut cfg.linux_details.rofi_hotkey)
-                            .desired_width(170.0),
-                    )
-                    .lost_focus()
-                {
-                    Self::mark_custom(cfg, actions);
-                }
+            if rofi_hk_valid {
+                "Atajo válido. Ejemplo: Alt+Space"
+            } else {
+                "Atajo inválido (ejemplo válido: Alt+Space)."
             },
-        );
-        let e5 = self.card_entrance(5);
-        setting_card(
-            ui,
-            &mut self.motion,
-            "Iniciar con Windows",
-            "Registra Winux en HKCU\\...\\Run.",
             accent,
             e5,
-            |ui, m| {
-                if toggle_switch(ui, m, &mut cfg.system.start_with_windows, accent).changed() {
-                    Self::mark_custom(cfg, actions);
-                }
+            |ui, _| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(if rofi_hk_valid { "OK" } else { "!" })
+                            .monospace()
+                            .strong()
+                            .size(11.0)
+                            .color(if rofi_hk_valid {
+                                SUCCESS_GREEN
+                            } else {
+                                WARNING_AMBER
+                            }),
+                    );
+                    if ui
+                        .add(
+                            egui::TextEdit::singleline(&mut cfg.linux_details.rofi_hotkey)
+                                .desired_width(148.0),
+                        )
+                        .changed()
+                    {
+                        Self::mark_custom(cfg, actions);
+                    }
+                });
             },
         );
         let e6 = self.card_entrance(6);
         setting_card(
             ui,
             &mut self.motion,
-            "Iniciar minimizado en la bandeja",
-            "",
+            "Iniciar con Windows",
+            "Registra Winux en HKCU\\...\\Run.",
             accent,
             e6,
             |ui, m| {
-                if toggle_switch(ui, m, &mut cfg.system.start_minimized, accent).changed() {
+                if toggle_switch(ui, m, &mut cfg.system.start_with_windows, accent).changed() {
                     Self::mark_custom(cfg, actions);
                 }
             },
@@ -2374,10 +3217,24 @@ impl ControlCenterUi {
         setting_card(
             ui,
             &mut self.motion,
+            "Iniciar minimizado en la bandeja",
+            "",
+            accent,
+            e7,
+            |ui, m| {
+                if toggle_switch(ui, m, &mut cfg.system.start_minimized, accent).changed() {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        let e8 = self.card_entrance(8);
+        setting_card(
+            ui,
+            &mut self.motion,
             "Mantener cambios al cerrar Winux",
             "Desactivado por seguridad: restaura barra/bordes al salir.",
             accent,
-            e7,
+            e8,
             |ui, m| {
                 if toggle_switch(ui, m, &mut cfg.system.keep_changes_on_exit, accent).changed() {
                     Self::mark_custom(cfg, actions);
@@ -2502,7 +3359,7 @@ impl ControlCenterUi {
             if stacked_info {
                 ui.vertical(|ui| {
                     ui.label(
-                        RichText::new("Winux alpha 1.3.2 — Liquid Glass & Apple Motion")
+                        RichText::new("Winux alpha 1.3.4 — Liquid Glass & Apple Motion")
                             .strong()
                             .size(14.0)
                             .color(TEXT_PRIMARY),
@@ -2510,7 +3367,7 @@ impl ControlCenterUi {
                     ui.add_space(3.0);
                     ui.label(
                         RichText::new(
-                            "Motor Nativo Rust + egui + wgpu. Compatible con perfiles de alpha 1.0–alpha 1.3. \
+                            "Motor Nativo Rust + egui + wgpu. Compatible con perfiles de alpha 1.0–alpha 1.3.2. \
                              Ejecuta `Winux.exe --benchmark` para medir el rendimiento.",
                         )
                         .size(12.0)
@@ -2524,7 +3381,7 @@ impl ControlCenterUi {
                     ui.vertical(|ui| {
                         ui.set_max_width((ui.available_width() - 210.0).max(180.0));
                         ui.label(
-                            RichText::new("Winux alpha 1.3.2 — Liquid Glass & Apple Motion")
+                            RichText::new("Winux alpha 1.3.4 — Liquid Glass & Apple Motion")
                                 .strong()
                                 .size(14.0)
                                 .color(TEXT_PRIMARY),
@@ -2532,7 +3389,7 @@ impl ControlCenterUi {
                         ui.add_space(2.0);
                         ui.label(
                             RichText::new(
-                                "Motor Nativo Rust + egui + wgpu. Compatible con perfiles de alpha 1.0–alpha 1.3. \
+                                "Motor Nativo Rust + egui + wgpu. Compatible con perfiles de alpha 1.0–alpha 1.3.2. \
                                  Ejecuta `Winux.exe --benchmark` para medir el rendimiento de la UI y los efectos.",
                             )
                             .size(12.0)

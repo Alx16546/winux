@@ -136,3 +136,154 @@ fn floating_dock_constants_and_dynamic_expand_predicate() {
     cfg.dock_corner_radius = 0;
     assert!(!should_apply_floating_dock(&cfg, false));
 }
+
+#[test]
+fn appbar_workarea_adaptation_and_tiling_geometry() {
+    use winux::config::TopBarConfig;
+    use winux::platform::win32_types::{
+        adapt_window_rect_for_workarea, clamp_appbar_rect_after_query,
+        compute_appbar_reserved_height, compute_tile_rect,
+    };
+
+    let mut bar = TopBarConfig {
+        style: "floating_pill".to_string(),
+        height: 34,
+        margin_y: 6,
+        ..Default::default()
+    };
+    assert_eq!(compute_appbar_reserved_height(&bar, 1.0), 44);
+    assert_eq!(compute_appbar_reserved_height(&bar, 1.5), 66);
+    bar.style = "full_bar".to_string();
+    assert_eq!(compute_appbar_reserved_height(&bar, 1.0), 34);
+
+    // ABM_QUERYPOS -> ABM_SETPOS re-clamp preserves exact requested thickness.
+    let top_q = WinRect {
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1032,
+    };
+    let top_final = clamp_appbar_rect_after_query(top_q, "top", 44);
+    assert_eq!(top_final.top, 0);
+    assert_eq!(top_final.bottom, 44);
+
+    let bot_q = WinRect {
+        left: 0,
+        top: 100,
+        right: 1920,
+        bottom: 1040,
+    };
+    let bot_final = clamp_appbar_rect_after_query(bot_q, "bottom", 44);
+    assert_eq!(bot_final.bottom, 1040);
+    assert_eq!(bot_final.top, 996);
+
+    // Normal window adaptation only moves overlapping windows.
+    let work = WinRect {
+        left: 0,
+        top: 44,
+        right: 1920,
+        bottom: 1032,
+    };
+    let ok_win = WinRect {
+        left: 100,
+        top: 80,
+        right: 900,
+        bottom: 700,
+    };
+    assert_eq!(
+        adapt_window_rect_for_workarea(ok_win, work, "top", 240, 160),
+        None
+    );
+
+    let overlap_top = WinRect {
+        left: 100,
+        top: 10,
+        right: 900,
+        bottom: 610,
+    };
+    let adapted_top =
+        adapt_window_rect_for_workarea(overlap_top, work, "top", 240, 160).expect("must shift");
+    assert_eq!(adapted_top.top, 44);
+    assert_eq!(adapted_top.bottom, 644);
+    assert_eq!(adapted_top.left, 100);
+    assert_eq!(adapted_top.right, 900);
+
+    let taller = WinRect {
+        left: 0,
+        top: 0,
+        right: 800,
+        bottom: 1100,
+    };
+    let adapted_tall =
+        adapt_window_rect_for_workarea(taller, work, "top", 240, 160).expect("must shrink");
+    assert_eq!(adapted_tall.top, 44);
+    assert_eq!(adapted_tall.bottom, 1032);
+
+    let overlap_bot = WinRect {
+        left: 50,
+        top: 600,
+        right: 850,
+        bottom: 1070,
+    };
+    let adapted_bot =
+        adapt_window_rect_for_workarea(overlap_bot, work, "bottom", 240, 160).expect("must lift");
+    assert_eq!(adapted_bot.bottom, 1032);
+    assert_eq!(adapted_bot.top, 562);
+
+    // Tiling respects both top and bottom bar insets + inner/outer gaps + top half fix.
+    let raw_work = WinRect {
+        left: 0,
+        top: 0,
+        right: 1200,
+        bottom: 800,
+    };
+    let up_top = compute_tile_rect(raw_work, "up", 10, 16, "top", 40).expect("up tile");
+    assert_eq!(up_top.top, 56);
+    assert!(up_top.bottom < 450, "up should tile top half, not full height");
+
+    let down_bot = compute_tile_rect(raw_work, "down", 10, 16, "bottom", 40).expect("down tile");
+    assert_eq!(down_bot.bottom, 744);
+
+    let q4 = compute_tile_rect(raw_work, "q4", 10, 16, "top", 40).expect("q4 tile");
+    assert!(q4.left > 550 && q4.top > 380 && q4.right == 1184 && q4.bottom == 784);
+}
+
+#[test]
+fn math_eval_zero_rofi_limit_and_extended_simulated_backend() {
+    use winux::platform::{HyprlandStyleOptions, PicomStyleOptions};
+    use winux::ui::rofi_launcher::query_items_limited;
+
+    assert_eq!(safe_eval_math("-0.0000001").as_deref(), Some("0"));
+    assert_eq!(safe_eval_math("-1e-9").as_deref(), None); // scientific notation not tokenized
+
+    let backend = SimulatedBackend::new();
+    let apps = backend.list_installed_apps();
+    assert!(query_items_limited("", &apps, 6).len() <= 6);
+
+    backend.apply_hyprland_style(&HyprlandStyleOptions {
+        enabled: true,
+        active_color: "#00f0ff",
+        inactive_color: "#11111b",
+        corners: "round_small",
+        hide_inactive_border: true,
+        exclude_maximized: true,
+        titlebar_enabled: true,
+        titlebar_color: "#0c1020",
+    });
+    backend.apply_picom_style(&PicomStyleOptions {
+        enabled: true,
+        inactive_opacity_percent: 84,
+        active_opacity_percent: 96,
+        exclude_maximized: true,
+    });
+    backend.adapt_windows_to_workarea("top", 44);
+    assert!(backend.tile_foreground_window_ex("q2", 10, 18, "bottom", 38));
+
+    let snap = backend.snapshot();
+    assert!(snap.hide_inactive_border);
+    assert!(snap.titlebar_enabled);
+    assert_eq!(snap.active_opacity_percent, 96);
+    assert_eq!(snap.last_adapted_workarea, Some(("top".to_string(), 44)));
+    assert_eq!(snap.last_tile_outer_gap, 18);
+    assert_eq!(snap.last_tile_bar_edge, "bottom");
+}

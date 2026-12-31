@@ -1,15 +1,20 @@
 use crate::config::{get_backup_state_path, TaskbarConfig};
 use crate::platform::win32_types::{
+    adapt_window_rect_for_workarea, clamp_appbar_rect_after_query, compute_tile_rect,
     corner_preference_code, hex_to_colorref, rgba_to_abgr_u32, should_apply_floating_dock,
-    AccentPolicy, RegistryBackupEntry, WindowCompositionAttribData, ACCENT_DISABLED,
+    AccentPolicy, RegistryBackupEntry, WinRect, WindowCompositionAttribData, ACCENT_DISABLED,
     ACCENT_ENABLE_ACRYLICBLURBEHIND, ACCENT_ENABLE_BLURBEHIND, ACCENT_ENABLE_GRADIENT,
     ACCENT_ENABLE_TRANSPARENTGRADIENT, DWMNCRP_DISABLED, DWMNCRP_USEWINDOWSTYLE,
-    DWMWCP_DEFAULT, DWMWCP_DONOTROUND, DWMWA_BORDER_COLOR, DWMWA_COLOR_DEFAULT, DWMWA_COLOR_NONE,
+    DWMWCP_DEFAULT, DWMWCP_DONOTROUND, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR,
+    DWMWA_COLOR_DEFAULT, DWMWA_COLOR_NONE, DWMWA_EXTENDED_FRAME_BOUNDS,
     DWMWA_NCRENDERING_POLICY, DWMWA_WINDOW_CORNER_PREFERENCE, EWX_LOGOFF, GWL_EXSTYLE, LWA_ALPHA,
     SPI_GETWORKAREA, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    SW_HIDE, SW_RESTORE, SW_SHOW, TASKBAR_REGISTRY_SPEC, WCA_ACCENT_POLICY, WS_EX_LAYERED,
+    SW_HIDE, SW_MAXIMIZE, SW_RESTORE, SW_SHOW, TASKBAR_REGISTRY_SPEC, WCA_ACCENT_POLICY,
+    WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
 };
-use crate::platform::{AppEntry, MonitorRect, PlatformBackend, PowerAction};
+use crate::platform::{
+    AppEntry, HyprlandStyleOptions, MonitorRect, PicomStyleOptions, PlatformBackend, PowerAction,
+};
 use rayon::prelude::*;
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
@@ -20,16 +25,17 @@ use std::ptr;
 use std::sync::{Mutex, OnceLock};
 use windows_sys::core::BOOL;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
-use windows_sys::Win32::Graphics::Dwm::{DwmFlush, DwmSetWindowAttribute};
+use windows_sys::Win32::Graphics::Dwm::{DwmFlush, DwmGetWindowAttribute, DwmSetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateRoundRectRgn, DeleteDC, DeleteObject,
-    EnumDisplayMonitors, GetDC, GetDIBits, GetMonitorInfoW, InvalidateRect, ReleaseDC,
-    SelectObject, SetWindowRgn, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT, DIB_RGB_COLORS,
-    HDC, HMONITOR, MONITORINFO, SRCCOPY,
+    EnumDisplayMonitors, GetDC, GetDIBits, GetMonitorInfoW, InvalidateRect, MonitorFromWindow,
+    ReleaseDC, SelectObject, SetWindowRgn, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT,
+    DIB_RGB_COLORS, HDC, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST, SRCCOPY,
 };
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::System::Power::SetSuspendState;
 use windows_sys::Win32::System::Shutdown::{ExitWindowsEx, LockWorkStation};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows_sys::Win32::UI::Shell::{
     SHAppBarMessage, ShellExecuteW, ABE_BOTTOM, ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE,
     ABM_SETPOS, ABM_SETSTATE, ABS_ALWAYSONTOP, ABS_AUTOHIDE, APPBARDATA,
@@ -37,9 +43,9 @@ use windows_sys::Win32::UI::Shell::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowExW, FindWindowW, GetClassNameW, GetCursorPos, GetForegroundWindow,
     GetSystemMetrics, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
-    GetWindowThreadProcessId, IsWindow, IsWindowVisible, IsZoomed, SetLayeredWindowAttributes,
-    SetWindowPos, ShowWindow, SystemParametersInfoW, MONITORINFOF_PRIMARY, SM_CXSCREEN,
-    SM_CYSCREEN,
+    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
+    SetLayeredWindowAttributes, SetWindowPos, ShowWindow, SystemParametersInfoW,
+    MONITORINFOF_PRIMARY, SM_CXSCREEN, SM_CYSCREEN,
 };
 use winreg::enums::{HKEY_CURRENT_USER, REG_DWORD};
 use winreg::{RegKey, RegValue};
@@ -141,15 +147,44 @@ fn window_pid(hwnd: HWND) -> u32 {
     pid
 }
 
+fn window_visible_rect(hwnd: HWND) -> Option<(RECT, RECT)> {
+    let mut outer = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    if unsafe { GetWindowRect(hwnd, &mut outer) } == 0 {
+        return None;
+    }
+    let mut extended = outer;
+    let hr = unsafe {
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            (&mut extended as *mut RECT).cast::<c_void>(),
+            std::mem::size_of::<RECT>() as u32,
+        )
+    };
+    if hr != 0 {
+        extended = outer;
+    }
+    Some((outer, extended))
+}
+
 fn is_candidate_window(hwnd: HWND, own_pid: u32) -> bool {
     if hwnd.is_null() {
         return false;
     }
     unsafe {
-        if IsWindowVisible(hwnd) == 0 {
+        if IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
             return false;
         }
         if window_pid(hwnd) == own_pid {
+            return false;
+        }
+        let ex = get_exstyle(hwnd);
+        if (ex & WS_EX_TOOLWINDOW) != 0 && (ex & WS_EX_APPWINDOW) == 0 {
             return false;
         }
         let cls = window_class(hwnd);
@@ -168,13 +203,24 @@ fn is_candidate_window(hwnd: HWND, own_pid: u32) -> bool {
         if GetWindowRect(hwnd, &mut rect) == 0 {
             return false;
         }
-        let sw = GetSystemMetrics(SM_CXSCREEN);
-        let sh = GetSystemMetrics(SM_CYSCREEN);
-        if sw > 0 && sh > 0 {
+        let (mon_w, mon_h) = {
+            let hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            let mut info: MONITORINFO = std::mem::zeroed();
+            info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+            if !hmon.is_null() && GetMonitorInfoW(hmon, &mut info) != 0 {
+                (
+                    info.rcMonitor.right - info.rcMonitor.left,
+                    info.rcMonitor.bottom - info.rcMonitor.top,
+                )
+            } else {
+                (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN))
+            }
+        };
+        if mon_w > 0 && mon_h > 0 {
             let w = rect.right - rect.left;
             let h = rect.bottom - rect.top;
-            if w >= sw && h >= sh && IsZoomed(hwnd) == 0 {
-                return false; // Skip borderless fullscreen apps/games
+            if w >= mon_w && h >= mon_h && IsZoomed(hwnd) == 0 {
+                return false; // Skip borderless fullscreen apps/games on this monitor
             }
         }
     }
@@ -229,8 +275,10 @@ unsafe extern "system" fn enum_monitors_cb(
 
 #[derive(Default)]
 struct BackendState {
-    applied_borders: HashMap<isize, (u32, u32)>,
+    applied_borders: HashMap<isize, (u32, u32, u32)>,
     applied_opacity: HashMap<isize, u8>,
+    picom_added_layered: HashSet<isize>,
+    adapted_maximized: HashMap<isize, (u8, i32)>,
     hidden_taskbars: HashSet<isize>,
     last_autohide: HashMap<isize, bool>,
     last_accent_policy: HashMap<isize, AccentPolicy>,
@@ -587,39 +635,76 @@ impl WindowsBackend {
         }
     }
 
-    fn restore_borders_locked(&self, state: &mut BackendState) {
+    fn restore_single_border(hwnd: isize) {
         let default_color = DWMWA_COLOR_DEFAULT;
         let default_corner = 0u32;
-        for hwnd in state.applied_borders.keys().copied().collect::<Vec<_>>() {
-            unsafe {
-                if IsWindow(hwnd as HWND) != 0 {
-                    DwmSetWindowAttribute(
-                        hwnd as HWND,
-                        DWMWA_BORDER_COLOR,
-                        (&default_color as *const u32).cast::<c_void>(),
-                        std::mem::size_of::<u32>() as u32,
-                    );
-                    DwmSetWindowAttribute(
-                        hwnd as HWND,
-                        DWMWA_WINDOW_CORNER_PREFERENCE,
-                        (&default_corner as *const u32).cast::<c_void>(),
-                        std::mem::size_of::<u32>() as u32,
-                    );
-                }
+        unsafe {
+            if IsWindow(hwnd as HWND) != 0 {
+                DwmSetWindowAttribute(
+                    hwnd as HWND,
+                    DWMWA_BORDER_COLOR,
+                    (&default_color as *const u32).cast::<c_void>(),
+                    std::mem::size_of::<u32>() as u32,
+                );
+                DwmSetWindowAttribute(
+                    hwnd as HWND,
+                    DWMWA_WINDOW_CORNER_PREFERENCE,
+                    (&default_corner as *const u32).cast::<c_void>(),
+                    std::mem::size_of::<u32>() as u32,
+                );
+                DwmSetWindowAttribute(
+                    hwnd as HWND,
+                    DWMWA_CAPTION_COLOR,
+                    (&default_color as *const u32).cast::<c_void>(),
+                    std::mem::size_of::<u32>() as u32,
+                );
             }
+        }
+    }
+
+    fn restore_borders_locked(&self, state: &mut BackendState) {
+        for hwnd in state.applied_borders.keys().copied().collect::<Vec<_>>() {
+            Self::restore_single_border(hwnd);
         }
         state.applied_borders.clear();
     }
 
-    fn restore_opacity_locked(&self, state: &mut BackendState) {
-        for hwnd in state.applied_opacity.keys().copied().collect::<Vec<_>>() {
-            unsafe {
-                if IsWindow(hwnd as HWND) != 0 {
-                    SetLayeredWindowAttributes(hwnd as HWND, 0, 255, LWA_ALPHA);
+    fn restore_single_opacity(hwnd: isize, remove_layered: bool) {
+        unsafe {
+            if IsWindow(hwnd as HWND) != 0 {
+                SetLayeredWindowAttributes(hwnd as HWND, 0, 255, LWA_ALPHA);
+                if remove_layered {
+                    let ex = get_exstyle(hwnd as HWND);
+                    if (ex & WS_EX_LAYERED) != 0 {
+                        set_exstyle(hwnd as HWND, ex & !WS_EX_LAYERED);
+                        SetWindowPos(
+                            hwnd as HWND,
+                            ptr::null_mut(),
+                            0,
+                            0,
+                            0,
+                            0,
+                            SWP_NOMOVE
+                                | SWP_NOSIZE
+                                | SWP_NOZORDER
+                                | SWP_NOACTIVATE
+                                | SWP_FRAMECHANGED,
+                        );
+                    }
                 }
             }
         }
+    }
+
+    fn restore_opacity_locked(&self, state: &mut BackendState) {
+        for hwnd in state.applied_opacity.keys().copied().collect::<Vec<_>>() {
+            let remove_layered = state.picom_added_layered.remove(&hwnd);
+            Self::restore_single_opacity(hwnd, remove_layered);
+        }
         state.applied_opacity.clear();
+        for hwnd in state.picom_added_layered.drain().collect::<Vec<_>>() {
+            Self::restore_single_opacity(hwnd, true);
+        }
     }
 }
 
@@ -880,28 +965,57 @@ impl PlatformBackend for WindowsBackend {
         inactive_color: &str,
         corners: &str,
     ) {
+        self.apply_hyprland_style(&HyprlandStyleOptions {
+            enabled,
+            active_color,
+            inactive_color,
+            corners,
+            hide_inactive_border: false,
+            exclude_maximized: false,
+            titlebar_enabled: false,
+            titlebar_color: "#101420",
+        });
+    }
+
+    fn apply_hyprland_style(&self, opts: &HyprlandStyleOptions<'_>) {
         let Ok(mut state) = self.state.lock() else {
             return;
         };
-        if !enabled {
+        if !opts.enabled {
             if !state.applied_borders.is_empty() {
                 self.restore_borders_locked(&mut state);
             }
             return;
         }
         let fg = unsafe { GetForegroundWindow() } as isize;
-        let active_ref = hex_to_colorref(active_color).unwrap_or(0x00FF_5C7C);
-        let inactive_ref = hex_to_colorref(inactive_color).unwrap_or(0x0045_2F2A);
-        let corner_pref = corner_preference_code(corners);
+        let active_ref = hex_to_colorref(opts.active_color).unwrap_or(0x00FF_5C7C);
+        let inactive_ref = if opts.hide_inactive_border {
+            DWMWA_COLOR_NONE
+        } else {
+            hex_to_colorref(opts.inactive_color).unwrap_or(0x0045_2F2A)
+        };
+        let corner_pref = corner_preference_code(opts.corners);
+        let caption_ref = if opts.titlebar_enabled {
+            hex_to_colorref(opts.titlebar_color).unwrap_or(0x0020_1410)
+        } else {
+            DWMWA_COLOR_DEFAULT
+        };
 
         state
             .applied_borders
             .retain(|&h, _| unsafe { IsWindow(h as HWND) != 0 });
 
         for hwnd in enumerate_candidate_windows(self.own_pid) {
+            if opts.exclude_maximized && unsafe { IsZoomed(hwnd as HWND) != 0 } {
+                if state.applied_borders.remove(&hwnd).is_some() {
+                    Self::restore_single_border(hwnd);
+                }
+                continue;
+            }
             let color = if hwnd == fg { active_ref } else { inactive_ref };
-            let target = (color, corner_pref);
-            if state.applied_borders.get(&hwnd) == Some(&target) {
+            let target = (color, corner_pref, caption_ref);
+            let prev = state.applied_borders.get(&hwnd).copied();
+            if prev == Some(target) {
                 continue;
             }
             unsafe {
@@ -917,38 +1031,74 @@ impl PlatformBackend for WindowsBackend {
                     (&corner_pref as *const u32).cast::<c_void>(),
                     std::mem::size_of::<u32>() as u32,
                 );
+                if opts.titlebar_enabled || prev.is_some_and(|p| p.2 != DWMWA_COLOR_DEFAULT) {
+                    DwmSetWindowAttribute(
+                        hwnd as HWND,
+                        DWMWA_CAPTION_COLOR,
+                        (&caption_ref as *const u32).cast::<c_void>(),
+                        std::mem::size_of::<u32>() as u32,
+                    );
+                }
             }
             state.applied_borders.insert(hwnd, target);
         }
     }
 
     fn apply_picom_opacity(&self, enabled: bool, inactive_opacity_percent: i32) {
+        self.apply_picom_style(&PicomStyleOptions {
+            enabled,
+            inactive_opacity_percent,
+            active_opacity_percent: 100,
+            exclude_maximized: true,
+        });
+    }
+
+    fn apply_picom_style(&self, opts: &PicomStyleOptions) {
         let Ok(mut state) = self.state.lock() else {
             return;
         };
-        if !enabled {
-            if !state.applied_opacity.is_empty() {
+        if !opts.enabled {
+            if !state.applied_opacity.is_empty() || !state.picom_added_layered.is_empty() {
                 self.restore_opacity_locked(&mut state);
             }
             return;
         }
         let fg = unsafe { GetForegroundWindow() } as isize;
-        let inactive_alpha = ((255.0 * (inactive_opacity_percent.clamp(70, 100) as f32 / 100.0))
+        let inactive_alpha = ((255.0
+            * (opts.inactive_opacity_percent.clamp(70, 100) as f32 / 100.0))
             as u8)
             .max(178);
+        let active_alpha = ((255.0 * (opts.active_opacity_percent.clamp(85, 100) as f32 / 100.0))
+            as u8)
+            .max(216);
 
         state
             .applied_opacity
             .retain(|&h, _| unsafe { IsWindow(h as HWND) != 0 });
+        state
+            .picom_added_layered
+            .retain(|&h| unsafe { IsWindow(h as HWND) != 0 });
 
         for hwnd in enumerate_candidate_windows(self.own_pid) {
-            let alpha = if hwnd == fg { 255u8 } else { inactive_alpha };
+            if opts.exclude_maximized && unsafe { IsZoomed(hwnd as HWND) != 0 } {
+                if state.applied_opacity.remove(&hwnd).is_some() {
+                    let remove_layered = state.picom_added_layered.remove(&hwnd);
+                    Self::restore_single_opacity(hwnd, remove_layered);
+                }
+                continue;
+            }
+            let alpha = if hwnd == fg {
+                active_alpha
+            } else {
+                inactive_alpha
+            };
             if state.applied_opacity.get(&hwnd) == Some(&alpha) {
                 continue;
             }
             let ex = get_exstyle(hwnd as HWND);
             if (ex & WS_EX_LAYERED) == 0 {
                 set_exstyle(hwnd as HWND, ex | WS_EX_LAYERED);
+                state.picom_added_layered.insert(hwnd);
             }
             unsafe {
                 SetLayeredWindowAttributes(hwnd as HWND, 0, alpha, LWA_ALPHA);
@@ -965,54 +1115,222 @@ impl PlatformBackend for WindowsBackend {
     }
 
     fn tile_foreground_window(&self, direction: &str, gap: i32, top_bar_height: i32) -> bool {
+        self.tile_foreground_window_ex(direction, gap, gap, "top", top_bar_height)
+    }
+
+    fn tile_foreground_window_ex(
+        &self,
+        direction: &str,
+        inner_gap: i32,
+        outer_gap: i32,
+        bar_edge: &str,
+        bar_inset: i32,
+    ) -> bool {
         let fg = unsafe { GetForegroundWindow() };
         if fg.is_null() || !is_candidate_window(fg, self.own_pid) {
             return false;
         }
-        let mut work = RECT {
-            left: 0,
-            top: 0,
-            right: 0,
-            bottom: 0,
+        let work_rc = unsafe {
+            let hmon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
+            let mut info: MONITORINFO = std::mem::zeroed();
+            info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+            if !hmon.is_null() && GetMonitorInfoW(hmon, &mut info) != 0 {
+                info.rcWork
+            } else {
+                let mut fallback = RECT {
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                };
+                if SystemParametersInfoW(
+                    SPI_GETWORKAREA,
+                    0,
+                    (&mut fallback as *mut RECT).cast::<c_void>(),
+                    0,
+                ) == 0
+                {
+                    return false;
+                }
+                fallback
+            }
         };
-        if unsafe {
-            SystemParametersInfoW(
-                SPI_GETWORKAREA,
-                0,
-                (&mut work as *mut RECT).cast::<c_void>(),
-                0,
-            )
-        } == 0
-        {
+        let Some(target) = compute_tile_rect(
+            WinRect {
+                left: work_rc.left,
+                top: work_rc.top,
+                right: work_rc.right,
+                bottom: work_rc.bottom,
+            },
+            direction,
+            inner_gap,
+            outer_gap,
+            bar_edge,
+            bar_inset,
+        ) else {
             return false;
-        }
-        let g = gap.max(0);
-        let left = work.left + g;
-        let top = work.top + top_bar_height.max(0) + g;
-        let right = work.right - g;
-        let bottom = work.bottom - g;
-        let avail_w = (right - left).max(200);
-        let avail_h = (bottom - top).max(150);
-        let half_w = (avail_w - g) / 2;
-        let half_h = (avail_h - g) / 2;
-
-        let (x, y, w, h) = match direction {
-            "left" => (left, top, half_w, avail_h),
-            "right" => (left + half_w + g, top, half_w, avail_h),
-            "up" => (left, top, avail_w, avail_h),
-            "down" => (left, top + half_h + g, avail_w, half_h),
-            "q1" => (left, top, half_w, half_h),
-            "q2" => (left + half_w + g, top, half_w, half_h),
-            "q3" => (left, top + half_h + g, half_w, half_h),
-            "q4" => (left + half_w + g, top + half_h + g, half_w, half_h),
-            _ => return false,
         };
         unsafe {
             if IsZoomed(fg) != 0 {
                 ShowWindow(fg, SW_RESTORE);
             }
-            SetWindowPos(fg, ptr::null_mut(), x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE) != 0
+            SetWindowPos(
+                fg,
+                ptr::null_mut(),
+                target.left,
+                target.top,
+                target.right - target.left,
+                target.bottom - target.top,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            ) != 0
         }
+    }
+
+    fn adapt_windows_to_workarea(&self, edge: &str, reserved_px: i32) {
+        if reserved_px <= 0 {
+            return;
+        }
+        // Avoid fighting the user while dragging/resizing with the left mouse button.
+        if unsafe { GetAsyncKeyState(0x01) } < 0 {
+            return;
+        }
+
+        let mut primary_info: Option<(HMONITOR, MONITORINFO)> = None;
+        unsafe extern "system" fn find_primary_cb(
+            hmon: HMONITOR,
+            _hdc: HDC,
+            _rect: *mut RECT,
+            lparam: LPARAM,
+        ) -> BOOL {
+            let slot = unsafe { &mut *(lparam as *mut Option<(HMONITOR, MONITORINFO)>) };
+            let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
+            info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+            if unsafe { GetMonitorInfoW(hmon, &mut info) } != 0
+                && (info.dwFlags & MONITORINFOF_PRIMARY) != 0
+            {
+                *slot = Some((hmon, info));
+                return 0;
+            }
+            1
+        }
+        unsafe {
+            EnumDisplayMonitors(
+                ptr::null_mut(),
+                ptr::null(),
+                Some(find_primary_cb),
+                &mut primary_info as *mut Option<(HMONITOR, MONITORINFO)> as LPARAM,
+            );
+        }
+        let Some((primary_hmon, info)) = primary_info else {
+            return;
+        };
+        let work = WinRect {
+            left: info.rcWork.left,
+            top: if edge != "bottom" {
+                info.rcWork.top.max(info.rcMonitor.top + reserved_px)
+            } else {
+                info.rcWork.top
+            },
+            right: info.rcWork.right,
+            bottom: if edge == "bottom" {
+                info.rcWork
+                    .bottom
+                    .min(info.rcMonitor.bottom - reserved_px)
+            } else {
+                info.rcWork.bottom
+            },
+        };
+        let edge_code = if edge == "bottom" { 1u8 } else { 0u8 };
+
+        let Ok(mut state) = self.state.lock() else {
+            return;
+        };
+        state
+            .adapted_maximized
+            .retain(|&h, _| unsafe { IsWindow(h as HWND) != 0 });
+
+        for hwnd in enumerate_candidate_windows(self.own_pid) {
+            let hwnd_ptr = hwnd as HWND;
+            let hmon = unsafe { MonitorFromWindow(hwnd_ptr, MONITOR_DEFAULTTONEAREST) };
+            if hmon != primary_hmon {
+                continue;
+            }
+            let Some((outer, ext)) = window_visible_rect(hwnd_ptr) else {
+                continue;
+            };
+            let pad_l = (ext.left - outer.left).max(0);
+            let pad_t = (ext.top - outer.top).max(0);
+            let pad_r = (outer.right - ext.right).max(0);
+            let pad_b = (outer.bottom - ext.bottom).max(0);
+            let vis = WinRect {
+                left: ext.left,
+                top: ext.top,
+                right: ext.right,
+                bottom: ext.bottom,
+            };
+
+            if unsafe { IsZoomed(hwnd_ptr) != 0 } {
+                let overlaps = if edge == "bottom" {
+                    vis.bottom > work.bottom + 2
+                } else {
+                    vis.top < work.top - 2
+                };
+                if overlaps {
+                    let key = (edge_code, reserved_px);
+                    if state.adapted_maximized.get(&hwnd) == Some(&key) {
+                        continue;
+                    }
+                    state.adapted_maximized.insert(hwnd, key);
+                    unsafe {
+                        ShowWindow(hwnd_ptr, SW_RESTORE);
+                        ShowWindow(hwnd_ptr, SW_MAXIMIZE);
+                    }
+                    if let Some((outer2, ext2)) = window_visible_rect(hwnd_ptr) {
+                        let still_overlaps = if edge == "bottom" {
+                            ext2.bottom > work.bottom + 2
+                        } else {
+                            ext2.top < work.top - 2
+                        };
+                        if still_overlaps {
+                            let pl = (ext2.left - outer2.left).max(0);
+                            let pt = (ext2.top - outer2.top).max(0);
+                            let pr = (outer2.right - ext2.right).max(0);
+                            let pb = (outer2.bottom - ext2.bottom).max(0);
+                            unsafe {
+                                SetWindowPos(
+                                    hwnd_ptr,
+                                    ptr::null_mut(),
+                                    work.left - pl,
+                                    work.top - pt,
+                                    (work.right - work.left) + pl + pr,
+                                    (work.bottom - work.top) + pt + pb,
+                                    SWP_NOZORDER | SWP_NOACTIVATE,
+                                );
+                            }
+                        }
+                    }
+                }
+            } else {
+                state.adapted_maximized.remove(&hwnd);
+                if let Some(target) = adapt_window_rect_for_workarea(vis, work, edge, 240, 160) {
+                    unsafe {
+                        SetWindowPos(
+                            hwnd_ptr,
+                            ptr::null_mut(),
+                            target.left - pad_l,
+                            target.top - pad_t,
+                            (target.right - target.left) + pad_l + pad_r,
+                            (target.bottom - target.top) + pad_t + pad_b,
+                            SWP_NOZORDER | SWP_NOACTIVATE,
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    fn is_window_valid(&self, hwnd: isize) -> bool {
+        hwnd != 0 && unsafe { IsWindow(hwnd as HWND) != 0 }
     }
 
     fn execute_power_action(&self, action: PowerAction) -> bool {
@@ -1140,9 +1458,23 @@ impl PlatformBackend for WindowsBackend {
         if hwnd == 0 {
             return false;
         }
+        let primary = self
+            .get_monitors()
+            .into_iter()
+            .find(|m| m.is_primary)
+            .unwrap_or_else(|| unsafe {
+                MonitorRect {
+                    x: 0,
+                    y: 0,
+                    width: GetSystemMetrics(SM_CXSCREEN).max(640),
+                    height: GetSystemMetrics(SM_CYSCREEN).max(360),
+                    is_primary: true,
+                }
+            });
         let Ok(mut state) = self.state.lock() else {
             return false;
         };
+        let safe_h = height.max(1);
         unsafe {
             let mut abd: APPBARDATA = std::mem::zeroed();
             abd.cbSize = std::mem::size_of::<APPBARDATA>() as u32;
@@ -1150,21 +1482,34 @@ impl PlatformBackend for WindowsBackend {
             if state.registered_appbars.insert(hwnd) {
                 SHAppBarMessage(ABM_NEW, &mut abd);
             }
-            let sw = GetSystemMetrics(SM_CXSCREEN);
-            let sh = GetSystemMetrics(SM_CYSCREEN);
             abd.uEdge = if edge == "bottom" { ABE_BOTTOM } else { ABE_TOP };
-            abd.rc.left = 0;
-            abd.rc.right = sw;
+            abd.rc.left = primary.x;
+            abd.rc.right = primary.x + primary.width;
             if edge == "bottom" {
-                abd.rc.top = (sh - height).max(0);
-                abd.rc.bottom = sh;
+                abd.rc.top = (primary.y + primary.height - safe_h).max(primary.y);
+                abd.rc.bottom = primary.y + primary.height;
             } else {
-                abd.rc.top = 0;
-                abd.rc.bottom = height;
+                abd.rc.top = primary.y;
+                abd.rc.bottom = primary.y + safe_h;
             }
             SHAppBarMessage(ABM_QUERYPOS, &mut abd);
+            let clamped = clamp_appbar_rect_after_query(
+                WinRect {
+                    left: abd.rc.left,
+                    top: abd.rc.top,
+                    right: abd.rc.right,
+                    bottom: abd.rc.bottom,
+                },
+                edge,
+                safe_h,
+            );
+            abd.rc.left = clamped.left;
+            abd.rc.top = clamped.top;
+            abd.rc.right = clamped.right;
+            abd.rc.bottom = clamped.bottom;
             SHAppBarMessage(ABM_SETPOS, &mut abd);
         }
+        state.adapted_maximized.clear();
         true
     }
 
@@ -1175,6 +1520,7 @@ impl PlatformBackend for WindowsBackend {
         let Ok(mut state) = self.state.lock() else {
             return false;
         };
+        state.adapted_maximized.clear();
         if !state.registered_appbars.remove(&hwnd) {
             return false;
         }

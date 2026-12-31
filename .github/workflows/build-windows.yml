@@ -89,8 +89,8 @@ jobs:
           Copy-Item "target\release\Winux.exe" -Destination "$pkgDir\Winux.exe" -Force
 
           $leeme = @"
-          Winux $displayVer — Liquid Glassmorphism y Modos Calidad / Rendimiento
-          ======================================================================
+          Winux $displayVer — Barra Linux Adaptable, Linux Total y Apagado Prearmado
+          ==========================================================================
 
           Como instalar y abrir (NO requiere Python ni instalaciones extra):
           1. Extrae TODO el contenido de este archivo ZIP en una carpeta.
@@ -99,17 +99,17 @@ jobs:
              pulsa "Mas informacion" -> "Ejecutar de todas formas".
 
           Novedades de ${displayVer}:
-          - Liquid Glassmorphism marcado (Modo Calidad): fondo de ondas sedosas, reflejos curvos de doble arco, refraccion sutil y sombras flotantes
-          - Nuevo Modo Rendimiento: plano ultraligero sin reflejos ni sombras (1 primitiva por tarjeta)
-          - Cambio rapido en 1 clic desde la pildora inferior de la barra lateral o Sistema y Atajos
-          - Preferencia persistente en config.json (system.ui_mode) que se conserva al cambiar perfiles
-          - 26 iconos vectoriales minimalistas (nuevos Sparkle y Bolt)
-          - Benchmark dual (--benchmark) para Modo Calidad y Modo Rendimiento
+          - Barra Linux adaptable: corrige AppBar (ABM_QUERYPOS -> ABM_SETPOS) y adapta ventanas abiertas/maximizadas para no tapar la barra
+          - Detalles Linux personalizables al 100%: Barra Linux, Rofi, Hyprland (bordes/barra de titulo Win11), Picom, Tiling con cuadrantes y WinuxFetch
+          - Confirmacion prearmada al apagar desde la Barra Linux: precarga el efecto y la textura GPU en segundo plano y pregunta si estas seguro antes de iniciar (cero tirones)
+          - Auditoria y correccion de bugs por funcion (limpieza WS_EX_LAYERED en Picom, culling de tarjetas, validacion de atajos en vivo, -0 en calculadora, salida limpia en --power-menu)
+          - Mantiene Liquid Glassmorphism (Modo Calidad), Modo Rendimiento (Flat), 26 iconos vectoriales y animaciones Apple 0.97
 
           Atajos rapidos:
-          - Ctrl+Alt+P : Abrir Menu de Energia Winux
-          - Alt+Space  : Abrir / cerrar lanzador rapido estilo Rofi (:supernova, :agujero, etc.)
-          - Esc        : Cancelar vista previa o cerrar menus flotantes
+          - Ctrl+Alt+P       : Abrir Menu de Energia Winux
+          - Alt+Space        : Abrir / cerrar lanzador rapido estilo Rofi (:supernova, :agujero, etc.)
+          - Ctrl+Alt+Flechas : Tiling respetando Barra Linux (y Ctrl+Alt+1..4 opcional para cuadrantes)
+          - Esc              : Cancelar vista previa, confirmacion o cerrar menus flotantes
 
           Comandos utiles:
           - Winux.exe --restore     : Restaurar barra y bordes originales de Windows
@@ -144,24 +144,32 @@ jobs:
           $zipPath = $env:ZIP_PATH
           $zipName = $env:ZIP_NAME
           $notes = @'
-          ## Winux __TAG__ — Liquid Glassmorphism y Modos Calidad / Rendimiento
+          ## Winux __TAG__ — Barra Linux Adaptable, Personalización Linux Total y Apagado Prearmado
 
-          **Winux __TAG__** potencia al máximo el estilo **Liquid Glassmorphism** inspirado en ondas sedosas y cristal refractivo con reflejos curvos, e incorpora un selector persistente entre **Modo Calidad** (Liquid Glass completo + reflejos + sombras) y **Modo Rendimiento** (diseño plano ultraligero sin reflejos), conservando intactas todas las mejoras de `alpha 1.3.1`.
+          **Winux __TAG__** hace que las ventanas de Windows se adapten automáticamente a la **Barra Linux**, añade personalización completa para cada detalle Linux (*Barra Linux*, *Rofi*, *Hyprland*, *Picom*, *Tiling* y *WinuxFetch*), incorpora **confirmación prearmada con animación precargada** al pulsar apagar en la Barra Linux (cero tirones al iniciar) y corrige bugs detectados tras auditar cada módulo.
 
           Descarga únicamente el archivo **__ZIP__** (no necesitas instalar Python ni Rust).
 
           ### Novedades de __TAG__
-          - **Liquid Glassmorphism marcado (`Modo Calidad`)**:
-            - Nuevo fondo ambiental `192×128` con ondas sedosas diagonales, cresta nacarada, onda cian secundaria y neblina atmosférica superior izquierda.
-            - Óptica procedural por mallas (`build_glass_surface_shapes`): sombra flotante suave, cuerpo translúcido esmerilado, velo volumétrico interno y borde especular curvo de doble arco con ligera dispersión prismática.
-            - Aplicado de forma consistente en tarjetas, botones cápsula, toggles, controles segmentados, sliders, tarjetas de perfil, vista previa de barra, toast, modal de confirmación, Menú de Energía, Barra Linux, Rofi y WinuxFetch.
-          - **Nuevo `Modo Rendimiento`**:
-            - Superficies planas limpias de alto contraste (1 primitiva por tarjeta, sin textura de fondo, sin sombras y sin reflejos especulares).
-            - Se alterna al instante desde la **píldora inferior de la barra lateral** o desde **Sistema y Atajos → Modo visual de la aplicación**.
-            - Guardado persistente en `config.json` (`system.ui_mode`) que se preserva al aplicar perfiles de Windows.
-          - **26 iconos vectoriales minimalistas (`src/ui/icons.rs`)**: nuevos `Icon::Sparkle` (Calidad) e `Icon::Bolt` (Rendimiento).
-          - **Benchmark dual (`--benchmark`)**: ahora reporta tiempos/FPS separados para **Modo Calidad (Liquid Glass)** y **Modo Rendimiento (Flat)**.
-          - **100% compatible** con configuraciones anteriores y con todas las correcciones de `alpha 1.3.1` (DPI `PerMonitorV2`, Dock Flotante sin recuadro negro, layout responsivo).
+          - **Adaptación de ventanas bajo la Barra Linux**:
+            - Protocolo Win32 `ABM_QUERYPOS` → `ABM_SETPOS` corregido para respetar el grosor exacto de la barra y coordenadas del monitor principal.
+            - `reserve_screen_space` y `adapt_open_windows` activados por defecto: reajusta ventanas normales y maximizadas que invadan la barra (sin pelear con el arrastre del ratón).
+            - Re-registro automático del HWND de la barra si se recrea al cerrar el overlay de apagado.
+            - Tiling por monitor con conciencia de borde (`top` / `bottom`).
+          - **Personalización completa de Detalles Linux (`config.json` 100% retrocompatible)**:
+            - **Barra Linux**: color de fondo, acento personalizado, radio, márgenes X/Y, espacios de trabajo (`1–8`), botón lanzador, reloj `24h/12h` con fecha/segundos opcionales y confirmación prearmada de energía.
+            - **Rofi**: ancho, resultados máximos, color de fondo, opacidad, acento personalizado, radio, placeholder, prueba directa y auto-scroll limpio por teclado.
+            - **Hyprland (DWM Win11)**: ocultar borde en inactivas, excluir maximizadas y barra de título coloreada (`DWMWA_CAPTION_COLOR`) con restauración completa.
+            - **Picom**: opacidad activa/inactiva, exclusión de maximizadas y limpieza real de `WS_EX_LAYERED` al desactivar.
+            - **Tiling**: hueco interior + margen exterior y **cuadrantes opcionales (`Ctrl+Alt+1..4`)**.
+            - **WinuxFetch**: 5 logos ASCII (`Winux`, `Arch`, `Tux`, `Minimal`, `Sin logo`), título propio, colores/radio/margen, campos activables y separación automática de la Barra Linux.
+          - **Apagado prearmado sin trabas**:
+            - Carga asíncrona fuera del hilo de UI (`capture_desktop`, procesos, LUTs CPU y audio WAV) + precalentamiento del pipeline WGSL y textura en VRAM.
+            - Muestra una tarjeta Liquid Glass **«¿Estás seguro de que quieres apagar?»** con la animación lista en pantalla, selector rápido de acción y arranque instantáneo con clic o `Enter`.
+          - **Correcciones de auditoría y rendimiento**:
+            - Culling de tarjetas fuera de pantalla en `setting_card` (manteniendo 30+ FPS y `< 250` primitivas por página).
+            - Validación en vivo de atajos globales, normalización de `-0.0` a `0.0` en `math_eval` y salida limpia de `--power-menu`.
+            - Conserva **Liquid Glassmorphism (`Modo Calidad`)**, **`Modo Rendimiento` (Flat)**, 26 iconos vectoriales minimalistas y animaciones Apple `0.97`.
 
           ### Cómo usarlo
           1. Descarga **__ZIP__**.
@@ -173,6 +181,7 @@ jobs:
           ### Atajos principales
           - `Ctrl+Alt+P`: Menú de Energía Winux
           - `Alt+Space`: Lanzador rápido estilo Rofi
+          - `Ctrl+Alt+Flechas` / `Ctrl+Alt+1..4`: Tiling con huecos y cuadrantes
           - `Winux.exe --restore`: Restaurar barra de tareas y bordes originales
           - `Winux.exe --benchmark`: Ejecutar benchmark de UI (Calidad/Rendimiento) y motor multicore
           '@
@@ -181,5 +190,5 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag $zipPath --clobber
           } else {
-            gh release create $tag $zipPath --title "Winux $displayVer (Liquid Glass + Quality/Performance Modes)" --notes $notes
+            gh release create $tag $zipPath --title "Winux $displayVer (Adaptive Linux Bar + Full Customization + Pre-Armed Power)" --notes $notes
           }

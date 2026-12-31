@@ -1,8 +1,8 @@
 [package]
 name = "winux"
-version = "1.3.2"
+version = "1.3.4"
 edition = "2024"
-description = "Personalización nativa en Rust para Windows 10/11 con Liquid Glassmorphism, modos Calidad/Rendimiento, animaciones Apple y meta 30+ FPS."
+description = "Personalización nativa en Rust para Windows 10/11 con Barra Linux adaptable, personalización Linux total, apagado prearmado sin trabas y Liquid Glassmorphism."
 
 [[bin]]
 name = "Winux"

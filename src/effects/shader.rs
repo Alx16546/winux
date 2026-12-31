@@ -321,3 +321,22 @@ pub fn init_gpu_pipeline(render_state: &egui_wgpu::RenderState) {
         renderer.callback_resources.insert(pipeline);
     }
 }
+
+/// Compiles the WGSL pipeline (if missing) and pre-uploads the desktop capture texture
+/// into VRAM so playback begins smoothly on frame 1 with zero stall.
+pub fn prewarm_gpu_pipeline_and_desktop(
+    render_state: &egui_wgpu::RenderState,
+    desktop: &DesktopFrame,
+) {
+    let mut renderer = render_state.renderer.write();
+    if !renderer.callback_resources.contains::<ShutdownGpuPipeline>() {
+        let pipeline = ShutdownGpuPipeline::new(&render_state.device, render_state.target_format);
+        renderer.callback_resources.insert(pipeline);
+    }
+    if let Some(pipeline) = renderer
+        .callback_resources
+        .get_mut::<ShutdownGpuPipeline>()
+    {
+        pipeline.ensure_desktop_uploaded(&render_state.device, &render_state.queue, desktop);
+    }
+}

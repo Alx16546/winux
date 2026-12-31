@@ -12,6 +12,10 @@ pub const HOTKEY_TILE_LEFT: i32 = 1010;
 pub const HOTKEY_TILE_RIGHT: i32 = 1011;
 pub const HOTKEY_TILE_UP: i32 = 1012;
 pub const HOTKEY_TILE_DOWN: i32 = 1013;
+pub const HOTKEY_TILE_Q1: i32 = 1014;
+pub const HOTKEY_TILE_Q2: i32 = 1015;
+pub const HOTKEY_TILE_Q3: i32 = 1016;
+pub const HOTKEY_TILE_Q4: i32 = 1017;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HotkeyEvent {
@@ -27,6 +31,7 @@ pub struct HotkeyConfig {
     pub rofi_enabled: bool,
     pub rofi_hotkey: String,
     pub tiling_enabled: bool,
+    pub tiling_quadrants: bool,
     pub intercept_shutdown: bool,
 }
 
@@ -37,6 +42,7 @@ impl Default for HotkeyConfig {
             rofi_enabled: true,
             rofi_hotkey: "Alt+Space".to_string(),
             tiling_enabled: false,
+            tiling_quadrants: false,
             intercept_shutdown: false,
         }
     }
@@ -163,6 +169,14 @@ mod imp {
                 (HOTKEY_TILE_UP, "Ctrl+Alt+Up"),
                 (HOTKEY_TILE_DOWN, "Ctrl+Alt+Down"),
             ]);
+            if state.config.tiling_quadrants {
+                bindings.extend_from_slice(&[
+                    (HOTKEY_TILE_Q1, "Ctrl+Alt+1"),
+                    (HOTKEY_TILE_Q2, "Ctrl+Alt+2"),
+                    (HOTKEY_TILE_Q3, "Ctrl+Alt+3"),
+                    (HOTKEY_TILE_Q4, "Ctrl+Alt+4"),
+                ]);
+            }
         }
         for (hk_id, combo) in bindings {
             match parse_hotkey(combo) {
@@ -195,6 +209,10 @@ mod imp {
                     HOTKEY_TILE_RIGHT => Some(HotkeyEvent::Tile("right")),
                     HOTKEY_TILE_UP => Some(HotkeyEvent::Tile("up")),
                     HOTKEY_TILE_DOWN => Some(HotkeyEvent::Tile("down")),
+                    HOTKEY_TILE_Q1 => Some(HotkeyEvent::Tile("q1")),
+                    HOTKEY_TILE_Q2 => Some(HotkeyEvent::Tile("q2")),
+                    HOTKEY_TILE_Q3 => Some(HotkeyEvent::Tile("q3")),
+                    HOTKEY_TILE_Q4 => Some(HotkeyEvent::Tile("q4")),
                     _ => None,
                 };
                 if let Some(ev) = event {

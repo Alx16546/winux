@@ -10,7 +10,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo [Winux alpha 1.3.2] Compilando ejecutable nativo Rust (Liquid Glass + Apple Motion)...
+echo [Winux alpha 1.3.4] Compilando ejecutable nativo Rust (Liquid Glass + Linux Total)...
 cargo build --release
 if errorlevel 1 (
     echo [Winux] ERROR durante la compilacion con Cargo.

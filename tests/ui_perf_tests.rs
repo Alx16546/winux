@@ -110,7 +110,7 @@ fn control_center_all_pages_render_within_30fps_budget_and_settle() {
     apply_winux_theme(&ctx, &cfg.system.accent_color);
 
     let mut ui_state = ControlCenterUi::default();
-    ui_state.show_toast("Toast de prueba alpha 1.3.2");
+    ui_state.show_toast("Toast de prueba alpha 1.3.4");
     ui_state.confirm_restore_modal = false;
 
     let make_input = |time: f64| RawInput {

@@ -245,7 +245,8 @@ pub fn safe_eval_math(expr: &str) -> Option<String> {
         let int_val = result.round() as i64;
         Some(int_val.to_string())
     } else {
-        let rounded = (result * 1_000_000.0).round() / 1_000_000.0;
+        let raw_rounded = (result * 1_000_000.0).round() / 1_000_000.0;
+        let rounded = if raw_rounded == 0.0 { 0.0 } else { raw_rounded };
         let s = format!("{rounded:.6}");
         Some(s.trim_end_matches('0').trim_end_matches('.').to_string())
     }

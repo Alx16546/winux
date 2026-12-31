@@ -1,5 +1,7 @@
 use crate::config::TaskbarConfig;
-use crate::platform::{AppEntry, MonitorRect, PlatformBackend, PowerAction};
+use crate::platform::{
+    AppEntry, HyprlandStyleOptions, MonitorRect, PicomStyleOptions, PlatformBackend, PowerAction,
+};
 use std::collections::HashMap;
 use std::process::Command;
 use std::sync::Mutex;
@@ -13,9 +15,18 @@ pub struct SimulatedState {
     pub border_active_color: String,
     pub border_inactive_color: String,
     pub window_corners: String,
+    pub hide_inactive_border: bool,
+    pub hyprland_exclude_maximized: bool,
+    pub titlebar_enabled: bool,
+    pub titlebar_color: String,
     pub picom_enabled: bool,
     pub inactive_opacity_percent: i32,
+    pub active_opacity_percent: i32,
+    pub picom_exclude_maximized: bool,
     pub last_tiled_direction: String,
+    pub last_tile_outer_gap: i32,
+    pub last_tile_bar_edge: String,
+    pub last_adapted_workarea: Option<(String, i32)>,
     pub power_actions: Vec<PowerAction>,
     pub startup_enabled: bool,
     pub startup_command: String,
@@ -35,6 +46,7 @@ impl SimulatedBackend {
             state: Mutex::new(SimulatedState {
                 window_corners: "default".to_string(),
                 inactive_opacity_percent: 100,
+                active_opacity_percent: 100,
                 ..Default::default()
             }),
         }
@@ -112,18 +124,46 @@ impl PlatformBackend for SimulatedBackend {
         inactive_color: &str,
         corners: &str,
     ) {
+        self.apply_hyprland_style(&HyprlandStyleOptions {
+            enabled,
+            active_color,
+            inactive_color,
+            corners,
+            hide_inactive_border: false,
+            exclude_maximized: false,
+            titlebar_enabled: false,
+            titlebar_color: "#101420",
+        });
+    }
+
+    fn apply_hyprland_style(&self, opts: &HyprlandStyleOptions<'_>) {
         if let Ok(mut s) = self.state.lock() {
-            s.borders_enabled = enabled;
-            s.border_active_color = active_color.to_string();
-            s.border_inactive_color = inactive_color.to_string();
-            s.window_corners = corners.to_string();
+            s.borders_enabled = opts.enabled;
+            s.border_active_color = opts.active_color.to_string();
+            s.border_inactive_color = opts.inactive_color.to_string();
+            s.window_corners = opts.corners.to_string();
+            s.hide_inactive_border = opts.hide_inactive_border;
+            s.hyprland_exclude_maximized = opts.exclude_maximized;
+            s.titlebar_enabled = opts.titlebar_enabled;
+            s.titlebar_color = opts.titlebar_color.to_string();
         }
     }
 
     fn apply_picom_opacity(&self, enabled: bool, inactive_opacity_percent: i32) {
+        self.apply_picom_style(&PicomStyleOptions {
+            enabled,
+            inactive_opacity_percent,
+            active_opacity_percent: 100,
+            exclude_maximized: true,
+        });
+    }
+
+    fn apply_picom_style(&self, opts: &PicomStyleOptions) {
         if let Ok(mut s) = self.state.lock() {
-            s.picom_enabled = enabled;
-            s.inactive_opacity_percent = inactive_opacity_percent;
+            s.picom_enabled = opts.enabled;
+            s.inactive_opacity_percent = opts.inactive_opacity_percent;
+            s.active_opacity_percent = opts.active_opacity_percent;
+            s.picom_exclude_maximized = opts.exclude_maximized;
         }
     }
 
@@ -131,18 +171,38 @@ impl PlatformBackend for SimulatedBackend {
         if let Ok(mut s) = self.state.lock() {
             s.borders_enabled = false;
             s.picom_enabled = false;
+            s.titlebar_enabled = false;
             s.restored_effects_count += 1;
         }
     }
 
     fn tile_foreground_window(&self, direction: &str, gap: i32, top_bar_height: i32) -> bool {
+        self.tile_foreground_window_ex(direction, gap, gap, "top", top_bar_height)
+    }
+
+    fn tile_foreground_window_ex(
+        &self,
+        direction: &str,
+        inner_gap: i32,
+        outer_gap: i32,
+        bar_edge: &str,
+        bar_inset: i32,
+    ) -> bool {
         if let Ok(mut s) = self.state.lock() {
             s.last_tiled_direction = direction.to_string();
+            s.last_tile_outer_gap = outer_gap;
+            s.last_tile_bar_edge = bar_edge.to_string();
         }
         log::info!(
-            "[Simulado] Tiling ventana {direction} (gap={gap}, top_bar={top_bar_height})"
+            "[Simulado] Tiling ventana {direction} (inner={inner_gap}, outer={outer_gap}, edge={bar_edge}, inset={bar_inset})"
         );
         true
+    }
+
+    fn adapt_windows_to_workarea(&self, edge: &str, reserved_px: i32) {
+        if let Ok(mut s) = self.state.lock() {
+            s.last_adapted_workarea = Some((edge.to_string(), reserved_px));
+        }
     }
 
     fn execute_power_action(&self, action: PowerAction) -> bool {

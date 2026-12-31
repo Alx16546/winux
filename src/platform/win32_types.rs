@@ -13,8 +13,10 @@ pub const ACCENT_ENABLE_ACRYLICBLURBEHIND: i32 = 4;
 
 // DWM window attributes (Windows 11 build 22000+)
 pub const DWMWA_NCRENDERING_POLICY: u32 = 2;
+pub const DWMWA_EXTENDED_FRAME_BOUNDS: u32 = 9;
 pub const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
 pub const DWMWA_BORDER_COLOR: u32 = 34;
+pub const DWMWA_CAPTION_COLOR: u32 = 35;
 pub const DWMWA_COLOR_DEFAULT: u32 = 0xFFFF_FFFF;
 pub const DWMWA_COLOR_NONE: u32 = 0xFFFF_FFFE;
 
@@ -41,10 +43,13 @@ pub const ABS_ALWAYSONTOP: isize = 0x0000_0002;
 
 // Window styles and flags
 pub const GWL_EXSTYLE: i32 = -20;
+pub const WS_EX_TOOLWINDOW: isize = 0x0000_0080;
+pub const WS_EX_APPWINDOW: isize = 0x0004_0000;
 pub const WS_EX_LAYERED: isize = 0x0008_0000;
 pub const LWA_ALPHA: u32 = 0x0000_0002;
 
 pub const SW_HIDE: i32 = 0;
+pub const SW_MAXIMIZE: i32 = 3;
 pub const SW_SHOW: i32 = 5;
 pub const SW_RESTORE: i32 = 9;
 pub const SWP_NOSIZE: u32 = 0x0001;
@@ -125,6 +130,138 @@ pub fn should_apply_floating_dock(
         && config.floating_dock
         && !(config.dynamic_on_maximize && has_maximized_window)
         && (config.dock_margin_percent > 0 || config.dock_corner_radius > 0)
+}
+
+/// Computes the physical pixel strip reserved for the Linux Top/Bottom Bar.
+pub fn compute_appbar_reserved_height(cfg: &crate::config::TopBarConfig, ppp: f32) -> i32 {
+    let scale = if ppp.is_finite() && ppp > 0.0 {
+        ppp.max(1.0)
+    } else {
+        1.0
+    };
+    let h = cfg.height.clamp(28, 44);
+    let logical = if cfg.style == "full_bar" {
+        h
+    } else {
+        h + cfg.margin_y.clamp(0, 24) + 4
+    };
+    (logical as f32 * scale).round() as i32
+}
+
+/// Implements the Win32 `ABM_QUERYPOS` -> `ABM_SETPOS` protocol by re-clamping
+/// the requested AppBar thickness after the shell adjusts colliding edges.
+pub fn clamp_appbar_rect_after_query(queried: WinRect, edge: &str, height: i32) -> WinRect {
+    let h = height.max(1);
+    if edge == "bottom" {
+        WinRect {
+            left: queried.left,
+            top: (queried.bottom - h).max(0),
+            right: queried.right,
+            bottom: queried.bottom,
+        }
+    } else {
+        WinRect {
+            left: queried.left,
+            top: queried.top,
+            right: queried.right,
+            bottom: queried.top + h,
+        }
+    }
+}
+
+/// Adjusts a normal (non-maximized) window rect only if it overlaps the Linux Bar edge.
+/// Returns `None` when the window already lies cleanly inside the work area.
+pub fn adapt_window_rect_for_workarea(
+    win: WinRect,
+    work: WinRect,
+    edge: &str,
+    min_w: i32,
+    min_h: i32,
+) -> Option<WinRect> {
+    let overlaps = if edge == "bottom" {
+        win.bottom > work.bottom
+    } else {
+        win.top < work.top
+    };
+    if !overlaps {
+        return None;
+    }
+
+    let safe_min_h = min_h.max(1).min((work.bottom - work.top).max(1));
+    let work_h = (work.bottom - work.top).max(safe_min_h);
+    let w = (win.right - win.left).max(min_w.max(1));
+    let h = (win.bottom - win.top).max(safe_min_h).min(work_h);
+
+    let (new_top, new_bottom) = if edge == "bottom" {
+        let nb = work.bottom;
+        let nt = (nb - h).max(work.top);
+        (nt, nb)
+    } else {
+        let nt = work.top;
+        let nb = (nt + h).min(work.bottom);
+        (nt, nb)
+    };
+
+    let target = WinRect {
+        left: win.left,
+        top: new_top,
+        right: win.left + w,
+        bottom: new_bottom,
+    };
+    if target == win {
+        None
+    } else {
+        Some(target)
+    }
+}
+
+/// Computes target window bounds for tiling with inner/outer gaps and edge-aware bar inset.
+pub fn compute_tile_rect(
+    work: WinRect,
+    direction: &str,
+    inner_gap: i32,
+    outer_gap: i32,
+    bar_edge: &str,
+    bar_inset: i32,
+) -> Option<WinRect> {
+    let g_in = inner_gap.max(0);
+    let g_out = outer_gap.max(0);
+    let inset = bar_inset.max(0);
+
+    let left = work.left + g_out;
+    let top = work.top + if bar_edge == "bottom" { 0 } else { inset } + g_out;
+    let right = work.right - g_out;
+    let bottom = work.bottom - if bar_edge == "bottom" { inset } else { 0 } - g_out;
+
+    let avail_w = (right - left).max(200);
+    let avail_h = (bottom - top).max(150);
+    let half_w = ((avail_w - g_in) / 2).max(100);
+    let half_h = ((avail_h - g_in) / 2).max(75);
+
+    let (x, y, w, h) = match direction {
+        "left" => (left, top, half_w, avail_h),
+        "right" => (left + half_w + g_in, top, avail_w - half_w - g_in, avail_h),
+        "up" => (left, top, avail_w, half_h),
+        "down" => (left, top + half_h + g_in, avail_w, avail_h - half_h - g_in),
+        "q1" => (left, top, half_w, half_h),
+        "q2" => (left + half_w + g_in, top, avail_w - half_w - g_in, half_h),
+        "q3" => (left, top + half_h + g_in, half_w, avail_h - half_h - g_in),
+        "q4" => (
+            left + half_w + g_in,
+            top + half_h + g_in,
+            avail_w - half_w - g_in,
+            avail_h - half_h - g_in,
+        ),
+        "maximize" => (left, top, avail_w, avail_h),
+        _ => return None,
+    };
+
+    Some(WinRect {
+        left: x,
+        top: y,
+        right: x + w.max(100),
+        bottom: y + h.max(75),
+    })
 }
 
 /// Converts `#RRGGBB` + alpha (`0..=255`) into Win32 `0xAABBGGRR`.

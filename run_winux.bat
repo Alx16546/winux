@@ -15,7 +15,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo [Winux alpha 1.3.2] Compilando por primera vez con Cargo...
+echo [Winux alpha 1.3.4] Compilando por primera vez con Cargo...
 cargo build --release
 if errorlevel 1 (
     echo [Winux] ERROR al compilar Winux.

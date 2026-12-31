@@ -977,7 +977,7 @@ pub fn glass_slider_i32(
 
 /// Liquid Glass setting card (Quality Mode) or crisp flat card (Performance Mode)
 /// with responsive stacking on narrow screens and single-stepped hover spring (no oscillation bug).
-pub fn setting_card<R>(
+pub fn setting_card<R: Default>(
     ui: &mut Ui,
     motion: &mut MotionEngine,
     title: &str,
@@ -987,6 +987,26 @@ pub fn setting_card<R>(
     add_control: impl FnOnce(&mut Ui, &mut MotionEngine) -> R,
 ) -> R {
     let card_id = ui.make_persistent_id(("setting_card", title));
+
+    if entrance.offset_y.abs() > 0.05 {
+        ui.add_space(entrance.offset_y.max(0.0) * 0.35);
+    }
+
+    let avail_w = ui.available_width();
+    let stacked = avail_w < 500.0;
+    let height_key = card_id.with(("h", stacked, (avail_w / 40.0).round() as i32));
+    let approx_h = if stacked { 108.0 } else { 70.0 };
+    let est_h = ui
+        .ctx()
+        .data(|d| d.get_temp::<f32>(height_key))
+        .unwrap_or(approx_h);
+    let predicted = Rect::from_min_size(ui.cursor().min, Vec2::new(avail_w.max(1.0), est_h));
+    if !ui.is_rect_visible(predicted.expand(48.0)) {
+        ui.allocate_exact_size(Vec2::new(avail_w.max(1.0), est_h), Sense::hover());
+        ui.add_space(6.0);
+        return R::default();
+    }
+
     // Read previous frame's hover value without stepping the spring twice in one frame.
     let hover_val = motion.peek_spring(card_id.with("hover")).clamp(0.0, 1.0);
     let mode = motion.quality_mode();
@@ -1008,12 +1028,7 @@ pub fn setting_card<R>(
         entrance.alpha,
     );
 
-    if entrance.offset_y.abs() > 0.05 {
-        ui.add_space(entrance.offset_y.max(0.0) * 0.35);
-    }
-
     let bg_slot = ui.painter().add(Shape::Noop);
-    let stacked = ui.available_width() < 500.0;
     let frame = Frame::NONE.inner_margin(Margin::symmetric(16, 12));
 
     let inner = frame.show(ui, |ui| {
@@ -1070,29 +1085,33 @@ pub fn setting_card<R>(
     });
 
     let card_rect = inner.response.rect;
-    let shapes = build_glass_surface_shapes(
-        card_rect,
-        GlassSurfaceSpec {
-            fill: bg,
-            border,
-            border_width: 1.0,
-            radius: 14,
-            specular_alpha: ((130.0 + 60.0 * hover_val) * entrance.alpha).round() as u8,
-            glow_color: Some(accent),
-            glow_alpha: ((18.0 + 12.0 * hover_val) * entrance.alpha).round() as u8,
-            glow_blur: 6.0 * entrance.alpha,
-        },
-        mode,
-        motion.perf_tier(),
-    );
-    ui.painter().set(bg_slot, Shape::Vec(shapes));
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(height_key, card_rect.height()));
+    if ui.is_rect_visible(card_rect) {
+        let shapes = build_glass_surface_shapes(
+            card_rect,
+            GlassSurfaceSpec {
+                fill: bg,
+                border,
+                border_width: 1.0,
+                radius: 14,
+                specular_alpha: ((130.0 + 60.0 * hover_val) * entrance.alpha).round() as u8,
+                glow_color: Some(accent),
+                glow_alpha: ((18.0 + 12.0 * hover_val) * entrance.alpha).round() as u8,
+                glow_blur: 6.0 * entrance.alpha,
+            },
+            mode,
+            motion.perf_tier(),
+        );
+        ui.painter().set(bg_slot, Shape::Vec(shapes));
 
-    let is_hovered = ui.rect_contains_pointer(card_rect);
-    let _ = motion.spring(
-        card_id.with("hover"),
-        if is_hovered { 1.0 } else { 0.0 },
-        SpringSpec::SNAPPY,
-    );
+        let is_hovered = ui.rect_contains_pointer(card_rect);
+        let _ = motion.spring(
+            card_id.with("hover"),
+            if is_hovered { 1.0 } else { 0.0 },
+            SpringSpec::SNAPPY,
+        );
+    }
 
     ui.add_space(6.0);
     inner.inner

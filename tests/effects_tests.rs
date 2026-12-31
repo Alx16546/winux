@@ -128,3 +128,59 @@ fn icon_and_systemd_builders() {
     assert!(lines.len() >= 15);
     assert!(lines.iter().any(|l| l.text.contains("explorer.exe")));
 }
+
+#[test]
+fn async_prearmed_shutdown_overlay_lifecycle() {
+    use std::sync::Arc;
+    use std::time::Duration;
+    use winux::config::ShutdownFxConfig;
+    use winux::platform::simulated_backend::SimulatedBackend;
+    use winux::platform::PowerAction;
+    use winux::ui::motion::UiQualityMode;
+    use winux::ui::shutdown_overlay::{OverlayPhase, ShutdownOverlayState};
+
+    let backend = Arc::new(SimulatedBackend::new());
+    let fx = ShutdownFxConfig {
+        animation: "black_hole".to_string(),
+        render_mode: "cpu_fast".to_string(),
+        play_sound: true,
+        duration_seconds: 1.5,
+        ..Default::default()
+    };
+
+    let t0 = Instant::now();
+    let mut state = ShutdownOverlayState::start_async(
+        fx,
+        PowerAction::Shutdown,
+        backend,
+        true,
+        "#7c5cff".to_string(),
+        UiQualityMode::Quality,
+    );
+    let spawn_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    assert!(
+        spawn_ms < 50.0,
+        "start_async must return immediately without blocking UI, took {spawn_ms:.2} ms"
+    );
+    assert_eq!(state.phase, OverlayPhase::Preparing);
+    assert!(!state.is_fullscreen_visible());
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !state.poll_prepared(None) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    assert_eq!(state.phase, OverlayPhase::ArmedConfirm);
+    assert!(state.is_fullscreen_visible());
+    assert!(state.desktop.is_some());
+    assert!(state.cpu_renderer.is_some());
+    assert!(state.prepared_wav.is_some());
+
+    state.set_action(PowerAction::Restart);
+    assert_eq!(state.action, PowerAction::Restart);
+
+    state.confirm_and_play();
+    assert_eq!(state.phase, OverlayPhase::Playing);
+    assert!(state.prepared_wav.is_none(), "pre-synthesized WAV must be consumed on confirm");
+    state.cancel_and_cleanup();
+}

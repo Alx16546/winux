@@ -180,3 +180,101 @@ fn ui_mode_config_roundtrip_and_invalid_fallback() {
     });
     assert_eq!(WinuxConfig::from_json_value(&legacy).system.ui_mode, "quality");
 }
+
+#[test]
+fn linux_and_topbar_full_customization_roundtrip_and_clamping() {
+    let def = WinuxConfig::default();
+    assert!(def.top_bar.reserve_screen_space);
+    assert!(def.top_bar.adapt_open_windows);
+    assert!(def.top_bar.confirm_power_action);
+    assert_eq!(def.top_bar.workspace_count, 4);
+    assert_eq!(def.linux_details.rofi_width, 620);
+    assert_eq!(def.linux_details.winuxfetch_logo_style, "winux");
+    assert!(def.linux_details.picom_exclude_maximized);
+
+    // Legacy JSON omitting all alpha 1.3.4 fields must inherit safe defaults.
+    let legacy = json!({
+        "top_bar": { "enabled": true },
+        "linux_details": { "winuxfetch_enabled": true }
+    });
+    let parsed_legacy = WinuxConfig::from_json_value(&legacy);
+    assert!(parsed_legacy.top_bar.reserve_screen_space);
+    assert!(parsed_legacy.top_bar.adapt_open_windows);
+    assert!(parsed_legacy.top_bar.confirm_power_action);
+    assert!(parsed_legacy.top_bar.show_launcher_button);
+    assert_eq!(parsed_legacy.top_bar.launcher_label, "Winux");
+    assert!(parsed_legacy.top_bar.clock_24h);
+    assert!(parsed_legacy.linux_details.winuxfetch_show_os);
+    assert_eq!(parsed_legacy.linux_details.active_window_opacity, 100);
+    assert_eq!(parsed_legacy.linux_details.tiling_outer_gap, 12);
+
+    // Dirty values clamp cleanly and empty winuxfetch_title remains valid.
+    let dirty = json!({
+        "top_bar": {
+            "bg_color": "nope",
+            "accent_color": "123",
+            "corner_radius": 99,
+            "margin_x": -5,
+            "margin_y": 99,
+            "workspace_count": 50,
+            "launcher_label": "  SuperLargoNombreDeLanzadorWinux  "
+        },
+        "linux_details": {
+            "rofi_width": 100,
+            "rofi_max_results": 999,
+            "rofi_opacity": 10,
+            "rofi_corner_radius": 99,
+            "rofi_bg_color": "invalid",
+            "rofi_placeholder": "   ",
+            "active_window_opacity": 10,
+            "tiling_outer_gap": 120,
+            "winuxfetch_logo_style": "mystery_distro",
+            "winuxfetch_title": "",
+            "winuxfetch_corner_radius": -10,
+            "winuxfetch_margin": 999
+        }
+    });
+    let c = WinuxConfig::from_json_value(&dirty);
+    assert_eq!(c.top_bar.bg_color, "#101624");
+    assert_eq!(c.top_bar.accent_color, "#7c5cff");
+    assert_eq!(c.top_bar.corner_radius, 22);
+    assert_eq!(c.top_bar.margin_x, 0);
+    assert_eq!(c.top_bar.margin_y, 24);
+    assert_eq!(c.top_bar.workspace_count, 8);
+    assert_eq!(c.top_bar.launcher_label.chars().count(), 18);
+
+    assert_eq!(c.linux_details.rofi_width, 380);
+    assert_eq!(c.linux_details.rofi_max_results, 40);
+    assert_eq!(c.linux_details.rofi_opacity, 120);
+    assert_eq!(c.linux_details.rofi_corner_radius, 26);
+    assert_eq!(c.linux_details.rofi_bg_color, "#101522");
+    assert!(!c.linux_details.rofi_placeholder.is_empty());
+    assert_eq!(c.linux_details.active_window_opacity, 85);
+    assert_eq!(c.linux_details.tiling_outer_gap, 40);
+    assert_eq!(c.linux_details.winuxfetch_logo_style, "winux");
+    assert_eq!(c.linux_details.winuxfetch_title, "");
+    assert_eq!(c.linux_details.winuxfetch_corner_radius, 0);
+    assert_eq!(c.linux_details.winuxfetch_margin, 64);
+
+    // Round-trip save/load preserves customized fields.
+    let dir = tempdir().expect("tempdir");
+    let path = dir.path().join("custom_linux.json");
+    let mut custom = WinuxConfig::default();
+    custom.top_bar.bg_color = "#080c14".to_string();
+    custom.top_bar.use_custom_accent = true;
+    custom.top_bar.accent_color = "#00f0ff".to_string();
+    custom.top_bar.workspace_count = 6;
+    custom.top_bar.clock_24h = false;
+    custom.top_bar.clock_show_seconds = true;
+    custom.linux_details.rofi_width = 740;
+    custom.linux_details.rofi_max_results = 15;
+    custom.linux_details.hyprland_titlebar_enabled = true;
+    custom.linux_details.hyprland_hide_inactive_border = true;
+    custom.linux_details.tiling_quadrants_enabled = true;
+    custom.linux_details.tiling_outer_gap = 22;
+    custom.linux_details.winuxfetch_logo_style = "tux".to_string();
+    custom.linux_details.winuxfetch_title = "dev@winux".to_string();
+    custom.linux_details.winuxfetch_show_disk = false;
+    save_config(&custom, Some(&path)).expect("save");
+    assert_eq!(load_config(Some(&path)), custom);
+}

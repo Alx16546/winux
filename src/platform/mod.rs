@@ -69,6 +69,26 @@ pub struct MonitorRect {
     pub is_primary: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HyprlandStyleOptions<'a> {
+    pub enabled: bool,
+    pub active_color: &'a str,
+    pub inactive_color: &'a str,
+    pub corners: &'a str,
+    pub hide_inactive_border: bool,
+    pub exclude_maximized: bool,
+    pub titlebar_enabled: bool,
+    pub titlebar_color: &'a str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PicomStyleOptions {
+    pub enabled: bool,
+    pub inactive_opacity_percent: i32,
+    pub active_opacity_percent: i32,
+    pub exclude_maximized: bool,
+}
+
 pub trait PlatformBackend: Send + Sync {
     fn is_windows(&self) -> bool;
     fn platform_summary(&self) -> &'static str;
@@ -88,10 +108,39 @@ pub trait PlatformBackend: Send + Sync {
         inactive_color: &str,
         corners: &str,
     );
+    fn apply_hyprland_style(&self, opts: &HyprlandStyleOptions<'_>) {
+        self.apply_hyprland_borders(
+            opts.enabled,
+            opts.active_color,
+            opts.inactive_color,
+            opts.corners,
+        );
+    }
+
     fn apply_picom_opacity(&self, enabled: bool, inactive_opacity_percent: i32);
+    fn apply_picom_style(&self, opts: &PicomStyleOptions) {
+        self.apply_picom_opacity(opts.enabled, opts.inactive_opacity_percent);
+    }
+
     fn restore_window_effects(&self);
 
     fn tile_foreground_window(&self, direction: &str, gap: i32, top_bar_height: i32) -> bool;
+    fn tile_foreground_window_ex(
+        &self,
+        direction: &str,
+        inner_gap: i32,
+        _outer_gap: i32,
+        _bar_edge: &str,
+        bar_inset: i32,
+    ) -> bool {
+        self.tile_foreground_window(direction, inner_gap, bar_inset)
+    }
+
+    fn adapt_windows_to_workarea(&self, _edge: &str, _reserved_px: i32) {}
+    fn is_window_valid(&self, hwnd: isize) -> bool {
+        hwnd != 0
+    }
+
     fn execute_power_action(&self, action: PowerAction) -> bool;
 
     fn set_startup_enabled(&self, enabled: bool, command: &str) -> bool;

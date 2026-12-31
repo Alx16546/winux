@@ -1,17 +1,18 @@
+use crate::config::LinuxDetailsConfig;
 use crate::core::math_eval::safe_eval_math;
 use crate::platform::{AppEntry, PlatformBackend};
 use crate::ui::icons::{paint_icon, Icon};
 use crate::ui::motion::{PerfTier, UiQualityMode};
 use crate::ui::theme::{
     hex_to_color32, surface_fill_for_mode, with_alpha, BORDER_CONTROL, BORDER_SUBTLE,
-    GLASS_BORDER, GLASS_BORDER_HOVER, GLASS_CONTROL_FILL, GLASS_MODAL_FILL, PERF_CARD_FILL,
-    PERF_CONTROL_FILL, TEXT_MUTED, TEXT_PRIMARY,
+    GLASS_BORDER, GLASS_BORDER_HOVER, GLASS_CONTROL_FILL, PERF_CARD_FILL, PERF_CONTROL_FILL,
+    TEXT_MUTED, TEXT_PRIMARY,
 };
 use crate::ui::widgets::{build_glass_surface_shapes, GlassSurfaceSpec};
 use eframe::egui::epaint::Shape;
 use eframe::egui::{
     self, Color32, CornerRadius, Frame, Key, Margin, Sense, Stroke, Vec2, ViewportBuilder,
-    ViewportId, WindowLevel,
+    ViewportCommand, ViewportId, WindowLevel,
 };
 use std::process::Command;
 
@@ -62,8 +63,13 @@ pub fn fuzzy_match(query: &str, text: &str) -> bool {
 }
 
 pub fn query_items(text: &str, apps: &[AppEntry]) -> Vec<LauncherItem> {
+    query_items_limited(text, apps, 28)
+}
+
+pub fn query_items_limited(text: &str, apps: &[AppEntry], max_results: usize) -> Vec<LauncherItem> {
     let raw = text.trim();
     let mut items = Vec::new();
+    let limit = max_results.clamp(1, 100);
 
     if let Some(expr_raw) = raw.strip_prefix('=') {
         let expr = expr_raw.trim();
@@ -122,6 +128,7 @@ pub fn query_items(text: &str, apps: &[AppEntry]) -> Vec<LauncherItem> {
             }
         }
         if raw.starts_with(':') {
+            items.truncate(limit);
             return items;
         }
     }
@@ -137,7 +144,7 @@ pub fn query_items(text: &str, apps: &[AppEntry]) -> Vec<LauncherItem> {
         }
     }
 
-    items.truncate(28);
+    items.truncate(limit);
     items
 }
 
@@ -153,7 +160,10 @@ pub struct RofiState {
     pub request_focus: bool,
     pub apps: Vec<AppEntry>,
     last_query: Option<String>,
+    last_max_results: usize,
     cached_items: Vec<LauncherItem>,
+    last_geom: Option<(f32, f32, f32, f32)>,
+    keyboard_nav: bool,
 }
 
 impl RofiState {
@@ -165,36 +175,46 @@ impl RofiState {
         self.selected = 0;
         self.visible = true;
         self.request_focus = true;
+        self.keyboard_nav = false;
     }
 
     pub fn close(&mut self) {
         self.visible = false;
+        self.keyboard_nav = false;
     }
 
-    fn items(&mut self) -> &[LauncherItem] {
-        if self.last_query.as_deref() != Some(self.query.as_str()) {
-            self.cached_items = query_items(&self.query, &self.apps);
+    fn items(&mut self, max_results: usize) -> &[LauncherItem] {
+        let clamped = max_results.clamp(6, 40);
+        if self.last_query.as_deref() != Some(self.query.as_str())
+            || self.last_max_results != clamped
+        {
+            self.cached_items = query_items_limited(&self.query, &self.apps, clamped);
             self.last_query = Some(self.query.clone());
+            self.last_max_results = clamped;
         }
         &self.cached_items
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn show_rofi(
     ctx: &egui::Context,
     state: &mut RofiState,
+    cfg: &LinuxDetailsConfig,
     backend: &dyn PlatformBackend,
-    accent_hex: &str,
+    global_accent_hex: &str,
     screen_size: (f32, f32),
     ui_mode: UiQualityMode,
 ) -> Option<String> {
     if !state.visible {
         return None;
     }
-    let w = (screen_size.0 - 48.0).clamp(340.0, 620.0);
-    let h = (screen_size.1 - 80.0).clamp(260.0, 420.0);
+    let desired_w = cfg.rofi_width.clamp(380, 820) as f32;
+    let w = (screen_size.0 - 48.0).clamp(340.0, desired_w);
+    let h = (screen_size.1 - 80.0).clamp(260.0, 440.0);
     let x = ((screen_size.0.max(w) - w) * 0.5).max(0.0);
     let y = (screen_size.1.max(h) * 0.20).max(20.0);
+    let geom = (x, y, w, h);
 
     let builder = ViewportBuilder::default()
         .with_title("Winux Rofi")
@@ -206,32 +226,67 @@ pub fn show_rofi(
         .with_position([x, y])
         .with_inner_size([w, h]);
 
+    let accent_hex = if cfg.rofi_use_custom_accent {
+        cfg.rofi_accent_color.as_str()
+    } else {
+        global_accent_hex
+    };
     let accent = hex_to_color32(accent_hex);
+    let bg_base = hex_to_color32(&cfg.rofi_bg_color);
+    let alpha = cfg.rofi_opacity.clamp(120, 255) as u8;
+    let modal_fill = with_alpha(bg_base, alpha);
+    let perf_fill = with_alpha(
+        if cfg.rofi_bg_color.eq_ignore_ascii_case("#101522") {
+            PERF_CARD_FILL
+        } else {
+            bg_base
+        },
+        alpha.max(220),
+    );
+    let radius = cfg.rofi_corner_radius.clamp(6, 26) as u8;
+    let max_results = cfg.rofi_max_results.clamp(6, 40) as usize;
     let is_quality = ui_mode.is_quality();
     let mut triggered_cmd: Option<String> = None;
     let mut activate_entry: Option<LauncherItem> = None;
     let mut close_now = false;
 
     ctx.show_viewport_immediate(viewport_id(), builder, |ui, _class| {
+        let geom_changed = state.last_geom.is_none_or(|prev| {
+            (prev.0 - geom.0).abs() > 0.5
+                || (prev.1 - geom.1).abs() > 0.5
+                || (prev.2 - geom.2).abs() > 0.5
+                || (prev.3 - geom.3).abs() > 0.5
+        });
+        if geom_changed {
+            ui.ctx()
+                .send_viewport_cmd(ViewportCommand::OuterPosition(egui::pos2(x, y)));
+            ui.ctx()
+                .send_viewport_cmd(ViewportCommand::InnerSize(Vec2::new(w, h)));
+            state.last_geom = Some(geom);
+        }
+
         if ui.input(|i| i.key_pressed(Key::Escape)) {
             close_now = true;
             return;
         }
 
-        let item_count = state.items().len();
+        let item_count = state.items(max_results).len();
         if item_count > 0 && state.selected >= item_count {
             state.selected = item_count - 1;
         }
 
         if ui.input(|i| i.key_pressed(Key::ArrowDown)) && state.selected + 1 < item_count {
             state.selected += 1;
+            state.keyboard_nav = true;
         }
         if ui.input(|i| i.key_pressed(Key::ArrowUp)) && state.selected > 0 {
             state.selected -= 1;
+            state.keyboard_nav = true;
         }
+        let pointer_moved = ui.input(|i| i.pointer.delta().length_sq() > 0.1);
         let selected = state.selected;
         if ui.input(|i| i.key_pressed(Key::Enter))
-            && let Some(item) = state.items().get(selected)
+            && let Some(item) = state.items(max_results).get(selected)
             && !item.payload.is_empty()
         {
             activate_entry = Some(item.clone());
@@ -241,9 +296,9 @@ pub fn show_rofi(
             Frame::NONE.inner_margin(Margin::same(16))
         } else {
             Frame::new()
-                .fill(PERF_CARD_FILL)
+                .fill(perf_fill)
                 .stroke(Stroke::new(1.0, BORDER_CONTROL))
-                .corner_radius(CornerRadius::same(16))
+                .corner_radius(CornerRadius::same(radius))
                 .inner_margin(Margin::same(16))
         };
 
@@ -255,14 +310,10 @@ pub fn show_rofi(
                     let shapes = build_glass_surface_shapes(
                         ui.max_rect().expand(16.0),
                         GlassSurfaceSpec {
-                            fill: surface_fill_for_mode(GLASS_MODAL_FILL, PERF_CARD_FILL, ui_mode),
-                            border: surface_fill_for_mode(
-                                GLASS_BORDER_HOVER,
-                                BORDER_CONTROL,
-                                ui_mode,
-                            ),
+                            fill: modal_fill,
+                            border: GLASS_BORDER_HOVER,
                             border_width: 1.0,
-                            radius: 18,
+                            radius,
                             specular_alpha: 205,
                             glow_color: Some(accent),
                             glow_alpha: 28,
@@ -288,7 +339,7 @@ pub fn show_rofi(
                             TEXT_MUTED,
                         );
                         let te = egui::TextEdit::singleline(&mut state.query)
-                            .hint_text("Buscar app, '= 24*7' calculadora, '> cmd' o ':supernova'...")
+                            .hint_text(&cfg.rofi_placeholder)
                             .frame(egui::Frame::NONE)
                             .font(egui::FontId::proportional(14.0))
                             .desired_width(f32::INFINITY);
@@ -299,6 +350,7 @@ pub fn show_rofi(
                         }
                         if resp.changed() {
                             state.selected = 0;
+                            state.keyboard_nav = true;
                         }
                     });
                 });
@@ -308,7 +360,7 @@ pub fn show_rofi(
                         fill: surface_fill_for_mode(GLASS_CONTROL_FILL, PERF_CONTROL_FILL, ui_mode),
                         border: surface_fill_for_mode(GLASS_BORDER, BORDER_SUBTLE, ui_mode),
                         border_width: 1.0,
-                        radius: 11,
+                        radius: (radius.saturating_sub(6)).max(6),
                         specular_alpha: 145,
                         glow_color: None,
                         glow_alpha: 18,
@@ -322,8 +374,9 @@ pub fn show_rofi(
                 ui.add_space(10.0);
 
                 // Ensure cache matches any query edit from TextEdit above
-                let _ = state.items();
+                let _ = state.items(max_results);
                 let selected_idx = state.selected;
+                let scroll_selected = state.keyboard_nav;
                 let mut new_selected: Option<usize> = None;
 
                 egui::ScrollArea::vertical()
@@ -385,14 +438,18 @@ pub fn show_rofi(
                                 })
                                 .response
                                 .interact(Sense::click());
+                            if selected && scroll_selected {
+                                resp.scroll_to_me(Some(egui::Align::Center));
+                            }
                             if resp.clicked() && !item.payload.is_empty() {
                                 activate_entry = Some(item.clone());
-                            } else if resp.hovered() {
+                            } else if resp.hovered() && pointer_moved {
                                 new_selected = Some(idx);
                             }
                         }
                     });
 
+                state.keyboard_nav = false;
                 if let Some(idx) = new_selected {
                     state.selected = idx;
                 }

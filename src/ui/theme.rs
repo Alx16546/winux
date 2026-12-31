@@ -15,7 +15,7 @@ pub const TEXT_BODY: Color32 = Color32::from_rgb(0xdd, 0xe3, 0xee);
 pub const TEXT_MUTED: Color32 = Color32::from_rgb(0x9a, 0xa8, 0xc2);
 pub const DANGER_RED: Color32 = Color32::from_rgb(0xff, 0x45, 0x3a);
 
-// Liquid Glassmorphism tokens (Winux alpha 1.3.2 App UI — Modo Calidad).
+// Liquid Glassmorphism tokens (Winux alpha 1.3.4 App UI — Modo Calidad).
 pub const GLASS_SIDEBAR_FILL: Color32 = Color32::from_rgba_unmultiplied_const(13, 15, 22, 222);
 pub const GLASS_SIDEBAR_QUALITY: Color32 = Color32::from_rgba_unmultiplied_const(16, 22, 36, 152);
 pub const GLASS_CARD_FILL: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 18);
@@ -29,7 +29,7 @@ pub const GLASS_SPECULAR_TOP: Color32 = Color32::from_rgba_unmultiplied_const(25
 pub const GLASS_MODAL_FILL: Color32 = Color32::from_rgba_unmultiplied_const(16, 21, 34, 218);
 pub const GLASS_TOAST_FILL: Color32 = Color32::from_rgba_unmultiplied_const(18, 24, 38, 216);
 
-// Clean crisp flat tokens (Winux alpha 1.3.2 App UI — Modo Rendimiento).
+// Clean crisp flat tokens (Winux alpha 1.3.4 App UI — Modo Rendimiento).
 pub const BG_ROOT_PERF: Color32 = Color32::from_rgb(0x0d, 0x10, 0x17);
 pub const PERF_SIDEBAR_FILL: Color32 = Color32::from_rgb(0x11, 0x14, 0x1d);
 pub const PERF_CARD_FILL: Color32 = Color32::from_rgb(0x17, 0x1b, 0x26);

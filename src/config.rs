@@ -38,6 +38,7 @@ pub const VALID_TOPBAR_STYLES: &[&str] = &["floating_pill", "full_bar", "islands
 pub const VALID_TOPBAR_POSITIONS: &[&str] = &["top", "bottom"];
 pub const VALID_CORNERS: &[&str] = &["default", "round", "round_small", "square"];
 pub const VALID_FETCH_POSITIONS: &[&str] = &["top_right", "top_left", "bottom_right", "bottom_left"];
+pub const VALID_FETCH_LOGOS: &[&str] = &["winux", "arch", "tux", "minimal", "none"];
 pub const VALID_UI_MODES: &[&str] = &["quality", "performance"];
 
 pub fn is_valid_hex_color(s: &str) -> bool {
@@ -149,6 +150,27 @@ fn coerce_str(val: Option<&Value>, default: &str) -> String {
         }
     }
     default.to_string()
+}
+
+fn truncate_chars(s: &str, max_chars: usize) -> String {
+    s.chars().take(max_chars).collect()
+}
+
+fn coerce_str_truncated(val: Option<&Value>, default: &str, max_chars: usize) -> String {
+    if let Some(Value::String(s)) = val {
+        let trimmed = s.trim();
+        if !trimmed.is_empty() {
+            return truncate_chars(trimmed, max_chars);
+        }
+    }
+    truncate_chars(default, max_chars)
+}
+
+fn coerce_optional_str(val: Option<&Value>, default: &str, max_chars: usize) -> String {
+    if let Some(Value::String(s)) = val {
+        return truncate_chars(s.trim(), max_chars);
+    }
+    truncate_chars(default, max_chars)
 }
 
 fn default_true() -> bool {
@@ -363,13 +385,31 @@ pub struct TopBarConfig {
     pub position: String,
     pub height: i32,
     pub opacity: i32,
+    #[serde(default = "default_true")]
     pub reserve_screen_space: bool,
+    #[serde(default = "default_true")]
+    pub adapt_open_windows: bool,
+    pub bg_color: String,
+    pub use_custom_accent: bool,
+    pub accent_color: String,
+    pub corner_radius: i32,
+    pub margin_x: i32,
+    pub margin_y: i32,
+    pub workspace_count: i32,
+    #[serde(default = "default_true")]
+    pub show_launcher_button: bool,
+    pub launcher_label: String,
     #[serde(default = "default_true")]
     pub show_workspaces: bool,
     #[serde(default = "default_true")]
     pub show_active_window: bool,
     #[serde(default = "default_true")]
     pub show_clock: bool,
+    #[serde(default = "default_true")]
+    pub clock_24h: bool,
+    #[serde(default = "default_true")]
+    pub clock_show_date: bool,
+    pub clock_show_seconds: bool,
     #[serde(default = "default_true")]
     pub show_cpu: bool,
     #[serde(default = "default_true")]
@@ -380,6 +420,8 @@ pub struct TopBarConfig {
     pub show_battery: bool,
     #[serde(default = "default_true")]
     pub show_power_button: bool,
+    #[serde(default = "default_true")]
+    pub confirm_power_action: bool,
 }
 
 impl Default for TopBarConfig {
@@ -390,15 +432,29 @@ impl Default for TopBarConfig {
             position: "top".to_string(),
             height: 34,
             opacity: 215,
-            reserve_screen_space: false,
+            reserve_screen_space: true,
+            adapt_open_windows: true,
+            bg_color: "#101624".to_string(),
+            use_custom_accent: false,
+            accent_color: "#7c5cff".to_string(),
+            corner_radius: 12,
+            margin_x: 14,
+            margin_y: 6,
+            workspace_count: 4,
+            show_launcher_button: true,
+            launcher_label: "Winux".to_string(),
             show_workspaces: true,
             show_active_window: true,
             show_clock: true,
+            clock_24h: true,
+            clock_show_date: true,
+            clock_show_seconds: false,
             show_cpu: true,
             show_ram: true,
             show_network: true,
             show_battery: true,
             show_power_button: true,
+            confirm_power_action: true,
         }
     }
 }
@@ -409,6 +465,18 @@ impl TopBarConfig {
         self.position = choice_str(&self.position, VALID_TOPBAR_POSITIONS, "top");
         self.height = self.height.clamp(28, 44);
         self.opacity = self.opacity.clamp(60, 255);
+        self.bg_color = hex_color_str(&self.bg_color, "#101624");
+        self.accent_color = hex_color_str(&self.accent_color, "#7c5cff");
+        self.corner_radius = self.corner_radius.clamp(0, 22);
+        self.margin_x = self.margin_x.clamp(0, 64);
+        self.margin_y = self.margin_y.clamp(0, 24);
+        self.workspace_count = self.workspace_count.clamp(1, 8);
+        let trimmed_lbl = self.launcher_label.trim();
+        self.launcher_label = if trimmed_lbl.is_empty() {
+            "Winux".to_string()
+        } else {
+            truncate_chars(trimmed_lbl, 18)
+        };
     }
 
     pub fn from_json(v: &Value) -> Self {
@@ -426,14 +494,41 @@ impl TopBarConfig {
                 obj.get("reserve_screen_space"),
                 def.reserve_screen_space,
             ),
+            adapt_open_windows: coerce_bool(
+                obj.get("adapt_open_windows"),
+                def.adapt_open_windows,
+            ),
+            bg_color: hex_color(obj.get("bg_color"), &def.bg_color),
+            use_custom_accent: coerce_bool(obj.get("use_custom_accent"), def.use_custom_accent),
+            accent_color: hex_color(obj.get("accent_color"), &def.accent_color),
+            corner_radius: clamp_i64(obj.get("corner_radius"), 0, 22, def.corner_radius),
+            margin_x: clamp_i64(obj.get("margin_x"), 0, 64, def.margin_x),
+            margin_y: clamp_i64(obj.get("margin_y"), 0, 24, def.margin_y),
+            workspace_count: clamp_i64(obj.get("workspace_count"), 1, 8, def.workspace_count),
+            show_launcher_button: coerce_bool(
+                obj.get("show_launcher_button"),
+                def.show_launcher_button,
+            ),
+            launcher_label: coerce_str_truncated(
+                obj.get("launcher_label"),
+                &def.launcher_label,
+                18,
+            ),
             show_workspaces: coerce_bool(obj.get("show_workspaces"), def.show_workspaces),
             show_active_window: coerce_bool(obj.get("show_active_window"), def.show_active_window),
             show_clock: coerce_bool(obj.get("show_clock"), def.show_clock),
+            clock_24h: coerce_bool(obj.get("clock_24h"), def.clock_24h),
+            clock_show_date: coerce_bool(obj.get("clock_show_date"), def.clock_show_date),
+            clock_show_seconds: coerce_bool(obj.get("clock_show_seconds"), def.clock_show_seconds),
             show_cpu: coerce_bool(obj.get("show_cpu"), def.show_cpu),
             show_ram: coerce_bool(obj.get("show_ram"), def.show_ram),
             show_network: coerce_bool(obj.get("show_network"), def.show_network),
             show_battery: coerce_bool(obj.get("show_battery"), def.show_battery),
             show_power_button: coerce_bool(obj.get("show_power_button"), def.show_power_button),
+            confirm_power_action: coerce_bool(
+                obj.get("confirm_power_action"),
+                def.confirm_power_action,
+            ),
         }
     }
 }
@@ -443,37 +538,104 @@ impl TopBarConfig {
 pub struct LinuxDetailsConfig {
     pub rofi_enabled: bool,
     pub rofi_hotkey: String,
+    pub rofi_width: i32,
+    pub rofi_max_results: i32,
+    pub rofi_bg_color: String,
+    pub rofi_opacity: i32,
+    pub rofi_use_custom_accent: bool,
+    pub rofi_accent_color: String,
+    pub rofi_corner_radius: i32,
+    pub rofi_placeholder: String,
     pub hyprland_borders_enabled: bool,
     pub border_color: String,
     pub inactive_border_color: String,
     pub window_corners: String,
+    pub hyprland_hide_inactive_border: bool,
+    pub hyprland_exclude_maximized: bool,
+    pub hyprland_titlebar_enabled: bool,
+    pub hyprland_titlebar_color: String,
     pub picom_opacity_enabled: bool,
     pub inactive_window_opacity: i32,
+    pub active_window_opacity: i32,
+    #[serde(default = "default_true")]
+    pub picom_exclude_maximized: bool,
     pub tiling_enabled: bool,
     pub tiling_gap: i32,
+    pub tiling_outer_gap: i32,
+    pub tiling_quadrants_enabled: bool,
     pub winuxfetch_enabled: bool,
     pub winuxfetch_position: String,
     pub winuxfetch_opacity: i32,
     pub winuxfetch_click_through: bool,
+    pub winuxfetch_logo_style: String,
+    pub winuxfetch_title: String,
+    pub winuxfetch_bg_color: String,
+    pub winuxfetch_use_custom_accent: bool,
+    pub winuxfetch_accent_color: String,
+    pub winuxfetch_corner_radius: i32,
+    pub winuxfetch_margin: i32,
+    #[serde(default = "default_true")]
+    pub winuxfetch_show_os: bool,
+    #[serde(default = "default_true")]
+    pub winuxfetch_show_uptime: bool,
+    #[serde(default = "default_true")]
+    pub winuxfetch_show_preset: bool,
+    #[serde(default = "default_true")]
+    pub winuxfetch_show_disk: bool,
+    #[serde(default = "default_true")]
+    pub winuxfetch_show_cpu: bool,
+    #[serde(default = "default_true")]
+    pub winuxfetch_show_ram: bool,
 }
+
+const DEFAULT_ROFI_PLACEHOLDER: &str = "Buscar app, '= 24*7', '> cmd' o ':supernova'...";
 
 impl Default for LinuxDetailsConfig {
     fn default() -> Self {
         Self {
             rofi_enabled: true,
             rofi_hotkey: "Alt+Space".to_string(),
+            rofi_width: 620,
+            rofi_max_results: 24,
+            rofi_bg_color: "#101522".to_string(),
+            rofi_opacity: 224,
+            rofi_use_custom_accent: false,
+            rofi_accent_color: "#7c5cff".to_string(),
+            rofi_corner_radius: 18,
+            rofi_placeholder: DEFAULT_ROFI_PLACEHOLDER.to_string(),
             hyprland_borders_enabled: false,
             border_color: "#7c5cff".to_string(),
             inactive_border_color: "#2a2f45".to_string(),
             window_corners: "round".to_string(),
+            hyprland_hide_inactive_border: false,
+            hyprland_exclude_maximized: false,
+            hyprland_titlebar_enabled: false,
+            hyprland_titlebar_color: "#101420".to_string(),
             picom_opacity_enabled: false,
             inactive_window_opacity: 92,
+            active_window_opacity: 100,
+            picom_exclude_maximized: true,
             tiling_enabled: false,
             tiling_gap: 12,
+            tiling_outer_gap: 12,
+            tiling_quadrants_enabled: false,
             winuxfetch_enabled: false,
             winuxfetch_position: "top_right".to_string(),
             winuxfetch_opacity: 205,
             winuxfetch_click_through: false,
+            winuxfetch_logo_style: "winux".to_string(),
+            winuxfetch_title: String::new(),
+            winuxfetch_bg_color: "#101624".to_string(),
+            winuxfetch_use_custom_accent: false,
+            winuxfetch_accent_color: "#7c5cff".to_string(),
+            winuxfetch_corner_radius: 16,
+            winuxfetch_margin: 20,
+            winuxfetch_show_os: true,
+            winuxfetch_show_uptime: true,
+            winuxfetch_show_preset: true,
+            winuxfetch_show_disk: true,
+            winuxfetch_show_cpu: true,
+            winuxfetch_show_ram: true,
         }
     }
 }
@@ -485,14 +647,36 @@ impl LinuxDetailsConfig {
         } else {
             self.rofi_hotkey = self.rofi_hotkey.trim().to_string();
         }
+        self.rofi_width = self.rofi_width.clamp(380, 820);
+        self.rofi_max_results = self.rofi_max_results.clamp(6, 40);
+        self.rofi_bg_color = hex_color_str(&self.rofi_bg_color, "#101522");
+        self.rofi_opacity = self.rofi_opacity.clamp(120, 255);
+        self.rofi_accent_color = hex_color_str(&self.rofi_accent_color, "#7c5cff");
+        self.rofi_corner_radius = self.rofi_corner_radius.clamp(6, 26);
+        let ph = self.rofi_placeholder.trim();
+        self.rofi_placeholder = if ph.is_empty() {
+            DEFAULT_ROFI_PLACEHOLDER.to_string()
+        } else {
+            truncate_chars(ph, 72)
+        };
         self.border_color = hex_color_str(&self.border_color, "#7c5cff");
         self.inactive_border_color = hex_color_str(&self.inactive_border_color, "#2a2f45");
         self.window_corners = choice_str(&self.window_corners, VALID_CORNERS, "round");
+        self.hyprland_titlebar_color = hex_color_str(&self.hyprland_titlebar_color, "#101420");
         self.inactive_window_opacity = self.inactive_window_opacity.clamp(70, 100);
+        self.active_window_opacity = self.active_window_opacity.clamp(85, 100);
         self.tiling_gap = self.tiling_gap.clamp(0, 28);
+        self.tiling_outer_gap = self.tiling_outer_gap.clamp(0, 40);
         self.winuxfetch_position =
             choice_str(&self.winuxfetch_position, VALID_FETCH_POSITIONS, "top_right");
         self.winuxfetch_opacity = self.winuxfetch_opacity.clamp(80, 255);
+        self.winuxfetch_logo_style =
+            choice_str(&self.winuxfetch_logo_style, VALID_FETCH_LOGOS, "winux");
+        self.winuxfetch_title = truncate_chars(self.winuxfetch_title.trim(), 32);
+        self.winuxfetch_bg_color = hex_color_str(&self.winuxfetch_bg_color, "#101624");
+        self.winuxfetch_accent_color = hex_color_str(&self.winuxfetch_accent_color, "#7c5cff");
+        self.winuxfetch_corner_radius = self.winuxfetch_corner_radius.clamp(0, 24);
+        self.winuxfetch_margin = self.winuxfetch_margin.clamp(8, 64);
     }
 
     pub fn from_json(v: &Value) -> Self {
@@ -503,6 +687,26 @@ impl LinuxDetailsConfig {
         Self {
             rofi_enabled: coerce_bool(obj.get("rofi_enabled"), def.rofi_enabled),
             rofi_hotkey: coerce_str(obj.get("rofi_hotkey"), &def.rofi_hotkey),
+            rofi_width: clamp_i64(obj.get("rofi_width"), 380, 820, def.rofi_width),
+            rofi_max_results: clamp_i64(obj.get("rofi_max_results"), 6, 40, def.rofi_max_results),
+            rofi_bg_color: hex_color(obj.get("rofi_bg_color"), &def.rofi_bg_color),
+            rofi_opacity: clamp_i64(obj.get("rofi_opacity"), 120, 255, def.rofi_opacity),
+            rofi_use_custom_accent: coerce_bool(
+                obj.get("rofi_use_custom_accent"),
+                def.rofi_use_custom_accent,
+            ),
+            rofi_accent_color: hex_color(obj.get("rofi_accent_color"), &def.rofi_accent_color),
+            rofi_corner_radius: clamp_i64(
+                obj.get("rofi_corner_radius"),
+                6,
+                26,
+                def.rofi_corner_radius,
+            ),
+            rofi_placeholder: coerce_str_truncated(
+                obj.get("rofi_placeholder"),
+                &def.rofi_placeholder,
+                72,
+            ),
             hyprland_borders_enabled: coerce_bool(
                 obj.get("hyprland_borders_enabled"),
                 def.hyprland_borders_enabled,
@@ -513,6 +717,22 @@ impl LinuxDetailsConfig {
                 &def.inactive_border_color,
             ),
             window_corners: choice(obj.get("window_corners"), VALID_CORNERS, &def.window_corners),
+            hyprland_hide_inactive_border: coerce_bool(
+                obj.get("hyprland_hide_inactive_border"),
+                def.hyprland_hide_inactive_border,
+            ),
+            hyprland_exclude_maximized: coerce_bool(
+                obj.get("hyprland_exclude_maximized"),
+                def.hyprland_exclude_maximized,
+            ),
+            hyprland_titlebar_enabled: coerce_bool(
+                obj.get("hyprland_titlebar_enabled"),
+                def.hyprland_titlebar_enabled,
+            ),
+            hyprland_titlebar_color: hex_color(
+                obj.get("hyprland_titlebar_color"),
+                &def.hyprland_titlebar_color,
+            ),
             picom_opacity_enabled: coerce_bool(
                 obj.get("picom_opacity_enabled"),
                 def.picom_opacity_enabled,
@@ -523,8 +743,23 @@ impl LinuxDetailsConfig {
                 100,
                 def.inactive_window_opacity,
             ),
+            active_window_opacity: clamp_i64(
+                obj.get("active_window_opacity"),
+                85,
+                100,
+                def.active_window_opacity,
+            ),
+            picom_exclude_maximized: coerce_bool(
+                obj.get("picom_exclude_maximized"),
+                def.picom_exclude_maximized,
+            ),
             tiling_enabled: coerce_bool(obj.get("tiling_enabled"), def.tiling_enabled),
             tiling_gap: clamp_i64(obj.get("tiling_gap"), 0, 28, def.tiling_gap),
+            tiling_outer_gap: clamp_i64(obj.get("tiling_outer_gap"), 0, 40, def.tiling_outer_gap),
+            tiling_quadrants_enabled: coerce_bool(
+                obj.get("tiling_quadrants_enabled"),
+                def.tiling_quadrants_enabled,
+            ),
             winuxfetch_enabled: coerce_bool(obj.get("winuxfetch_enabled"), def.winuxfetch_enabled),
             winuxfetch_position: choice(
                 obj.get("winuxfetch_position"),
@@ -540,6 +775,53 @@ impl LinuxDetailsConfig {
             winuxfetch_click_through: coerce_bool(
                 obj.get("winuxfetch_click_through"),
                 def.winuxfetch_click_through,
+            ),
+            winuxfetch_logo_style: choice(
+                obj.get("winuxfetch_logo_style"),
+                VALID_FETCH_LOGOS,
+                &def.winuxfetch_logo_style,
+            ),
+            winuxfetch_title: coerce_optional_str(
+                obj.get("winuxfetch_title"),
+                &def.winuxfetch_title,
+                32,
+            ),
+            winuxfetch_bg_color: hex_color(obj.get("winuxfetch_bg_color"), &def.winuxfetch_bg_color),
+            winuxfetch_use_custom_accent: coerce_bool(
+                obj.get("winuxfetch_use_custom_accent"),
+                def.winuxfetch_use_custom_accent,
+            ),
+            winuxfetch_accent_color: hex_color(
+                obj.get("winuxfetch_accent_color"),
+                &def.winuxfetch_accent_color,
+            ),
+            winuxfetch_corner_radius: clamp_i64(
+                obj.get("winuxfetch_corner_radius"),
+                0,
+                24,
+                def.winuxfetch_corner_radius,
+            ),
+            winuxfetch_margin: clamp_i64(obj.get("winuxfetch_margin"), 8, 64, def.winuxfetch_margin),
+            winuxfetch_show_os: coerce_bool(obj.get("winuxfetch_show_os"), def.winuxfetch_show_os),
+            winuxfetch_show_uptime: coerce_bool(
+                obj.get("winuxfetch_show_uptime"),
+                def.winuxfetch_show_uptime,
+            ),
+            winuxfetch_show_preset: coerce_bool(
+                obj.get("winuxfetch_show_preset"),
+                def.winuxfetch_show_preset,
+            ),
+            winuxfetch_show_disk: coerce_bool(
+                obj.get("winuxfetch_show_disk"),
+                def.winuxfetch_show_disk,
+            ),
+            winuxfetch_show_cpu: coerce_bool(
+                obj.get("winuxfetch_show_cpu"),
+                def.winuxfetch_show_cpu,
+            ),
+            winuxfetch_show_ram: coerce_bool(
+                obj.get("winuxfetch_show_ram"),
+                def.winuxfetch_show_ram,
             ),
         }
     }
@@ -1013,6 +1295,7 @@ pub fn all_presets() -> Vec<PresetMeta> {
                     winuxfetch_enabled: true,
                     winuxfetch_position: "bottom_right".to_string(),
                     winuxfetch_opacity: 215,
+                    winuxfetch_logo_style: "arch".to_string(),
                     ..Default::default()
                 },
                 system: SystemConfig {
