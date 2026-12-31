@@ -1,19 +1,20 @@
 use crate::config::{PresetMeta, TaskbarConfig};
+use crate::ui::icons::{paint_icon, Icon};
 use crate::ui::motion::{ease_out_cubic, EntranceAnim, MotionEngine, PerfTier, SpringSpec};
 use crate::ui::theme::{
     color32_to_hex, hex_to_color32, lerp_color, multiply_alpha, scale_color, tint_glass,
     with_alpha, DANGER_RED, GLASS_BORDER, GLASS_BORDER_HOVER, GLASS_CARD_ACTIVE, GLASS_CARD_FILL,
     GLASS_CARD_HOVER, GLASS_CONTROL_FILL, GLASS_CONTROL_HOVER, GLASS_MODAL_FILL,
-    GLASS_SPECULAR_TOP, GLASS_TOAST_FILL, SUCCESS_GREEN, TEXT_MUTED, TEXT_PRIMARY,
+    GLASS_TOAST_FILL, SUCCESS_GREEN, TEXT_MUTED, TEXT_PRIMARY,
 };
 use eframe::egui::epaint::RectShape;
 use eframe::egui::{
-    self, Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, Rect, Response,
-    Sense, Shadow, Stroke, StrokeKind, Ui, Vec2,
+    self, Align, Align2, Color32, CornerRadius, FontId, Frame, Key, Layout, Margin, Rect,
+    Response, Sense, Shadow, Stroke, StrokeKind, TextureId, Ui, Vec2,
 };
 use std::time::Instant;
 
-/// Parameters for painting a flat frosted-glass surface with top specular hairline.
+/// Parameters for painting a true flat frosted-glass surface with whisper-thin border.
 pub struct GlassSurfaceSpec {
     pub fill: Color32,
     pub border: Color32,
@@ -31,52 +32,37 @@ impl Default for GlassSurfaceSpec {
             fill: GLASS_CARD_FILL,
             border: GLASS_BORDER,
             border_width: 1.0,
-            radius: 13,
-            specular_alpha: 42,
+            radius: 12,
+            specular_alpha: 0,
             glow_color: None,
             glow_alpha: 0,
-            glow_blur: 10.0,
+            glow_blur: 0.0,
         }
     }
 }
 
-/// Paints a flat-glass rectangle with inside hairline border and top specular edge.
-/// Decorative outer blur glow only renders when `PerfTier::Full` is active.
+/// Paints a true flat-glass rectangle with an inside hairline border.
+/// Outer neon blur halos and fake-3D top bevel lines are intentionally omitted.
 pub fn paint_glass_surface(
     painter: &egui::Painter,
     rect: Rect,
     spec: GlassSurfaceSpec,
     perf_tier: PerfTier,
 ) {
+    let _ = (
+        spec.specular_alpha,
+        spec.glow_color,
+        spec.glow_alpha,
+        spec.glow_blur,
+        perf_tier,
+    );
     let cr = CornerRadius::same(spec.radius);
-    if let Some(gc) = spec.glow_color
-        && spec.glow_alpha > 0
-        && perf_tier == PerfTier::Full
-    {
-        painter.add(
-            RectShape::filled(rect, cr, with_alpha(gc, spec.glow_alpha))
-                .with_blur_width(spec.glow_blur),
-        );
-    }
-
-    painter.add(RectShape::new(
-        rect,
-        cr,
-        spec.fill,
-        Stroke::new(spec.border_width, spec.border),
-        StrokeKind::Inside,
-    ));
-
-    // Crisp 1px top specular highlight characteristic of flat glassmorphism.
-    if spec.specular_alpha > 0 && rect.width() > (spec.radius as f32 * 2.0 + 6.0) {
-        let inset = (spec.radius as f32 * 0.72).max(6.0);
-        let y = rect.top() + 1.0;
-        let line_col = Color32::from_rgba_unmultiplied(255, 255, 255, spec.specular_alpha);
-        painter.line_segment(
-            [egui::pos2(rect.left() + inset, y), egui::pos2(rect.right() - inset, y)],
-            Stroke::new(1.0, line_col),
-        );
-    }
+    let stroke = if spec.border_width > 0.0 && spec.border.a() > 0 {
+        Stroke::new(spec.border_width, spec.border)
+    } else {
+        Stroke::NONE
+    };
+    painter.add(RectShape::new(rect, cr, spec.fill, stroke, StrokeKind::Inside));
 }
 
 pub fn page_header(ui: &mut Ui, title: &str, subtitle: &str, entrance: EntranceAnim) {
@@ -87,40 +73,26 @@ pub fn page_header(ui: &mut Ui, title: &str, subtitle: &str, entrance: EntranceA
         ui.set_opacity(entrance.alpha);
         ui.label(
             egui::RichText::new(title)
-                .size(24.0)
+                .size(23.0)
                 .strong()
                 .color(TEXT_PRIMARY),
         );
         ui.add_space(2.0);
-        ui.label(egui::RichText::new(subtitle).size(13.0).color(TEXT_MUTED));
+        ui.label(egui::RichText::new(subtitle).size(12.8).color(TEXT_MUTED));
     });
     ui.add_space(12.0);
 }
 
-/// Zero-allocation uppercase section divider label (pass pre-uppercased `&str` literals).
+/// Clean uppercase section label with generous flat breathing room (no noisy divider line).
 pub fn section_label(ui: &mut Ui, text_upper: &str) {
-    ui.add_space(12.0);
-    ui.horizontal(|ui| {
-        ui.label(
-            egui::RichText::new(text_upper)
-                .size(10.5)
-                .strong()
-                .color(Color32::from_rgb(0x8c, 0x99, 0xbd)),
-        );
-        let avail = ui.available_width();
-        if avail > 20.0 {
-            let (line_rect, _) = ui.allocate_exact_size(Vec2::new(avail, 10.0), Sense::hover());
-            let y = line_rect.center().y;
-            ui.painter().line_segment(
-                [
-                    egui::pos2(line_rect.left() + 6.0, y),
-                    egui::pos2(line_rect.right(), y),
-                ],
-                Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 16)),
-            );
-        }
-    });
-    ui.add_space(5.0);
+    ui.add_space(14.0);
+    ui.label(
+        egui::RichText::new(text_upper)
+            .size(10.5)
+            .strong()
+            .color(TEXT_MUTED),
+    );
+    ui.add_space(6.0);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -133,6 +105,7 @@ pub enum ButtonTone {
 
 pub struct ButtonSpec<'a> {
     pub label: &'a str,
+    pub icon: Option<Icon>,
     pub tone: ButtonTone,
     pub accent: Color32,
     pub min_height: f32,
@@ -144,6 +117,7 @@ impl<'a> ButtonSpec<'a> {
     pub fn new(label: &'a str, tone: ButtonTone, accent: Color32) -> Self {
         Self {
             label,
+            icon: None,
             tone,
             accent,
             min_height: 34.0,
@@ -151,19 +125,31 @@ impl<'a> ButtonSpec<'a> {
             radius: 10,
         }
     }
+
+    pub fn with_icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
 }
 
-/// Tactile flat-glass button with Apple `0.97` scale press feedback, hover lift,
-/// top specular highlight, and click shimmer flash.
+/// Tactile flat-glass button with Apple `0.97` scale press feedback, aligned vector icon,
+/// subtle hover tint, and click flash.
 pub fn apple_button(ui: &mut Ui, motion: &mut MotionEngine, spec: ButtonSpec<'_>) -> Response {
-    let font = FontId::proportional(12.8);
+    let font = FontId::proportional(12.6);
+    let icon_sz = 14.0f32;
+    let icon_gap = 7.0f32;
     let galley = ui
         .painter()
         .layout_no_wrap(spec.label.to_string(), font, Color32::WHITE);
+    let content_w = if spec.icon.is_some() {
+        icon_sz + icon_gap + galley.size().x
+    } else {
+        galley.size().x
+    };
     let desired_w = if spec.full_width {
         ui.available_width().max(60.0)
     } else {
-        (galley.size().x + 28.0).max(88.0)
+        (content_w + 26.0).max(80.0).min(ui.available_width().max(80.0))
     };
     let desired = Vec2::new(desired_w, spec.min_height);
     let (rect, response) = ui.allocate_exact_size(desired, Sense::click());
@@ -177,15 +163,13 @@ pub fn apple_button(ui: &mut Ui, motion: &mut MotionEngine, spec: ButtonSpec<'_>
         );
         let draw_rect = rect.scale_from_center(anim.scale);
 
-        let (base_fill, hover_fill, base_border, hover_border, text_col, glow_col) = match spec.tone
-        {
+        let (base_fill, hover_fill, base_border, hover_border, text_col) = match spec.tone {
             ButtonTone::Primary => (
-                with_alpha(spec.accent, 226),
-                scale_color(spec.accent, 1.14),
-                with_alpha(Color32::WHITE, 72),
-                with_alpha(Color32::WHITE, 130),
+                with_alpha(spec.accent, 235),
+                scale_color(spec.accent, 1.12),
+                Color32::TRANSPARENT,
+                Color32::TRANSPARENT,
                 Color32::WHITE,
-                Some(spec.accent),
             ),
             ButtonTone::Glass => (
                 GLASS_CONTROL_FILL,
@@ -193,23 +177,20 @@ pub fn apple_button(ui: &mut Ui, motion: &mut MotionEngine, spec: ButtonSpec<'_>
                 GLASS_BORDER,
                 GLASS_BORDER_HOVER,
                 TEXT_PRIMARY,
-                Some(spec.accent),
             ),
             ButtonTone::Danger => (
-                with_alpha(DANGER_RED, 42),
-                with_alpha(DANGER_RED, 76),
-                with_alpha(DANGER_RED, 125),
-                with_alpha(DANGER_RED, 210),
-                Color32::from_rgb(0xff, 0xb4, 0xae),
-                Some(DANGER_RED),
+                with_alpha(DANGER_RED, 28),
+                with_alpha(DANGER_RED, 52),
+                with_alpha(DANGER_RED, 88),
+                with_alpha(DANGER_RED, 155),
+                Color32::from_rgb(0xff, 0xb8, 0xb2),
             ),
             ButtonTone::Subtle => (
                 Color32::TRANSPARENT,
-                Color32::from_rgba_unmultiplied(255, 255, 255, 18),
+                Color32::from_rgba_unmultiplied(255, 255, 255, 14),
                 Color32::TRANSPARENT,
                 GLASS_BORDER,
-                Color32::from_rgb(0xb8, 0xc2, 0xde),
-                None,
+                TEXT_MUTED,
             ),
         };
 
@@ -218,19 +199,13 @@ pub fn apple_button(ui: &mut Ui, motion: &mut MotionEngine, spec: ButtonSpec<'_>
             fill = lerp_color(fill, with_alpha(Color32::BLACK, fill.a()), anim.press * 0.14);
         }
         if anim.click_flash > 0.01 {
-            fill = lerp_color(fill, with_alpha(Color32::WHITE, fill.a().max(210)), anim.click_flash * 0.22);
+            fill = lerp_color(
+                fill,
+                with_alpha(Color32::WHITE, fill.a().max(180)),
+                anim.click_flash * 0.20,
+            );
         }
         let border = lerp_color(base_border, hover_border, anim.hover);
-        let spec_alpha = match spec.tone {
-            ButtonTone::Primary => (68.0 + 42.0 * anim.hover) as u8,
-            ButtonTone::Subtle => (28.0 * anim.hover) as u8,
-            _ => (34.0 + 36.0 * anim.hover) as u8,
-        };
-        let glow_alpha = if matches!(spec.tone, ButtonTone::Primary) {
-            (22.0 + 28.0 * anim.hover) as u8
-        } else {
-            (18.0 * anim.hover) as u8
-        };
 
         paint_glass_surface(
             ui.painter(),
@@ -238,18 +213,28 @@ pub fn apple_button(ui: &mut Ui, motion: &mut MotionEngine, spec: ButtonSpec<'_>
             GlassSurfaceSpec {
                 fill,
                 border,
-                border_width: 1.0,
+                border_width: if border.a() > 0 { 1.0 } else { 0.0 },
                 radius: spec.radius,
-                specular_alpha: spec_alpha,
-                glow_color: glow_col,
-                glow_alpha,
-                glow_blur: 10.0,
+                specular_alpha: 0,
+                glow_color: None,
+                glow_alpha: 0,
+                glow_blur: 0.0,
             },
             motion.perf_tier(),
         );
 
-        let text_pos = draw_rect.center() - galley.size() * 0.5;
-        ui.painter().galley(text_pos, galley, text_col);
+        let clip = draw_rect.shrink2(Vec2::new(6.0, 2.0));
+        let p = ui.painter().with_clip_rect(clip);
+        let start_x = draw_rect.center().x - content_w * 0.5;
+        let text_x = if let Some(icon) = spec.icon {
+            let icon_center = egui::pos2(start_x + icon_sz * 0.5, draw_rect.center().y);
+            paint_icon(&p, icon, icon_center, icon_sz, text_col);
+            start_x + icon_sz + icon_gap
+        } else {
+            start_x
+        };
+        let text_pos = egui::pos2(text_x, draw_rect.center().y - galley.size().y * 0.5);
+        p.galley(text_pos, galley, text_col);
     }
 
     response
@@ -262,6 +247,22 @@ pub fn primary_button(
     accent: Color32,
 ) -> Response {
     apple_button(ui, motion, ButtonSpec::new(label, ButtonTone::Primary, accent))
+}
+
+pub fn primary_button_icon(
+    ui: &mut Ui,
+    motion: &mut MotionEngine,
+    icon: Icon,
+    label: &str,
+    accent: Color32,
+    full_width: bool,
+) -> Response {
+    let mut spec = ButtonSpec::new(label, ButtonTone::Primary, accent).with_icon(icon);
+    spec.full_width = full_width;
+    if full_width {
+        spec.min_height = 36.0;
+    }
+    apple_button(ui, motion, spec)
 }
 
 pub fn primary_button_full(
@@ -288,6 +289,19 @@ pub fn glass_button(
     apple_button(ui, motion, spec)
 }
 
+pub fn glass_button_icon(
+    ui: &mut Ui,
+    motion: &mut MotionEngine,
+    icon: Icon,
+    label: &str,
+    accent: Color32,
+    full_width: bool,
+) -> Response {
+    let mut spec = ButtonSpec::new(label, ButtonTone::Glass, accent).with_icon(icon);
+    spec.full_width = full_width;
+    apple_button(ui, motion, spec)
+}
+
 pub fn danger_button(
     ui: &mut Ui,
     motion: &mut MotionEngine,
@@ -299,14 +313,26 @@ pub fn danger_button(
     apple_button(ui, motion, spec)
 }
 
-/// iOS / macOS spring toggle switch with `0.97` press scale and knob squash-and-stretch.
+pub fn danger_button_icon(
+    ui: &mut Ui,
+    motion: &mut MotionEngine,
+    icon: Icon,
+    label: &str,
+    full_width: bool,
+) -> Response {
+    let mut spec = ButtonSpec::new(label, ButtonTone::Danger, DANGER_RED).with_icon(icon);
+    spec.full_width = full_width;
+    apple_button(ui, motion, spec)
+}
+
+/// Pure flat iOS / macOS spring toggle switch with `0.97` press scale and knob stretch.
 pub fn toggle_switch(
     ui: &mut Ui,
     motion: &mut MotionEngine,
     on: &mut bool,
     accent: Color32,
 ) -> Response {
-    let desired_size = Vec2::new(48.0, 26.0);
+    let desired_size = Vec2::new(46.0, 26.0);
     let (rect, mut response) = ui.allocate_exact_size(desired_size, Sense::click());
     if response.clicked() {
         *on = !*on;
@@ -317,7 +343,11 @@ pub fn toggle_switch(
         let held = response.is_pointer_button_down_on();
         let anim = motion.press_hover(response.id, response.hovered(), held, response.clicked());
         let how_on = motion
-            .spring(response.id.with("pos"), if *on { 1.0 } else { 0.0 }, SpringSpec::BOUNCY)
+            .spring(
+                response.id.with("pos"),
+                if *on { 1.0 } else { 0.0 },
+                SpringSpec::BOUNCY,
+            )
             .clamp(-0.08, 1.08);
         let stretch = motion
             .spring(
@@ -328,12 +358,12 @@ pub fn toggle_switch(
             .clamp(0.0, 1.0);
 
         let track_rect = rect.scale_from_center(anim.scale);
-        let off_track = Color32::from_rgba_unmultiplied(255, 255, 255, 34);
+        let off_track = Color32::from_rgba_unmultiplied(255, 255, 255, 28);
         let track_bg = lerp_color(off_track, accent, how_on.clamp(0.0, 1.0));
         let border_col = lerp_color(
-            Color32::from_rgba_unmultiplied(255, 255, 255, 28),
-            with_alpha(Color32::WHITE, 96),
-            anim.hover.max(how_on.clamp(0.0, 1.0) * 0.4),
+            Color32::from_rgba_unmultiplied(255, 255, 255, 20),
+            Color32::from_rgba_unmultiplied(255, 255, 255, 44),
+            anim.hover.max(how_on.clamp(0.0, 1.0) * 0.3),
         );
 
         let painter = ui.painter();
@@ -346,10 +376,10 @@ pub fn toggle_switch(
                 border: border_col,
                 border_width: 1.0,
                 radius: track_r,
-                specular_alpha: (32.0 + 36.0 * how_on.clamp(0.0, 1.0)) as u8,
-                glow_color: Some(accent),
-                glow_alpha: (30.0 * how_on.clamp(0.0, 1.0) * (0.5 + 0.5 * anim.hover)) as u8,
-                glow_blur: 9.0,
+                specular_alpha: 0,
+                glow_color: None,
+                glow_alpha: 0,
+                glow_blur: 0.0,
             },
             motion.perf_tier(),
         );
@@ -365,20 +395,13 @@ pub fn toggle_switch(
             Vec2::new(knob_w, knob_h),
         );
         let knob_r = (knob_h * 0.5).round() as u8;
-
-        // Subtle knob shadow + crisp white pill knob.
-        painter.rect_filled(
-            knob_rect.translate(Vec2::new(0.0, 1.5)),
-            CornerRadius::same(knob_r),
-            Color32::from_rgba_unmultiplied(0, 0, 0, 72),
-        );
         painter.rect_filled(knob_rect, CornerRadius::same(knob_r), Color32::WHITE);
     }
 
     response
 }
 
-/// Apple macOS segmented glass control with a smoothly gliding frosted active pill.
+/// Flat glass segmented control with responsive width and smoothly gliding pill.
 pub fn glass_segmented(
     ui: &mut Ui,
     motion: &mut MotionEngine,
@@ -388,13 +411,13 @@ pub fn glass_segmented(
     accent: Color32,
 ) -> bool {
     let count = options.len().max(1);
-    let slot_w = match count {
-        2 => 92.0,
-        3 => 82.0,
-        _ => 72.0,
+    let ideal_slot_w = match count {
+        2 => 88.0,
+        3 => 78.0,
+        _ => 70.0,
     };
     let track_h = 30.0;
-    let total_w = slot_w * count as f32 + 6.0;
+    let total_w = (ideal_slot_w * count as f32 + 6.0).min(ui.available_width().max(120.0));
     let (track_rect, _) = ui.allocate_exact_size(Vec2::new(total_w, track_h), Sense::hover());
 
     let mut changed = false;
@@ -407,7 +430,6 @@ pub fn glass_segmented(
     let inner = track_rect.shrink(3.0);
     let seg_w = inner.width() / count as f32;
 
-    // Gather interactions before drawing sliding pill so selection responds immediately.
     let mut slot_resps: [Option<(Rect, Response)>; 6] = [None, None, None, None, None, None];
     let limit = count.min(6);
     for (idx, slot) in slot_resps.iter_mut().enumerate().take(limit) {
@@ -430,11 +452,11 @@ pub fn glass_segmented(
             painter,
             track_rect,
             GlassSurfaceSpec {
-                fill: Color32::from_rgba_unmultiplied(10, 12, 22, 165),
+                fill: Color32::from_rgba_unmultiplied(255, 255, 255, 10),
                 border: GLASS_BORDER,
                 border_width: 1.0,
-                radius: 10,
-                specular_alpha: 20,
+                radius: 9,
+                specular_alpha: 0,
                 glow_color: None,
                 glow_alpha: 0,
                 glow_blur: 0.0,
@@ -453,14 +475,14 @@ pub fn glass_segmented(
             painter,
             pill_rect,
             GlassSurfaceSpec {
-                fill: tint_glass(Color32::from_rgba_unmultiplied(54, 62, 92, 215), accent, 0.28),
-                border: with_alpha(lerp_color(Color32::WHITE, accent, 0.45), 115),
+                fill: tint_glass(Color32::from_rgba_unmultiplied(255, 255, 255, 26), accent, 0.22),
+                border: Color32::from_rgba_unmultiplied(255, 255, 255, 34),
                 border_width: 1.0,
                 radius: 7,
-                specular_alpha: 72,
-                glow_color: Some(accent),
-                glow_alpha: 28,
-                glow_blur: 8.0,
+                specular_alpha: 0,
+                glow_color: None,
+                glow_alpha: 0,
+                glow_blur: 0.0,
             },
             motion.perf_tier(),
         );
@@ -477,15 +499,16 @@ pub fn glass_segmented(
                 let active_t = (1.0 - dist).clamp(0.0, 1.0);
                 let label_rect = seg_rect.scale_from_center(anim.scale);
                 let text_col = lerp_color(
-                    lerp_color(TEXT_MUTED, TEXT_PRIMARY, anim.hover * 0.6),
+                    lerp_color(TEXT_MUTED, TEXT_PRIMARY, anim.hover * 0.65),
                     Color32::WHITE,
                     active_t,
                 );
-                painter.text(
+                let clipped = painter.with_clip_rect(seg_rect.shrink2(Vec2::new(3.0, 0.0)));
+                clipped.text(
                     label_rect.center(),
                     Align2::CENTER_CENTER,
                     options[idx].1,
-                    FontId::proportional(11.8),
+                    FontId::proportional(11.6),
                     text_col,
                 );
             }
@@ -495,7 +518,7 @@ pub fn glass_segmented(
     changed
 }
 
-/// Custom flat-glass slider with spring-expanded Apple thumb, focus halo, and pill readout.
+/// Responsive flat-glass slider with spring-expanded Apple thumb and pill readout.
 pub fn glass_slider_f32(
     ui: &mut Ui,
     motion: &mut MotionEngine,
@@ -507,13 +530,14 @@ pub fn glass_slider_f32(
 ) -> bool {
     let min = *range.start();
     let max = (*range.end()).max(min + f32::EPSILON);
-    let desired = Vec2::new(224.0, 28.0);
+    let desired_w = ui.available_width().clamp(160.0, 224.0);
+    let desired = Vec2::new(desired_w, 28.0);
     let (full_rect, mut resp) = ui.allocate_exact_size(desired, Sense::click_and_drag());
 
-    let pill_w = 56.0;
+    let pill_w = 54.0;
     let track_rect = Rect::from_min_max(
-        egui::pos2(full_rect.left() + 8.0, full_rect.center().y - 3.0),
-        egui::pos2(full_rect.right() - pill_w - 14.0, full_rect.center().y + 3.0),
+        egui::pos2(full_rect.left() + 8.0, full_rect.center().y - 2.5),
+        egui::pos2(full_rect.right() - pill_w - 14.0, full_rect.center().y + 2.5),
     );
     let mut changed = false;
 
@@ -555,41 +579,27 @@ pub fn glass_slider_f32(
         );
 
         let painter = ui.painter();
-        // Track background
         painter.rect_filled(
             track_rect,
             CornerRadius::same(3),
-            Color32::from_rgba_unmultiplied(255, 255, 255, 26),
+            Color32::from_rgba_unmultiplied(255, 255, 255, 22),
         );
-        // Active track fill
         let fill_w = (track_rect.width() * visual_t).max(0.0);
         let fill_rect = Rect::from_min_size(track_rect.min, Vec2::new(fill_w, track_rect.height()));
         painter.rect_filled(fill_rect, CornerRadius::same(3), accent);
 
-        // Thumb with hover expansion & focus halo when dragging
         let thumb_center = egui::pos2(track_rect.left() + fill_w, track_rect.center().y);
         if active_anim > 0.02 {
-            let halo_r = 11.5 + 3.0 * drag_anim;
+            let halo_r = 10.5 + 2.6 * drag_anim;
             painter.circle_filled(
                 thumb_center,
                 halo_r,
-                with_alpha(accent, ((38.0 + 42.0 * drag_anim) * active_anim) as u8),
+                with_alpha(accent, ((32.0 + 34.0 * drag_anim) * active_anim) as u8),
             );
         }
-        let thumb_r = 7.0 + 1.8 * active_anim - 0.8 * drag_anim;
-        painter.circle_filled(
-            thumb_center + Vec2::new(0.0, 1.2),
-            thumb_r,
-            Color32::from_rgba_unmultiplied(0, 0, 0, 90),
-        );
+        let thumb_r = 6.8 + 1.4 * active_anim - 0.6 * drag_anim;
         painter.circle_filled(thumb_center, thumb_r, Color32::WHITE);
-        painter.circle_stroke(
-            thumb_center,
-            thumb_r,
-            Stroke::new(1.0, with_alpha(accent, (95.0 + 110.0 * active_anim) as u8)),
-        );
 
-        // Sleek flat-glass readout capsule
         let pill_rect = Rect::from_min_size(
             egui::pos2(full_rect.right() - pill_w, full_rect.center().y - 12.0),
             Vec2::new(pill_w, 24.0),
@@ -598,15 +608,11 @@ pub fn glass_slider_f32(
             painter,
             pill_rect,
             GlassSurfaceSpec {
-                fill: lerp_color(
-                    GLASS_CONTROL_FILL,
-                    tint_glass(GLASS_CONTROL_HOVER, accent, 0.22),
-                    active_anim,
-                ),
-                border: lerp_color(GLASS_BORDER, with_alpha(accent, 145), active_anim),
+                fill: lerp_color(GLASS_CONTROL_FILL, GLASS_CONTROL_HOVER, active_anim),
+                border: lerp_color(GLASS_BORDER, GLASS_BORDER_HOVER, active_anim),
                 border_width: 1.0,
                 radius: 7,
-                specular_alpha: (24.0 + 30.0 * active_anim) as u8,
+                specular_alpha: 0,
                 glow_color: None,
                 glow_alpha: 0,
                 glow_blur: 0.0,
@@ -617,8 +623,8 @@ pub fn glass_slider_f32(
             pill_rect.center(),
             Align2::CENTER_CENTER,
             readout,
-            FontId::monospace(11.0),
-            lerp_color(TEXT_MUTED, TEXT_PRIMARY, 0.45 + 0.55 * active_anim),
+            FontId::monospace(10.8),
+            lerp_color(TEXT_MUTED, TEXT_PRIMARY, 0.5 + 0.5 * active_anim),
         );
     }
 
@@ -646,105 +652,101 @@ pub fn glass_slider_i32(
     false
 }
 
-/// Frosted glass setting row card with animated left accent hover bar and staggered entrance.
+/// True flat frosted-glass setting card with responsive stacking on narrow screens
+/// and single-stepped hover spring (no oscillation bug).
 pub fn setting_card<R>(
     ui: &mut Ui,
     motion: &mut MotionEngine,
     title: &str,
     description: &str,
-    accent: Color32,
+    _accent: Color32,
     entrance: EntranceAnim,
     add_control: impl FnOnce(&mut Ui, &mut MotionEngine) -> R,
 ) -> R {
     let card_id = ui.make_persistent_id(("setting_card", title));
-    let hover_val = motion.spring(card_id.with("hover"), 0.0, SpringSpec::SNAPPY);
+    // Read previous frame's hover value without stepping the spring twice in one frame.
+    let hover_val = motion.peek_spring(card_id.with("hover")).clamp(0.0, 1.0);
 
-    let bg = multiply_alpha(lerp_color(GLASS_CARD_FILL, GLASS_CARD_HOVER, hover_val), entrance.alpha);
+    let bg = multiply_alpha(
+        lerp_color(GLASS_CARD_FILL, GLASS_CARD_HOVER, hover_val),
+        entrance.alpha,
+    );
     let border = multiply_alpha(
-        lerp_color(GLASS_BORDER, with_alpha(lerp_color(Color32::WHITE, accent, 0.45), 68), hover_val),
+        lerp_color(GLASS_BORDER, GLASS_BORDER_HOVER, hover_val),
         entrance.alpha,
     );
 
     if entrance.offset_y.abs() > 0.05 {
-        ui.add_space(entrance.offset_y.max(0.0) * 0.4);
+        ui.add_space(entrance.offset_y.max(0.0) * 0.35);
     }
 
+    let stacked = ui.available_width() < 500.0;
     let frame = Frame::new()
         .fill(bg)
         .stroke(Stroke::new(1.0, border))
-        .corner_radius(CornerRadius::same(13))
-        .inner_margin(Margin::symmetric(16, 11));
+        .corner_radius(CornerRadius::same(12))
+        .inner_margin(Margin::symmetric(16, 12));
 
     let inner = frame.show(ui, |ui| {
         ui.set_min_width(ui.available_width());
         ui.set_opacity(entrance.alpha);
-        ui.horizontal(|ui| {
+        if stacked {
             ui.vertical(|ui| {
-                let text_w = (ui.available_width() - 260.0).max(150.0);
-                ui.set_max_width(text_w);
                 ui.label(
                     egui::RichText::new(title)
-                        .size(13.5)
+                        .size(13.2)
                         .strong()
-                        .color(Color32::from_rgb(0xf2, 0xf6, 0xfc)),
+                        .color(TEXT_PRIMARY),
                 );
                 if !description.is_empty() {
                     ui.label(
                         egui::RichText::new(description)
-                            .size(11.8)
-                            .color(Color32::from_rgb(0x94, 0xa0, 0xc2)),
+                            .size(11.6)
+                            .color(TEXT_MUTED),
                     );
                 }
-            });
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                add_control(ui, motion)
+                ui.add_space(8.0);
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    add_control(ui, motion)
+                })
+                .inner
             })
             .inner
-        })
-        .inner
+        } else {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    let text_w = (ui.available_width() - 248.0).max(160.0);
+                    ui.set_max_width(text_w);
+                    ui.label(
+                        egui::RichText::new(title)
+                            .size(13.2)
+                            .strong()
+                            .color(TEXT_PRIMARY),
+                    );
+                    if !description.is_empty() {
+                        ui.label(
+                            egui::RichText::new(description)
+                                .size(11.6)
+                                .color(TEXT_MUTED),
+                        );
+                    }
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    add_control(ui, motion)
+                })
+                .inner
+            })
+            .inner
+        }
     });
 
     let card_rect = inner.response.rect;
     let is_hovered = ui.rect_contains_pointer(card_rect);
-    let next_hover = motion.spring(
+    let _ = motion.spring(
         card_id.with("hover"),
         if is_hovered { 1.0 } else { 0.0 },
         SpringSpec::SNAPPY,
     );
-
-    if ui.is_rect_visible(card_rect) {
-        let p = ui.painter();
-        // Top glass specular line
-        if card_rect.width() > 30.0 {
-            let y = card_rect.top() + 1.0;
-            p.line_segment(
-                [
-                    egui::pos2(card_rect.left() + 12.0, y),
-                    egui::pos2(card_rect.right() - 12.0, y),
-                ],
-                Stroke::new(
-                    1.0,
-                    multiply_alpha(
-                        with_alpha(GLASS_SPECULAR_TOP, (30.0 + 36.0 * next_hover) as u8),
-                        entrance.alpha,
-                    ),
-                ),
-            );
-        }
-        // Animated left 3px accent pill growing vertically on hover
-        if next_hover > 0.02 {
-            let bar_h = (card_rect.height() - 16.0).max(8.0) * next_hover;
-            let bar_rect = Rect::from_center_size(
-                egui::pos2(card_rect.left() + 2.5, card_rect.center().y),
-                Vec2::new(3.0, bar_h),
-            );
-            p.rect_filled(
-                bar_rect,
-                CornerRadius::same(2),
-                multiply_alpha(with_alpha(accent, (215.0 * next_hover) as u8), entrance.alpha),
-            );
-        }
-    }
 
     ui.add_space(6.0);
     inner.inner
@@ -781,19 +783,25 @@ pub fn color_swatch(
                 *hex_color = color32_to_hex(Color32::from_rgb(rgb[0], rgb[1], rgb[2]));
                 changed = true;
             }
-            let (badge_rect, b_resp) = ui.allocate_exact_size(Vec2::new(86.0, 26.0), Sense::hover());
+            let (badge_rect, b_resp) =
+                ui.allocate_exact_size(Vec2::new(84.0, 26.0), Sense::hover());
             if ui.is_rect_visible(badge_rect) {
-                let anim = motion.press_hover(b_resp.id, resp.hovered() || b_resp.hovered(), false, false);
+                let anim = motion.press_hover(
+                    b_resp.id,
+                    resp.hovered() || b_resp.hovered(),
+                    false,
+                    false,
+                );
                 let draw_r = badge_rect.scale_from_center(anim.scale);
                 paint_glass_surface(
                     ui.painter(),
                     draw_r,
                     GlassSurfaceSpec {
                         fill: GLASS_CONTROL_FILL,
-                        border: lerp_color(GLASS_BORDER, with_alpha(c, 165), anim.hover),
+                        border: lerp_color(GLASS_BORDER, GLASS_BORDER_HOVER, anim.hover),
                         border_width: 1.0,
                         radius: 8,
-                        specular_alpha: 34,
+                        specular_alpha: 0,
                         glow_color: None,
                         glow_alpha: 0,
                         glow_blur: 0.0,
@@ -801,11 +809,11 @@ pub fn color_swatch(
                     motion.perf_tier(),
                 );
                 let dot_c = egui::pos2(draw_r.left() + 13.0, draw_r.center().y);
-                ui.painter().circle_filled(dot_c, 6.0, c);
+                ui.painter().circle_filled(dot_c, 5.5, c);
                 ui.painter().circle_stroke(
                     dot_c,
-                    6.0,
-                    Stroke::new(1.0, with_alpha(Color32::WHITE, 120)),
+                    5.5,
+                    Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 80)),
                 );
                 let buf = format_hex_upper_buf(c);
                 let hex_str = std::str::from_utf8(&buf).unwrap_or("#7C5CFF");
@@ -813,7 +821,7 @@ pub fn color_swatch(
                     egui::pos2(draw_r.left() + 26.0, draw_r.center().y),
                     Align2::LEFT_CENTER,
                     hex_str,
-                    FontId::monospace(11.0),
+                    FontId::monospace(10.8),
                     TEXT_PRIMARY,
                 );
             }
@@ -822,8 +830,8 @@ pub fn color_swatch(
     changed
 }
 
-/// Interactive flat-glass preset card with `0.97` press scale, animated active pill,
-/// and palette dot expansion on hover.
+/// True flat-glass preset card with `0.97` press scale, clipped non-overlapping header/subtitle,
+/// and minimalist vector `Icon::Check` active badge.
 pub fn preset_card(
     ui: &mut Ui,
     motion: &mut MotionEngine,
@@ -831,7 +839,7 @@ pub fn preset_card(
     active: bool,
     entrance: EntranceAnim,
 ) -> bool {
-    let desired = Vec2::new(ui.available_width(), 92.0);
+    let desired = Vec2::new(ui.available_width(), 96.0);
     let (rect, response) = ui.allocate_exact_size(desired, Sense::click());
 
     if ui.is_rect_visible(rect) {
@@ -846,21 +854,22 @@ pub fn preset_card(
             if active { 1.0 } else { 0.0 },
             SpringSpec::BOUNCY,
         );
+        let active_clamped = active_t.clamp(0.0, 1.0);
         let c0 = hex_to_color32(preset.colors[0]);
         let draw_rect = rect
-            .translate(Vec2::new(0.0, entrance.offset_y * 0.5))
+            .translate(Vec2::new(0.0, entrance.offset_y * 0.45))
             .scale_from_center(anim.scale * entrance.scale);
 
         let base_fill = lerp_color(GLASS_CARD_FILL, GLASS_CARD_HOVER, anim.hover);
         let fill = multiply_alpha(
-            lerp_color(base_fill, tint_glass(GLASS_CARD_ACTIVE, c0, 0.14), active_t.clamp(0.0, 1.0)),
+            lerp_color(base_fill, tint_glass(GLASS_CARD_ACTIVE, c0, 0.14), active_clamped),
             entrance.alpha,
         );
         let border = multiply_alpha(
             lerp_color(
-                GLASS_BORDER,
-                with_alpha(c0, 195),
-                anim.hover.max(active_t.clamp(0.0, 1.0)),
+                lerp_color(GLASS_BORDER, GLASS_BORDER_HOVER, anim.hover),
+                with_alpha(c0, 145),
+                active_clamped,
             ),
             entrance.alpha,
         );
@@ -871,31 +880,37 @@ pub fn preset_card(
             GlassSurfaceSpec {
                 fill,
                 border,
-                border_width: if active_t > 0.2 { 1.4 } else { 1.0 },
-                radius: 14,
-                specular_alpha: ((38.0 + 42.0 * anim.hover.max(active_t.clamp(0.0, 1.0))) * entrance.alpha) as u8,
-                glow_color: Some(c0),
-                glow_alpha: ((24.0 * active_t.clamp(0.0, 1.0) + 18.0 * anim.hover) * entrance.alpha) as u8,
-                glow_blur: 14.0,
+                border_width: 1.0,
+                radius: 13,
+                specular_alpha: 0,
+                glow_color: None,
+                glow_alpha: 0,
+                glow_blur: 0.0,
             },
             motion.perf_tier(),
         );
 
         let p = ui.painter();
-        p.text(
-            draw_rect.left_top() + Vec2::new(14.0, 14.0),
-            Align2::LEFT_TOP,
-            preset.name,
-            FontId::proportional(13.5),
+
+        // Clipped header title so it never collides with top-right palette dots.
+        let title_clip = Rect::from_min_max(
+            draw_rect.left_top() + Vec2::new(14.0, 12.0),
+            egui::pos2((draw_rect.right() - 78.0).max(draw_rect.left() + 80.0), draw_rect.top() + 34.0),
+        );
+        let title_p = p.with_clip_rect(title_clip);
+        let title_galley = title_p.layout_no_wrap(
+            preset.name.to_string(),
+            FontId::proportional(13.2),
             multiply_alpha(TEXT_PRIMARY, entrance.alpha),
         );
+        title_p.galley(title_clip.left_top(), title_galley, multiply_alpha(TEXT_PRIMARY, entrance.alpha));
 
-        // 3 palette dots smoothly scaling and spreading on hover.
+        // 3 flat palette dots smoothly scaling on hover.
         for (i, hex) in preset.colors.iter().enumerate() {
-            let spread = 17.0 + 3.0 * anim.hover;
+            let spread = 15.0 + 1.5 * anim.hover;
             let cx = draw_rect.right() - 18.0 - (2 - i) as f32 * spread;
-            let cy = draw_rect.top() + 21.0;
-            let dot_r = 5.5 + 1.5 * anim.hover;
+            let cy = draw_rect.top() + 20.0;
+            let dot_r = 4.8 + 1.0 * anim.hover;
             p.circle_filled(
                 egui::pos2(cx, cy),
                 dot_r,
@@ -904,46 +919,55 @@ pub fn preset_card(
             p.circle_stroke(
                 egui::pos2(cx, cy),
                 dot_r,
-                Stroke::new(1.0, multiply_alpha(with_alpha(Color32::WHITE, 95), entrance.alpha)),
+                Stroke::new(1.0, multiply_alpha(with_alpha(Color32::WHITE, 60), entrance.alpha)),
             );
         }
 
+        // Clipped subtitle area reserved strictly above the bottom active pill.
         let sub_rect = Rect::from_min_max(
-            draw_rect.left_top() + Vec2::new(14.0, 40.0),
-            draw_rect.right_bottom() - Vec2::new(14.0, 12.0),
+            draw_rect.left_top() + Vec2::new(14.0, 37.0),
+            draw_rect.right_bottom() - Vec2::new(14.0, 26.0),
         );
-        let galley = p.layout(
+        let sub_p = p.with_clip_rect(sub_rect);
+        let galley = sub_p.layout(
             preset.subtitle.to_string(),
-            FontId::proportional(11.4),
+            FontId::proportional(11.3),
             multiply_alpha(TEXT_MUTED, entrance.alpha),
             sub_rect.width(),
         );
-        p.galley(sub_rect.left_top(), galley, multiply_alpha(TEXT_MUTED, entrance.alpha));
+        sub_p.galley(sub_rect.left_top(), galley, multiply_alpha(TEXT_MUTED, entrance.alpha));
 
-        // Animated "✓ Activo" glass pill popping in with bouncy spring.
+        // Minimalist flat active pill with procedural Check vector icon.
         if active_t > 0.02 {
-            let pill_scale = (0.7 + 0.3 * active_t).clamp(0.5, 1.15);
+            let pill_scale = (0.76 + 0.24 * active_t).clamp(0.55, 1.12);
             let pill_rect = Rect::from_min_size(
-                egui::pos2(draw_rect.right() - 78.0, draw_rect.bottom() - 28.0),
-                Vec2::new(66.0, 20.0),
+                egui::pos2(draw_rect.right() - 78.0, draw_rect.bottom() - 26.0),
+                Vec2::new(66.0, 19.0),
             )
             .scale_from_center(pill_scale);
-            let a = (active_t.clamp(0.0, 1.0) * entrance.alpha).clamp(0.0, 1.0);
+            let a = (active_clamped * entrance.alpha).clamp(0.0, 1.0);
             p.rect_filled(
                 pill_rect,
                 CornerRadius::same(10),
-                multiply_alpha(with_alpha(c0, 62), a),
+                multiply_alpha(with_alpha(c0, 42), a),
             );
             p.rect_stroke(
                 pill_rect,
                 CornerRadius::same(10),
-                Stroke::new(1.0, multiply_alpha(with_alpha(c0, 185), a)),
+                Stroke::new(1.0, multiply_alpha(with_alpha(c0, 140), a)),
                 StrokeKind::Inside,
             );
+            paint_icon(
+                p,
+                Icon::Check,
+                egui::pos2(pill_rect.left() + 13.0, pill_rect.center().y),
+                10.0,
+                multiply_alpha(Color32::WHITE, a),
+            );
             p.text(
-                pill_rect.center(),
-                Align2::CENTER_CENTER,
-                "✓ Activo",
+                egui::pos2(pill_rect.left() + 22.0, pill_rect.center().y),
+                Align2::LEFT_CENTER,
+                "Activo",
                 FontId::proportional(10.0),
                 multiply_alpha(Color32::WHITE, a),
             );
@@ -953,9 +977,14 @@ pub fn preset_card(
     response.clicked()
 }
 
-/// Live miniature desktop with spring-morphed height, dock margin, corner radius,
-/// opacity, and icon alignment. Zero per-frame heap allocations.
-pub fn taskbar_preview(ui: &mut Ui, motion: &mut MotionEngine, cfg: &TaskbarConfig) {
+/// Live miniature desktop with smooth atmospheric wallpaper texture and
+/// responsive spring-morphed taskbar dock geometry.
+pub fn taskbar_preview(
+    ui: &mut Ui,
+    motion: &mut MotionEngine,
+    cfg: &TaskbarConfig,
+    wallpaper_tex: TextureId,
+) {
     let desired = Vec2::new(ui.available_width(), 150.0);
     let (rect, _resp) = ui.allocate_exact_size(desired, Sense::hover());
     if !ui.is_rect_visible(rect) {
@@ -972,13 +1001,13 @@ pub fn taskbar_preview(ui: &mut Ui, motion: &mut MotionEngine, cfg: &TaskbarConf
     let target_margin = if is_dock {
         (rect.width() * (cfg.dock_margin_percent as f32 / 100.0)).clamp(6.0, rect.width() * 0.28)
     } else {
-        3.0
+        4.0
     };
-    let target_bottom = if is_dock { 10.0 } else { 3.0 };
+    let target_bottom = if is_dock { 10.0 } else { 4.0 };
     let target_rad = if is_dock {
         (cfg.dock_corner_radius as f32).min(target_h * 0.5)
     } else {
-        2.0
+        4.0
     };
     let target_align = if cfg.alignment == "left" { 0.0 } else { 1.0 };
 
@@ -1004,31 +1033,21 @@ pub fn taskbar_preview(ui: &mut Ui, motion: &mut MotionEngine, cfg: &TaskbarConf
     );
 
     let p = ui.painter_at(rect);
-    p.rect_filled(rect, CornerRadius::same(14), Color32::from_rgb(0x11, 0x15, 0x2c));
-    p.circle_filled(
-        rect.left_top() + Vec2::new(rect.width() * 0.24, rect.height() * 0.65),
-        rect.height() * 0.56,
-        Color32::from_rgba_unmultiplied(124, 92, 255, 76),
-    );
-    p.circle_filled(
-        rect.left_top() + Vec2::new(rect.width() * 0.72, rect.height() * 0.72),
-        rect.height() * 0.50,
-        Color32::from_rgba_unmultiplied(0, 212, 255, 62),
-    );
-    p.circle_filled(
-        rect.left_top() + Vec2::new(rect.width() * 0.50, rect.height() * 0.80),
-        rect.height() * 0.42,
-        Color32::from_rgba_unmultiplied(245, 158, 11, 52),
+    p.image(
+        wallpaper_tex,
+        rect,
+        Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+        Color32::WHITE,
     );
     paint_glass_surface(
         &p,
         rect,
         GlassSurfaceSpec {
-            fill: Color32::from_rgba_unmultiplied(12, 16, 30, 42),
-            border: GLASS_BORDER_HOVER,
+            fill: Color32::TRANSPARENT,
+            border: GLASS_BORDER,
             border_width: 1.0,
             radius: 14,
-            specular_alpha: 48,
+            specular_alpha: 0,
             glow_color: None,
             glow_alpha: 0,
             glow_blur: 0.0,
@@ -1057,15 +1076,15 @@ pub fn taskbar_preview(ui: &mut Ui, motion: &mut MotionEngine, cfg: &TaskbarConf
         rect.left_top() + Vec2::new(14.0, 12.0),
         Align2::LEFT_TOP,
         header_txt,
-        FontId::proportional(11.8),
-        with_alpha(TEXT_PRIMARY, 215),
+        FontId::proportional(11.6),
+        with_alpha(TEXT_PRIMARY, 220),
     );
     p.text(
         rect.right_top() + Vec2::new(-14.0, 12.0),
         Align2::RIGHT_TOP,
         style_label,
-        FontId::monospace(10.5),
-        with_alpha(TEXT_PRIMARY, 185),
+        FontId::monospace(10.2),
+        with_alpha(TEXT_MUTED, 220),
     );
 
     if cfg.enabled && cfg.style == "hidden" {
@@ -1073,7 +1092,7 @@ pub fn taskbar_preview(ui: &mut Ui, motion: &mut MotionEngine, cfg: &TaskbarConf
             rect.center(),
             Align2::CENTER_CENTER,
             "Barra de tareas oculta (útil con la Barra Linux)",
-            FontId::proportional(13.0),
+            FontId::proportional(12.6),
             TEXT_MUTED,
         );
         return;
@@ -1088,26 +1107,26 @@ pub fn taskbar_preview(ui: &mut Ui, motion: &mut MotionEngine, cfg: &TaskbarConf
     let base = hex_to_color32(&cfg.color);
     let (target_fill, target_border) = if !cfg.enabled || cfg.style == "default" {
         (
-            Color32::from_rgba_unmultiplied(28, 32, 46, 225),
-            Color32::from_rgba_unmultiplied(255, 255, 255, 42),
+            Color32::from_rgba_unmultiplied(24, 27, 36, 225),
+            Color32::from_rgba_unmultiplied(255, 255, 255, 30),
         )
     } else {
         match cfg.style.as_str() {
             "transparent" => (
                 with_alpha(base, 24),
-                Color32::from_rgba_unmultiplied(255, 255, 255, 52),
+                Color32::from_rgba_unmultiplied(255, 255, 255, 38),
             ),
             "blur" => (
-                with_alpha(base, (cfg.opacity / 2).clamp(55, 220) as u8),
-                Color32::from_rgba_unmultiplied(255, 255, 255, 68),
+                with_alpha(base, (cfg.opacity / 2).clamp(48, 210) as u8),
+                Color32::from_rgba_unmultiplied(255, 255, 255, 42),
             ),
             "acrylic" => (
-                with_alpha(base, cfg.opacity.clamp(40, 235) as u8),
-                Color32::from_rgba_unmultiplied(255, 255, 255, 86),
+                with_alpha(base, cfg.opacity.clamp(38, 230) as u8),
+                Color32::from_rgba_unmultiplied(255, 255, 255, 50),
             ),
             _ => (
-                with_alpha(base, 250),
-                Color32::from_rgba_unmultiplied(255, 255, 255, 54),
+                with_alpha(base, 248),
+                Color32::from_rgba_unmultiplied(255, 255, 255, 36),
             ),
         }
     };
@@ -1120,7 +1139,7 @@ pub fn taskbar_preview(ui: &mut Ui, motion: &mut MotionEngine, cfg: &TaskbarConf
             border: target_border,
             border_width: 1.0,
             radius,
-            specular_alpha: 64,
+            specular_alpha: 0,
             glow_color: None,
             glow_alpha: 0,
             glow_blur: 0.0,
@@ -1128,7 +1147,6 @@ pub fn taskbar_preview(ui: &mut Ui, motion: &mut MotionEngine, cfg: &TaskbarConf
         motion.perf_tier(),
     );
 
-    // Fixed stack array avoids heap allocation on every frame.
     let mut icons = [Color32::TRANSPARENT; 7];
     let mut count = 0usize;
     icons[count] = Color32::from_rgb(56, 189, 248);
@@ -1145,54 +1163,69 @@ pub fn taskbar_preview(ui: &mut Ui, motion: &mut MotionEngine, cfg: &TaskbarConf
     count += 1;
     icons[count] = Color32::from_rgb(245, 158, 11);
     count += 1;
-    icons[count] = Color32::from_rgb(34, 197, 94);
+    icons[count] = Color32::from_rgb(48, 209, 88);
     count += 1;
-    icons[count] = Color32::from_rgb(244, 63, 94);
+    icons[count] = Color32::from_rgb(255, 69, 58);
     count += 1;
-
-    let icon_sz = (bar_h - 14.0).max(14.0);
-    let gap = 8.0;
-    let total_w = count as f32 * (icon_sz + gap) - gap;
-    let left_sx = bar_rect.left() + 14.0;
-    let center_sx = bar_rect.center().x - total_w * 0.5;
-    let sx = left_sx + (center_sx - left_sx) * align_t;
-    let sy = bar_rect.center().y - icon_sz * 0.5;
-    for (i, ic) in icons.iter().enumerate().take(count) {
-        let ir = Rect::from_min_size(
-            egui::pos2(sx + i as f32 * (icon_sz + gap), sy),
-            Vec2::splat(icon_sz),
-        );
-        p.rect_filled(ir, CornerRadius::same(4), *ic);
-    }
-
-    if !cfg.hide_widgets && align_t > 0.5 {
-        let wr = Rect::from_min_size(
-            egui::pos2(bar_rect.left() + 12.0, bar_rect.center().y - 6.0),
-            Vec2::new(26.0, 12.0),
-        );
-        p.rect_filled(
-            wr,
-            CornerRadius::same(4),
-            Color32::from_rgba_unmultiplied(255, 255, 255, 85),
-        );
-    }
 
     let clock_txt = if cfg.show_clock_seconds {
         "20:06:42"
     } else {
         "20:06"
     };
-    p.text(
-        egui::pos2(bar_rect.right() - 12.0, bar_rect.center().y),
-        Align2::RIGHT_CENTER,
-        clock_txt,
-        FontId::monospace(10.0),
-        with_alpha(TEXT_PRIMARY, 228),
-    );
+    let clock_w = if cfg.show_clock_seconds { 58.0 } else { 40.0 };
+    let avail_icons = (bar_rect.width() - clock_w - 32.0).max(40.0);
+
+    let mut icon_sz = (bar_h - 14.0).clamp(11.0, 20.0);
+    let mut gap = 7.0f32;
+    let raw_total = count as f32 * icon_sz + (count.saturating_sub(1)) as f32 * gap;
+    if raw_total > avail_icons {
+        let shrink = (avail_icons / raw_total.max(1.0)).clamp(0.45, 1.0);
+        icon_sz = (icon_sz * shrink).max(8.0);
+        gap = (gap * shrink).max(3.0);
+    }
+
+    let total_w = count as f32 * icon_sz + (count.saturating_sub(1)) as f32 * gap;
+    let left_sx = bar_rect.left() + 12.0;
+    let max_sx = (bar_rect.right() - clock_w - 18.0 - total_w).max(left_sx);
+    let center_sx = (bar_rect.center().x - total_w * 0.5).clamp(left_sx, max_sx);
+    let sx = left_sx + (center_sx - left_sx) * align_t;
+    let sy = bar_rect.center().y - icon_sz * 0.5;
+
+    let bar_clip = p.with_clip_rect(bar_rect.shrink2(Vec2::new(4.0, 0.0)));
+    for (i, ic) in icons.iter().enumerate().take(count) {
+        let ir = Rect::from_min_size(
+            egui::pos2(sx + i as f32 * (icon_sz + gap), sy),
+            Vec2::splat(icon_sz),
+        );
+        bar_clip.rect_filled(ir, CornerRadius::same((icon_sz * 0.28).round().max(2.0) as u8), *ic);
+    }
+
+    if !cfg.hide_widgets && align_t > 0.5 && center_sx > bar_rect.left() + 46.0 {
+        let wr = Rect::from_min_size(
+            egui::pos2(bar_rect.left() + 12.0, bar_rect.center().y - 5.5),
+            Vec2::new(24.0, 11.0),
+        );
+        bar_clip.rect_filled(
+            wr,
+            CornerRadius::same(4),
+            Color32::from_rgba_unmultiplied(255, 255, 255, 68),
+        );
+    }
+
+    if bar_rect.width() > clock_w + 40.0 {
+        bar_clip.text(
+            egui::pos2(bar_rect.right() - 12.0, bar_rect.center().y),
+            Align2::RIGHT_CENTER,
+            clock_txt,
+            FontId::monospace(9.8),
+            with_alpha(TEXT_PRIMARY, 224),
+        );
+    }
     ui.add_space(6.0);
 }
 
-/// Floating Dynamic-Island style glass toast notification that never shifts layout.
+/// Floating responsive Dynamic-Island style flat-glass toast notification.
 pub fn glass_toast(
     ctx: &egui::Context,
     motion: &mut MotionEngine,
@@ -1220,24 +1253,26 @@ pub fn glass_toast(
     }
 
     let alpha = enter.clamp(0.0, 1.0);
-    let y_off = 14.0 - (1.0 - alpha) * 28.0;
+    let y_off = 14.0 - (1.0 - alpha) * 24.0;
     let progress_left = (1.0 - elapsed / TOTAL_LIFE).clamp(0.0, 1.0);
     let text = msg.clone();
+    let max_w = (ctx.content_rect().width() - 48.0).clamp(200.0, 520.0);
 
     egui::Area::new(egui::Id::unique("winux_dynamic_toast"))
         .order(egui::Order::Foreground)
         .anchor(Align2::CENTER_TOP, [0.0, y_off])
         .interactable(false)
         .show(ctx, |ui| {
-            let galley = ui.painter().layout_no_wrap(
+            let galley = ui.painter().layout(
                 text,
-                FontId::proportional(12.5),
+                FontId::proportional(12.3),
                 multiply_alpha(TEXT_PRIMARY, alpha),
+                (max_w - 50.0).max(120.0),
             );
-            let w = (galley.size().x + 50.0).clamp(180.0, 560.0);
-            let h = 38.0;
+            let w = (galley.size().x + 50.0).clamp(180.0, max_w);
+            let h = (galley.size().y + 20.0).max(38.0);
             let (rect, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
-            let draw_rect = rect.scale_from_center(0.90 + 0.10 * alpha);
+            let draw_rect = rect.scale_from_center(0.92 + 0.08 * alpha);
             let p = ui.painter();
 
             paint_glass_surface(
@@ -1245,48 +1280,43 @@ pub fn glass_toast(
                 draw_rect,
                 GlassSurfaceSpec {
                     fill: multiply_alpha(GLASS_TOAST_FILL, alpha),
-                    border: multiply_alpha(with_alpha(accent, 145), alpha),
+                    border: multiply_alpha(GLASS_BORDER_HOVER, alpha),
                     border_width: 1.0,
-                    radius: 19,
-                    specular_alpha: (64.0 * alpha) as u8,
-                    glow_color: Some(accent),
-                    glow_alpha: (32.0 * alpha) as u8,
-                    glow_blur: 14.0,
+                    radius: 16,
+                    specular_alpha: 0,
+                    glow_color: None,
+                    glow_alpha: 0,
+                    glow_blur: 0.0,
                 },
                 motion.perf_tier(),
             );
 
-            // Pulsing live accent status dot
-            let pulse = 0.72 + 0.28 * (motion.elapsed_time() as f32 * 5.0).sin().abs();
             let dot_pos = egui::pos2(draw_rect.left() + 18.0, draw_rect.center().y - 1.0);
-            p.circle_filled(
-                dot_pos,
-                6.0 * pulse,
-                multiply_alpha(with_alpha(SUCCESS_GREEN, 65), alpha),
-            );
-            p.circle_filled(dot_pos, 3.8, multiply_alpha(SUCCESS_GREEN, alpha));
+            p.circle_filled(dot_pos, 3.6, multiply_alpha(SUCCESS_GREEN, alpha));
 
             p.galley(
-                egui::pos2(draw_rect.left() + 32.0, draw_rect.center().y - galley.size().y * 0.5 - 1.0),
+                egui::pos2(
+                    draw_rect.left() + 32.0,
+                    draw_rect.center().y - galley.size().y * 0.5 - 1.0,
+                ),
                 galley,
                 multiply_alpha(TEXT_PRIMARY, alpha),
             );
 
-            // Thin countdown progress line inside bottom of pill
-            let track_x0 = draw_rect.left() + 20.0;
-            let track_w = (draw_rect.width() - 40.0).max(10.0);
-            let track_y = draw_rect.bottom() - 4.0;
+            let track_x0 = draw_rect.left() + 18.0;
+            let track_w = (draw_rect.width() - 36.0).max(10.0);
+            let track_y = draw_rect.bottom() - 3.5;
             p.line_segment(
                 [
                     egui::pos2(track_x0, track_y),
                     egui::pos2(track_x0 + track_w * progress_left, track_y),
                 ],
-                Stroke::new(2.0, multiply_alpha(with_alpha(accent, 195), alpha)),
+                Stroke::new(2.0, multiply_alpha(with_alpha(accent, 190), alpha)),
             );
         });
 }
 
-/// Centered frosted glass confirmation modal scaling smoothly from `0.92 -> 1.0`.
+/// Centered responsive flat-glass confirmation modal with Escape and backdrop-click dismiss.
 /// Returns `Some(true)` to confirm, `Some(false)` to cancel, `None` while undecided.
 pub fn glass_confirm_modal(
     ctx: &egui::Context,
@@ -1308,8 +1338,12 @@ pub fn glass_confirm_modal(
 
     let screen = ctx.content_rect();
     let eased = ease_out_cubic(t);
+    let mut result = None;
 
-    // Dimmed backdrop covering the window
+    if open && ctx.input(|i| i.key_pressed(Key::Escape)) {
+        result = Some(false);
+    }
+
     egui::Area::new(egui::Id::unique("winux_modal_backdrop"))
         .order(egui::Order::Middle)
         .fixed_pos(screen.min)
@@ -1318,65 +1352,81 @@ pub fn glass_confirm_modal(
             ui.painter().rect_filled(
                 rect,
                 CornerRadius::ZERO,
-                Color32::from_rgba_unmultiplied(4, 6, 12, (165.0 * eased) as u8),
+                Color32::from_rgba_unmultiplied(4, 6, 12, (168.0 * eased) as u8),
             );
-            let _ = resp;
+            if open && resp.clicked() {
+                result = Some(false);
+            }
         });
 
-    let mut result = None;
+    let card_w = (screen.width() - 48.0).clamp(260.0, 396.0);
     egui::Area::new(egui::Id::unique("winux_modal_card"))
         .order(egui::Order::Foreground)
-        .anchor(Align2::CENTER_CENTER, [0.0, (1.0 - eased) * 14.0])
+        .anchor(Align2::CENTER_CENTER, [0.0, (1.0 - eased) * 12.0])
         .show(ctx, |ui| {
             ui.set_opacity(eased);
             let frame = Frame::new()
                 .fill(multiply_alpha(GLASS_MODAL_FILL, eased))
                 .stroke(Stroke::new(1.0, multiply_alpha(GLASS_BORDER_HOVER, eased)))
-                .corner_radius(CornerRadius::same(18))
+                .corner_radius(CornerRadius::same(16))
                 .shadow(Shadow {
                     offset: [0, 14],
-                    blur: 32,
+                    blur: 28,
                     spread: 0,
-                    color: Color32::from_rgba_unmultiplied(0, 0, 0, (165.0 * eased) as u8),
+                    color: Color32::from_rgba_unmultiplied(0, 0, 0, (148.0 * eased) as u8),
                 })
                 .inner_margin(Margin::same(22));
 
-            let shown = frame.show(ui, |ui| {
-                ui.set_width(390.0);
-                ui.label(
-                    egui::RichText::new("Restaurar Windows original")
-                        .size(17.0)
-                        .strong()
-                        .color(TEXT_PRIMARY),
-                );
-                ui.add_space(6.0);
+            frame.show(ui, |ui| {
+                ui.set_width((card_w - 44.0).max(200.0));
+                ui.horizontal(|ui| {
+                    let (badge, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
+                    ui.painter().circle_filled(
+                        badge.center(),
+                        15.0,
+                        multiply_alpha(with_alpha(DANGER_RED, 34), eased),
+                    );
+                    ui.painter().circle_stroke(
+                        badge.center(),
+                        15.0,
+                        Stroke::new(1.0, multiply_alpha(with_alpha(DANGER_RED, 95), eased)),
+                    );
+                    paint_icon(
+                        ui.painter(),
+                        Icon::Warning,
+                        badge.center(),
+                        15.0,
+                        multiply_alpha(DANGER_RED, eased),
+                    );
+                    ui.add_space(4.0);
+                    ui.label(
+                        egui::RichText::new("Restaurar Windows original")
+                            .size(16.0)
+                            .strong()
+                            .color(TEXT_PRIMARY),
+                    );
+                });
+                ui.add_space(8.0);
                 ui.label(
                     egui::RichText::new(
                         "¿Deseas restaurar la barra de tareas, bordes de ventana y desactivar los extras de Linux? Tu configuración guardada permanecerá segura.",
                     )
-                    .size(12.8)
+                    .size(12.5)
                     .color(TEXT_MUTED),
                 );
                 ui.add_space(16.0);
-                ui.horizontal(|ui| {
-                    if danger_button(ui, motion, "Sí, restaurar todo", false).clicked() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
+                    if danger_button_icon(ui, motion, Icon::Restore, "Sí, restaurar todo", false)
+                        .clicked()
+                    {
                         result = Some(true);
                     }
-                    ui.add_space(4.0);
                     if glass_button(ui, motion, "Cancelar", accent, false).clicked() {
                         result = Some(false);
                     }
                 });
             });
-
-            if ui.is_rect_visible(shown.response.rect) {
-                let r = shown.response.rect;
-                let y = r.top() + 1.0;
-                ui.painter().line_segment(
-                    [egui::pos2(r.left() + 16.0, y), egui::pos2(r.right() - 16.0, y)],
-                    Stroke::new(1.0, multiply_alpha(GLASS_SPECULAR_TOP, eased)),
-                );
-            }
         });
 
     result

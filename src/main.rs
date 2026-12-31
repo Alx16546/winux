@@ -48,8 +48,8 @@ impl PreviewChoice {
 #[derive(Debug, Parser)]
 #[command(
     name = "Winux",
-    version = "1.3.0",
-    about = "Winux v1.3 (Flat Glass + Apple Motion): personalización para Windows con detalles de Linux."
+    version = "1.3.1",
+    about = "Winux v1.3.1 (Flat Glass + Apple Motion): personalización para Windows con detalles de Linux."
 )]
 struct Cli {
     /// Reproduce directamente una animación de apagado en modo vista previa segura.
@@ -72,13 +72,13 @@ struct Cli {
     #[arg(long)]
     simulate: bool,
 
-    /// Ejecuta un benchmark de la UI v1.3 (meta 30+ FPS) y del motor multicore Rust.
+    /// Ejecuta un benchmark de la UI v1.3.1 (meta 30+ FPS) y del motor multicore Rust.
     #[arg(long)]
     benchmark: bool,
 }
 
 fn run_ui_benchmark() {
-    println!("Winux v1.3.0 — Benchmark UI (Flat Glass + Apple Motion) @ 1120x740");
+    println!("Winux v1.3.1 — Benchmark UI (Flat Glass + Apple Motion) @ 1040x680");
     let ctx = egui::Context::default();
     let mut cfg = WinuxConfig::default();
     apply_winux_theme(&ctx, &cfg.system.accent_color);
@@ -87,7 +87,7 @@ fn run_ui_benchmark() {
     let raw_input = || egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
             egui::Pos2::ZERO,
-            egui::vec2(1120.0, 740.0),
+            egui::vec2(1040.0, 680.0),
         )),
         ..Default::default()
     };
@@ -124,7 +124,7 @@ fn run_ui_benchmark() {
 fn run_benchmark() {
     run_ui_benchmark();
 
-    println!("Winux v1.3.0 — Benchmark CPU Multicore (Rayon) @ 640x360");
+    println!("Winux v1.3.1 — Benchmark CPU Multicore (Rayon) @ 640x360");
     println!("(Nota: En modo GPU WGSL nativo los efectos corren en la GPU a 60–240+ FPS)");
     let desktop = build_simulated_desktop(1280, 720);
     let mut renderer = CpuEffectRenderer::new(
@@ -207,9 +207,9 @@ fn main() -> eframe::Result<()> {
 
     let start_visible = matches!(mode, LaunchMode::Normal { minimized: false });
     let viewport = ViewportBuilder::default()
-        .with_title("Winux v1.3 — Centro de Control")
-        .with_inner_size([1120.0, 740.0])
-        .with_min_inner_size([920.0, 600.0])
+        .with_title(winux::ui::app::CONTROL_CENTER_TITLE)
+        .with_inner_size([1040.0, 680.0])
+        .with_min_inner_size([700.0, 480.0])
         .with_transparent(true)
         .with_visible(start_visible)
         .with_icon(Arc::new(icon_data));

@@ -1,9 +1,12 @@
 use crate::core::math_eval::safe_eval_math;
 use crate::platform::{AppEntry, PlatformBackend};
-use crate::ui::theme::{hex_to_color32, with_alpha, TEXT_MUTED, TEXT_PRIMARY};
+use crate::ui::icons::{paint_icon, Icon};
+use crate::ui::theme::{
+    hex_to_color32, with_alpha, GLASS_BORDER, GLASS_BORDER_HOVER, TEXT_MUTED, TEXT_PRIMARY,
+};
 use eframe::egui::{
-    self, Color32, CornerRadius, Frame, Key, Margin, Stroke, ViewportBuilder, ViewportId,
-    WindowLevel,
+    self, Color32, CornerRadius, Frame, Key, Margin, Sense, Stroke, Vec2, ViewportBuilder,
+    ViewportId, WindowLevel,
 };
 use std::process::Command;
 
@@ -144,12 +147,16 @@ pub struct RofiState {
     pub selected: usize,
     pub request_focus: bool,
     pub apps: Vec<AppEntry>,
+    last_query: Option<String>,
+    cached_items: Vec<LauncherItem>,
 }
 
 impl RofiState {
     pub fn open(&mut self, backend: &dyn PlatformBackend) {
         self.apps = backend.list_installed_apps();
         self.query.clear();
+        self.last_query = None;
+        self.cached_items.clear();
         self.selected = 0;
         self.visible = true;
         self.request_focus = true;
@@ -157,6 +164,14 @@ impl RofiState {
 
     pub fn close(&mut self) {
         self.visible = false;
+    }
+
+    fn items(&mut self) -> &[LauncherItem] {
+        if self.last_query.as_deref() != Some(self.query.as_str()) {
+            self.cached_items = query_items(&self.query, &self.apps);
+            self.last_query = Some(self.query.clone());
+        }
+        &self.cached_items
     }
 }
 
@@ -170,10 +185,10 @@ pub fn show_rofi(
     if !state.visible {
         return None;
     }
-    let w = 640.0;
-    let h = 420.0;
-    let x = ((screen_size.0.max(640.0) - w) * 0.5).max(0.0);
-    let y = (screen_size.1.max(480.0) * 0.22).max(20.0);
+    let w = (screen_size.0 - 48.0).clamp(340.0, 620.0);
+    let h = (screen_size.1 - 80.0).clamp(260.0, 420.0);
+    let x = ((screen_size.0.max(w) - w) * 0.5).max(0.0);
+    let y = (screen_size.1.max(h) * 0.20).max(20.0);
 
     let builder = ViewportBuilder::default()
         .with_title("Winux Rofi")
@@ -196,96 +211,122 @@ pub fn show_rofi(
             return;
         }
 
-        let items = query_items(&state.query, &state.apps);
-        if !items.is_empty() && state.selected >= items.len() {
-            state.selected = items.len() - 1;
+        let item_count = state.items().len();
+        if item_count > 0 && state.selected >= item_count {
+            state.selected = item_count - 1;
         }
 
-        if ui.input(|i| i.key_pressed(Key::ArrowDown)) && state.selected + 1 < items.len() {
+        if ui.input(|i| i.key_pressed(Key::ArrowDown)) && state.selected + 1 < item_count {
             state.selected += 1;
         }
         if ui.input(|i| i.key_pressed(Key::ArrowUp)) && state.selected > 0 {
             state.selected -= 1;
         }
+        let selected = state.selected;
         if ui.input(|i| i.key_pressed(Key::Enter))
-            && let Some(item) = items.get(state.selected)
+            && let Some(item) = state.items().get(selected)
             && !item.payload.is_empty()
         {
             activate_entry = Some(item.clone());
         }
 
         let outer = Frame::new()
-            .fill(Color32::from_rgba_unmultiplied(13, 16, 27, 244))
-            .stroke(Stroke::new(1.8, with_alpha(accent, 180)))
-            .corner_radius(CornerRadius::same(18))
-            .inner_margin(Margin::same(18));
+            .fill(Color32::from_rgba_unmultiplied(15, 17, 24, 246))
+            .stroke(Stroke::new(1.0, GLASS_BORDER_HOVER))
+            .corner_radius(CornerRadius::same(16))
+            .inner_margin(Margin::same(16));
 
         egui::CentralPanel::default()
             .frame(outer)
             .show(ui, |ui| {
                 let input_frame = Frame::new()
-                    .fill(Color32::from_rgba_unmultiplied(24, 28, 46, 245))
-                    .stroke(Stroke::new(1.5, with_alpha(accent, 175)))
-                    .corner_radius(CornerRadius::same(12))
+                    .fill(Color32::from_rgba_unmultiplied(255, 255, 255, 12))
+                    .stroke(Stroke::new(1.0, GLASS_BORDER))
+                    .corner_radius(CornerRadius::same(10))
                     .inner_margin(Margin::symmetric(12, 8));
                 input_frame.show(ui, |ui| {
-                    let te = egui::TextEdit::singleline(&mut state.query)
-                        .hint_text("Buscar app, '= 24*7' calculadora, '> cmd' o ':supernova'...")
-                        .frame(egui::Frame::NONE)
-                        .font(egui::FontId::proportional(15.0))
-                        .desired_width(f32::INFINITY);
-                    let resp = ui.add(te);
-                    if state.request_focus {
-                        resp.request_focus();
-                        state.request_focus = false;
-                    }
-                    if resp.changed() {
-                        state.selected = 0;
-                    }
+                    ui.horizontal(|ui| {
+                        let (icon_box, _) =
+                            ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+                        paint_icon(
+                            ui.painter(),
+                            Icon::Launcher,
+                            icon_box.center(),
+                            14.5,
+                            TEXT_MUTED,
+                        );
+                        let te = egui::TextEdit::singleline(&mut state.query)
+                            .hint_text("Buscar app, '= 24*7' calculadora, '> cmd' o ':supernova'...")
+                            .frame(egui::Frame::NONE)
+                            .font(egui::FontId::proportional(14.0))
+                            .desired_width(f32::INFINITY);
+                        let resp = ui.add(te);
+                        if state.request_focus {
+                            resp.request_focus();
+                            state.request_focus = false;
+                        }
+                        if resp.changed() {
+                            state.selected = 0;
+                        }
+                    });
                 });
 
                 ui.add_space(10.0);
 
+                // Ensure cache matches any query edit from TextEdit above
+                let _ = state.items();
+                let selected_idx = state.selected;
+                let mut new_selected: Option<usize> = None;
+
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        for (idx, item) in items.iter().enumerate() {
-                            let tag = match item.kind {
-                                LauncherItemKind::App => "▣",
-                                LauncherItemKind::Command => "✦",
-                                LauncherItemKind::Calc => "∑",
-                                LauncherItemKind::Shell => "❯",
+                        for (idx, item) in state.cached_items.iter().enumerate() {
+                            let icon = match item.kind {
+                                LauncherItemKind::App => Icon::AppGrid,
+                                LauncherItemKind::Command => Icon::Effects,
+                                LauncherItemKind::Calc => Icon::Calc,
+                                LauncherItemKind::Shell => Icon::Terminal,
                             };
-                            let selected = idx == state.selected;
+                            let selected = idx == selected_idx;
                             let row_frame = Frame::new()
                                 .fill(if selected {
-                                    with_alpha(accent, 118)
+                                    with_alpha(accent, 96)
                                 } else {
                                     Color32::TRANSPARENT
                                 })
-                                .corner_radius(CornerRadius::same(10))
-                                .inner_margin(Margin::symmetric(12, 9));
+                                .corner_radius(CornerRadius::same(9))
+                                .inner_margin(Margin::symmetric(10, 8));
                             let resp = row_frame
                                 .show(ui, |ui| {
                                     ui.set_min_width(ui.available_width());
                                     ui.horizontal(|ui| {
-                                        ui.label(
-                                            egui::RichText::new(tag)
-                                                .size(13.0)
-                                                .color(if selected { Color32::WHITE } else { accent }),
+                                        let (icon_box, _) = ui.allocate_exact_size(
+                                            Vec2::splat(18.0),
+                                            Sense::hover(),
                                         );
-                                        ui.label(
-                                            egui::RichText::new(&item.label)
-                                                .size(13.5)
-                                                .color(if selected {
-                                                    Color32::WHITE
-                                                } else {
-                                                    TEXT_PRIMARY
-                                                }),
+                                        paint_icon(
+                                            ui.painter(),
+                                            icon,
+                                            icon_box.center(),
+                                            14.0,
+                                            if selected { Color32::WHITE } else { accent },
+                                        );
+                                        ui.add(
+                                            egui::Label::new(
+                                                egui::RichText::new(&item.label).size(13.0).color(
+                                                    if selected {
+                                                        Color32::WHITE
+                                                    } else {
+                                                        TEXT_PRIMARY
+                                                    },
+                                                ),
+                                            )
+                                            .truncate(),
                                         );
                                         ui.label(
                                             egui::RichText::new(format!("({})", item.sub))
-                                                .size(11.5)
+                                                .size(11.0)
                                                 .color(if selected {
                                                     Color32::from_rgb(0xe2, 0xe8, 0xf0)
                                                 } else {
@@ -295,14 +336,18 @@ pub fn show_rofi(
                                     });
                                 })
                                 .response
-                                .interact(egui::Sense::click());
+                                .interact(Sense::click());
                             if resp.clicked() && !item.payload.is_empty() {
                                 activate_entry = Some(item.clone());
                             } else if resp.hovered() {
-                                state.selected = idx;
+                                new_selected = Some(idx);
                             }
                         }
                     });
+
+                if let Some(idx) = new_selected {
+                    state.selected = idx;
+                }
             });
     });
 

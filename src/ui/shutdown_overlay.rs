@@ -164,7 +164,9 @@ pub fn show_shutdown_overlay(
     // Request continuous repaint for silky 60–240+ FPS animation
     ctx.request_repaint();
 
-    // Blank secondary monitors
+    let ppp = ctx.pixels_per_point().max(1.0);
+
+    // Blank secondary monitors using logical coordinates (PerMonitorV2 returns physical pixels).
     for (idx, mon) in overlay.monitors.iter().enumerate() {
         if mon.is_primary {
             continue;
@@ -175,8 +177,11 @@ pub fn show_shutdown_overlay(
             .with_taskbar(false)
             .with_resizable(false)
             .with_window_level(WindowLevel::AlwaysOnTop)
-            .with_position([mon.x as f32, mon.y as f32])
-            .with_inner_size([mon.width.max(64) as f32, mon.height.max(64) as f32]);
+            .with_position([mon.x as f32 / ppp, mon.y as f32 / ppp])
+            .with_inner_size([
+                (mon.width.max(64) as f32 / ppp).max(64.0),
+                (mon.height.max(64) as f32 / ppp).max(64.0),
+            ]);
         ctx.show_viewport_immediate(sec_id, sec_builder, |ui, _class| {
             egui::CentralPanel::default()
                 .frame(Frame::new().fill(Color32::BLACK))
@@ -192,10 +197,10 @@ pub fn show_shutdown_overlay(
         .with_resizable(false)
         .with_fullscreen(true)
         .with_window_level(WindowLevel::AlwaysOnTop)
-        .with_position([overlay.primary.x as f32, overlay.primary.y as f32])
+        .with_position([overlay.primary.x as f32 / ppp, overlay.primary.y as f32 / ppp])
         .with_inner_size([
-            overlay.primary.width.max(640) as f32,
-            overlay.primary.height.max(360) as f32,
+            (overlay.primary.width.max(640) as f32 / ppp).max(320.0),
+            (overlay.primary.height.max(360) as f32 / ppp).max(200.0),
         ]);
 
     let mut cancelled = false;

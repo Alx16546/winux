@@ -222,10 +222,12 @@ impl Drop for EnforcementWorker {
     }
 }
 
+pub const CONTROL_CENTER_TITLE: &str = "Winux v1.3.1 — Centro de Control";
+
 #[cfg(target_os = "windows")]
 fn apply_dark_titlebar_if_windows(backend: &dyn PlatformBackend) {
     const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
-    if let Some(hwnd) = backend.find_window_by_title("Winux v1.3 — Centro de Control") {
+    if let Some(hwnd) = backend.find_window_by_title(CONTROL_CENTER_TITLE) {
         let dark: u32 = 1;
         unsafe {
             windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(
@@ -310,7 +312,7 @@ mod tray_mod {
         }));
 
         let tray = TrayIconBuilder::new()
-            .with_tooltip("Winux v1.3 — Flat Glass & Apple Motion")
+            .with_tooltip("Winux v1.3.1 — Flat Glass & Apple Motion")
             .with_menu(Box::new(menu))
             .with_icon(icon)
             .build()
@@ -501,10 +503,10 @@ impl WinuxApp {
         self.cached_screen_size
     }
 
-    fn sync_appbar(&mut self) {
+    fn sync_appbar(&mut self, ppp: f32) {
         if self.config.top_bar.enabled && self.config.top_bar.reserve_screen_space {
             let desired_edge = self.config.top_bar.position.as_str();
-            let desired_h = self.config.top_bar.height + 6;
+            let desired_h = ((self.config.top_bar.height + 6) as f32 * ppp.max(1.0)).round() as i32;
             let already_synced = self.last_appbar_state.as_ref().is_some_and(|(h, e, ht)| {
                 self.appbar_hwnd == Some(*h) && e == desired_edge && *ht == desired_h
             });
@@ -581,7 +583,7 @@ impl WinuxApp {
         self.stats
             .set_active(self.config.top_bar.enabled || self.config.linux_details.winuxfetch_enabled);
         self.apply_startup_registry_if_dirty();
-        self.sync_appbar();
+        self.sync_appbar(ctx.pixels_per_point().max(1.0));
     }
 
     fn apply_preset(&mut self, ctx: &egui::Context, key: &str) {
@@ -670,10 +672,11 @@ impl WinuxApp {
                     }
                     HotkeyEvent::Tile(dir) => {
                         if self.config.linux_details.tiling_enabled {
+                            let ppp = ctx.pixels_per_point().max(1.0);
                             let top_h = if self.config.top_bar.enabled
                                 && !self.config.top_bar.reserve_screen_space
                             {
-                                self.config.top_bar.height + 6
+                                ((self.config.top_bar.height + 6) as f32 * ppp).round() as i32
                             } else {
                                 0
                             };
@@ -801,7 +804,9 @@ impl eframe::App for WinuxApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        let screen_size = self.primary_screen_size(false);
+        let ppp = ctx.pixels_per_point().max(1.0);
+        let phys_screen = self.primary_screen_size(false);
+        let logical_screen = (phys_screen.0 / ppp, phys_screen.1 / ppp);
 
         // Main Control Center window (when visible)
         if self.control_center_visible {
@@ -905,7 +910,7 @@ impl eframe::App for WinuxApp {
                     &snap,
                     &active_title,
                     &mut self.workspace,
-                    screen_size,
+                    logical_screen,
                 );
                 if tb_actions.launcher_clicked {
                     self.rofi.open(self.backend.as_ref());
@@ -915,7 +920,7 @@ impl eframe::App for WinuxApp {
                     let anim = self.config.shutdown_fx.animation.clone();
                     self.power_menu.open(anim);
                 }
-                self.sync_appbar();
+                self.sync_appbar(ppp);
             }
 
             if self.config.linux_details.winuxfetch_enabled {
@@ -926,7 +931,7 @@ impl eframe::App for WinuxApp {
                     &self.config.system.accent_color,
                     self.stats.static_info(),
                     &snap,
-                    screen_size,
+                    logical_screen,
                 );
             }
         }
@@ -937,13 +942,13 @@ impl eframe::App for WinuxApp {
             &mut self.rofi,
             self.backend.as_ref(),
             &self.config.system.accent_color,
-            screen_size,
+            logical_screen,
         ) {
             self.handle_rofi_command(&ctx, &cmd);
         }
 
         // Power Menu Overlay
-        if let Some((action, anim)) = show_power_menu(&ctx, &mut self.power_menu, screen_size) {
+        if let Some((action, anim)) = show_power_menu(&ctx, &mut self.power_menu, logical_screen) {
             let quit_after = self.quit_when_overlay_done;
             self.run_power_sequence(action, &anim, quit_after);
         }

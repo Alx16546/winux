@@ -12,10 +12,14 @@ pub const ACCENT_ENABLE_BLURBEHIND: i32 = 3;
 pub const ACCENT_ENABLE_ACRYLICBLURBEHIND: i32 = 4;
 
 // DWM window attributes (Windows 11 build 22000+)
+pub const DWMWA_NCRENDERING_POLICY: u32 = 2;
 pub const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
 pub const DWMWA_BORDER_COLOR: u32 = 34;
 pub const DWMWA_COLOR_DEFAULT: u32 = 0xFFFF_FFFF;
 pub const DWMWA_COLOR_NONE: u32 = 0xFFFF_FFFE;
+
+pub const DWMNCRP_USEWINDOWSTYLE: u32 = 0;
+pub const DWMNCRP_DISABLED: u32 = 1;
 
 pub const DWMWCP_DEFAULT: u32 = 0;
 pub const DWMWCP_DONOTROUND: u32 = 1;
@@ -43,8 +47,11 @@ pub const LWA_ALPHA: u32 = 0x0000_0002;
 pub const SW_HIDE: i32 = 0;
 pub const SW_SHOW: i32 = 5;
 pub const SW_RESTORE: i32 = 9;
+pub const SWP_NOSIZE: u32 = 0x0001;
+pub const SWP_NOMOVE: u32 = 0x0002;
 pub const SWP_NOZORDER: u32 = 0x0004;
 pub const SWP_NOACTIVATE: u32 = 0x0010;
+pub const SWP_FRAMECHANGED: u32 = 0x0020;
 
 pub const SPI_GETWORKAREA: u32 = 0x0030;
 pub const EWX_LOGOFF: u32 = 0x0000_0000;
@@ -106,6 +113,18 @@ pub fn corner_preference_code(corners: &str) -> u32 {
         "round_small" => DWMWCP_ROUNDSMALL,
         _ => DWMWCP_DEFAULT,
     }
+}
+
+/// Returns true only when the taskbar should be clipped as a rounded floating dock.
+/// Expands cleanly back to full width when `dynamic_on_maximize && has_maximized_window`.
+pub fn should_apply_floating_dock(
+    config: &crate::config::TaskbarConfig,
+    has_maximized_window: bool,
+) -> bool {
+    config.enabled
+        && config.floating_dock
+        && !(config.dynamic_on_maximize && has_maximized_window)
+        && (config.dock_margin_percent > 0 || config.dock_corner_radius > 0)
 }
 
 /// Converts `#RRGGBB` + alpha (`0..=255`) into Win32 `0xAABBGGRR`.

@@ -1,6 +1,6 @@
 use crate::config::LinuxDetailsConfig;
 use crate::core::system_stats::{StaticSystemInfo, SystemSnapshot};
-use crate::ui::theme::{hex_to_color32, with_alpha, TEXT_PRIMARY};
+use crate::ui::theme::{hex_to_color32, TEXT_PRIMARY};
 use eframe::egui::{
     self, Color32, CornerRadius, Frame, Margin, Stroke, ViewportBuilder, ViewportId, WindowLevel,
 };
@@ -41,17 +41,20 @@ pub fn show_winuxfetch(
     snap: &SystemSnapshot,
     screen_size: (f32, f32),
 ) {
-    let w = 368.0;
-    let h = 198.0;
-    let pad = 22.0;
-    let top_off = 46.0;
-    let (sw, sh) = (screen_size.0.max(640.0), screen_size.1.max(360.0));
+    let (sw, sh) = (screen_size.0.max(400.0), screen_size.1.max(260.0));
+    let w = 368.0f32.min((sw - 24.0).max(260.0));
+    let h = 198.0f32.min((sh - 40.0).max(150.0));
+    let pad = 20.0f32;
+    let top_off = 46.0f32;
 
     let (x, y) = match cfg.winuxfetch_position.as_str() {
-        "top_left" => (pad, top_off),
-        "bottom_left" => (pad, (sh - h - pad).max(16.0)),
-        "bottom_right" => ((sw - w - pad).max(16.0), (sh - h - pad).max(16.0)),
-        _ => ((sw - w - pad).max(16.0), top_off),
+        "top_left" => (pad, top_off.min((sh - h - pad).max(12.0))),
+        "bottom_left" => (pad, (sh - h - pad).max(12.0)),
+        "bottom_right" => ((sw - w - pad).max(12.0), (sh - h - pad).max(12.0)),
+        _ => (
+            (sw - w - pad).max(12.0),
+            top_off.min((sh - h - pad).max(12.0)),
+        ),
     };
 
     let builder = ViewportBuilder::default()
@@ -70,9 +73,9 @@ pub fn show_winuxfetch(
 
     ctx.show_viewport_immediate(viewport_id(), builder, |ui, _class| {
         let frame = Frame::new()
-            .fill(Color32::from_rgba_unmultiplied(12, 15, 25, alpha))
-            .stroke(Stroke::new(1.4, with_alpha(accent, 148)))
-            .corner_radius(CornerRadius::same(14))
+            .fill(Color32::from_rgba_unmultiplied(13, 15, 22, alpha))
+            .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 34)))
+            .corner_radius(CornerRadius::same(13))
             .inner_margin(Margin::symmetric(16, 14));
 
         egui::CentralPanel::default()

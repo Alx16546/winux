@@ -1,21 +1,22 @@
 use crate::config::{cached_presets, WinuxConfig};
 use crate::effects::{AnimationKind, BlackHolePalette};
+use crate::ui::icons::{paint_icon, Icon};
 use crate::ui::motion::{EntranceAnim, MotionEngine, SpringSpec};
 use crate::ui::theme::{
     hex_to_color32, lerp_color, multiply_alpha, tint_glass, with_alpha, AmbientBackdropCache,
     GLASS_BORDER, GLASS_BORDER_HOVER, GLASS_CARD_FILL, GLASS_CARD_HOVER, GLASS_CONTROL_FILL,
-    GLASS_SIDEBAR_FILL, GLASS_SPECULAR_TOP, INFO_CYAN, SUCCESS_GREEN, TEXT_MUTED, TEXT_PRIMARY,
-    WARNING_AMBER,
+    GLASS_SIDEBAR_FILL, INFO_CYAN, SUCCESS_GREEN, TEXT_MUTED, TEXT_PRIMARY, WARNING_AMBER,
 };
 use crate::ui::widgets::{
-    apple_button, color_swatch, danger_button, glass_button, glass_confirm_modal, glass_segmented,
+    color_swatch, danger_button_icon, glass_button_icon, glass_confirm_modal, glass_segmented,
     glass_slider_f32, glass_slider_i32, glass_toast, page_header, paint_glass_surface,
-    preset_card, primary_button, primary_button_full, section_label, setting_card, taskbar_preview,
-    toggle_switch, ButtonSpec, ButtonTone, GlassSurfaceSpec,
+    preset_card, primary_button_icon, section_label, setting_card, taskbar_preview, toggle_switch,
+    GlassSurfaceSpec,
 };
+use eframe::egui::epaint::RectShape;
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, FontId, Frame, Margin, Rect, RichText, Sense, Stroke, Ui,
-    Vec2,
+    self, Align2, Color32, CornerRadius, FontId, Frame, Margin, Rect, RichText, Sense, Shape,
+    Stroke, StrokeKind, TextureId, Ui, Vec2,
 };
 use std::time::Instant;
 
@@ -27,6 +28,10 @@ const QUICK_ACCENTS: [(&str, &str); 6] = [
     ("#ff9f0a", "Ámbar"),
     ("#ff375f", "Rosa"),
 ];
+
+const SB_PAD_X: i8 = 14;
+const SB_PAD_Y: i8 = 16;
+const CONTENT_MAX_W: f32 = 960.0;
 
 #[derive(Debug, Default)]
 pub struct ControlCenterActions {
@@ -56,13 +61,13 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: &'static [(Page, &'static str, &'static str)] = &[
-        (Page::Home, "✦", "Inicio y Perfiles"),
-        (Page::ShutdownFx, "◐", "Apagado FX"),
-        (Page::Taskbar, "▬", "Barra de Tareas"),
-        (Page::TopBar, "▀", "Barra Linux"),
-        (Page::LinuxDetails, "⌘", "Detalles Linux"),
-        (Page::System, "⚙", "Sistema y Atajos"),
+    pub const ALL: &'static [(Page, Icon, &'static str)] = &[
+        (Page::Home, Icon::Home, "Inicio y Perfiles"),
+        (Page::ShutdownFx, Icon::Effects, "Apagado FX"),
+        (Page::Taskbar, Icon::Taskbar, "Barra de Tareas"),
+        (Page::TopBar, Icon::TopBar, "Barra Linux"),
+        (Page::LinuxDetails, Icon::Terminal, "Detalles Linux"),
+        (Page::System, Icon::Settings, "Sistema y Atajos"),
     ];
 
     pub fn index(self) -> usize {
@@ -106,6 +111,8 @@ impl Default for ControlCenterUi {
 impl ControlCenterUi {
     pub fn show_toast(&mut self, msg: impl Into<String>) {
         self.status_toast = Some((msg.into(), Instant::now()));
+        self.motion
+            .reset_spring(egui::Id::unique("winux_toast_enter"), 0.0);
     }
 
     pub fn motion(&self) -> &MotionEngine {
@@ -150,199 +157,218 @@ impl ControlCenterUi {
         let mut actions = ControlCenterActions::default();
         let accent = hex_to_color32(&cfg.system.accent_color);
         let ctx = ui.ctx().clone();
+        let win_w = ui.available_width();
+        let sidebar_w = (win_w * 0.22).clamp(196.0, 232.0);
+        let pad_x: i8 = if win_w < 840.0 { 16 } else { 24 };
 
         self.motion.begin_frame(&ctx);
 
-        // Paint cached 192x128 ambient glass backdrop once (1 quad, 2 triangles) across window.
+        // Paint cached calm Obsidian/Graphite backdrop (single quad, 2 triangles).
         self.backdrop.paint(ui, ui.max_rect(), accent);
 
-        // Frosted Glass Sidebar with sliding macOS selection pill.
+        let wall_tex = if self.page == Page::Taskbar {
+            Some(self.backdrop.preview_texture_id(&ctx, accent))
+        } else {
+            None
+        };
+
+        // Responsive frosted-glass sidebar with exact sliding active pill.
         egui::Panel::left("winux_sidebar")
-            .exact_size(244.0)
+            .exact_size(sidebar_w)
             .resizable(false)
             .frame(
                 Frame::new()
                     .fill(GLASS_SIDEBAR_FILL)
                     .stroke(Stroke::NONE)
-                    .inner_margin(Margin::symmetric(16, 18)),
+                    .inner_margin(Margin::symmetric(SB_PAD_X, SB_PAD_Y)),
             )
             .show(ui, |ui| {
                 let sb_rect = ui.max_rect();
-                // Crisp vertical glass divider on right edge of sidebar.
+                let div_x = sb_rect.right() + SB_PAD_X as f32 - 0.5;
                 ui.painter().line_segment(
                     [
-                        egui::pos2(sb_rect.right() + 15.0, sb_rect.top() - 18.0),
-                        egui::pos2(sb_rect.right() + 15.0, sb_rect.bottom() + 18.0),
+                        egui::pos2(div_x, sb_rect.top() - SB_PAD_Y as f32),
+                        egui::pos2(div_x, sb_rect.bottom() + SB_PAD_Y as f32),
                     ],
                     Stroke::new(1.0, GLASS_BORDER),
                 );
 
-                // Brand header with flat-glass emblem tile
+                // Minimalist Brand header
                 ui.horizontal(|ui| {
-                    let (emblem_rect, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
+                    let (emblem_rect, _) =
+                        ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
                     paint_glass_surface(
                         ui.painter(),
                         emblem_rect,
                         GlassSurfaceSpec {
-                            fill: tint_glass(
-                                Color32::from_rgba_unmultiplied(36, 42, 68, 220),
-                                accent,
-                                0.36,
-                            ),
-                            border: with_alpha(lerp_color(Color32::WHITE, accent, 0.4), 130),
+                            fill: with_alpha(accent, 34),
+                            border: with_alpha(accent, 90),
                             border_width: 1.0,
-                            radius: 11,
-                            specular_alpha: 78,
-                            glow_color: Some(accent),
-                            glow_alpha: 32,
-                            glow_blur: 12.0,
+                            radius: 10,
+                            specular_alpha: 0,
+                            glow_color: None,
+                            glow_alpha: 0,
+                            glow_blur: 0.0,
                         },
                         self.motion.perf_tier(),
                     );
-                    ui.painter().text(
+                    paint_icon(
+                        ui.painter(),
+                        Icon::Brand,
                         emblem_rect.center(),
-                        Align2::CENTER_CENTER,
-                        "❖",
-                        FontId::proportional(19.0),
-                        Color32::WHITE,
+                        18.0,
+                        accent,
                     );
                     ui.add_space(4.0);
                     ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 1.0;
+                        ui.spacing_mut().item_spacing.y = 0.0;
                         ui.label(
                             RichText::new("Winux")
-                                .size(20.0)
+                                .size(19.0)
                                 .strong()
                                 .color(TEXT_PRIMARY),
                         );
                         ui.label(
-                            RichText::new("v1.3 • Flat Glass")
-                                .size(11.0)
-                                .strong()
-                                .color(accent),
+                            RichText::new("v1.3.1 • Flat Glass")
+                                .size(10.5)
+                                .color(TEXT_MUTED),
                         );
                     });
                 });
 
                 ui.add_space(18.0);
 
-                // Sliding active glass pill behind sidebar navigation buttons.
-                let nav_h = 38.0;
-                let nav_gap = 4.0;
-                let nav_step = nav_h + nav_gap;
-                let list_top = ui.cursor().top();
-                let list_w = ui.available_width();
-                let target_slot = self.page.index() as f32;
-                let smooth_slot = self.motion.spring(
-                    egui::Id::unique("winux_sidebar_pill_slot"),
-                    target_slot,
-                    SpringSpec::SMOOTH,
-                );
-                let pill_y = list_top + smooth_slot * nav_step;
-                let pill_rect =
-                    Rect::from_min_size(egui::pos2(ui.cursor().left(), pill_y), Vec2::new(list_w, nav_h));
-                paint_glass_surface(
-                    ui.painter(),
-                    pill_rect,
-                    GlassSurfaceSpec {
-                        fill: tint_glass(
-                            Color32::from_rgba_unmultiplied(46, 54, 82, 185),
-                            accent,
-                            0.24,
-                        ),
-                        border: with_alpha(lerp_color(Color32::WHITE, accent, 0.55), 110),
-                        border_width: 1.0,
-                        radius: 11,
-                        specular_alpha: 64,
-                        glow_color: Some(accent),
-                        glow_alpha: 26,
-                        glow_blur: 10.0,
-                    },
-                    self.motion.perf_tier(),
-                );
-                // Crisp 3px left glowing indicator pill
-                let bar_rect = Rect::from_center_size(
-                    egui::pos2(pill_rect.left() + 4.0, pill_rect.center().y),
-                    Vec2::new(3.0, 18.0),
-                );
-                ui.painter().rect_filled(bar_rect, CornerRadius::same(2), accent);
-
+                // Navigation list with Shape::Noop slot so the active pill tracks exact row_rects.
                 let mut clicked_page: Option<Page> = None;
-                for &(p, icon, label) in Page::ALL {
-                    let (row_rect, resp) =
-                        ui.allocate_exact_size(Vec2::new(list_w, nav_h), Sense::click());
-                    let active = self.page == p;
-                    let anim = self.motion.press_hover(
-                        resp.id,
-                        resp.hovered(),
-                        resp.is_pointer_button_down_on(),
-                        resp.clicked(),
-                    );
-                    let draw_rect = row_rect.scale_from_center(anim.scale);
+                let mut row_rects = [Rect::NOTHING; 6];
+                let list_w = ui.available_width();
+                let nav_h = 36.0;
 
-                    if !active && anim.hover > 0.01 {
-                        ui.painter().rect_filled(
-                            draw_rect,
-                            CornerRadius::same(11),
-                            Color32::from_rgba_unmultiplied(
-                                255,
-                                255,
-                                255,
-                                (14.0 * anim.hover) as u8,
-                            ),
+                ui.scope(|ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    let pill_slot = ui.painter().add(Shape::Noop);
+
+                    for (idx, &(p, icon, label)) in Page::ALL.iter().enumerate() {
+                        let (row_rect, resp) =
+                            ui.allocate_exact_size(Vec2::new(list_w, nav_h), Sense::click());
+                        row_rects[idx] = row_rect;
+
+                        let active = self.page == p;
+                        let anim = self.motion.press_hover(
+                            resp.id,
+                            resp.hovered(),
+                            resp.is_pointer_button_down_on(),
+                            resp.clicked(),
                         );
+                        let draw_rect = row_rect.scale_from_center(anim.scale);
+
+                        if !active && anim.hover > 0.01 {
+                            ui.painter().rect_filled(
+                                draw_rect,
+                                CornerRadius::same(10),
+                                Color32::from_rgba_unmultiplied(
+                                    255,
+                                    255,
+                                    255,
+                                    (12.0 * anim.hover) as u8,
+                                ),
+                            );
+                        }
+
+                        let icon_col = if active {
+                            accent
+                        } else {
+                            lerp_color(TEXT_MUTED, TEXT_PRIMARY, anim.hover * 0.85)
+                        };
+                        let txt_col = if active {
+                            TEXT_PRIMARY
+                        } else {
+                            lerp_color(Color32::from_rgb(0xb2, 0xbc, 0xd0), TEXT_PRIMARY, anim.hover)
+                        };
+
+                        paint_icon(
+                            ui.painter(),
+                            icon,
+                            egui::pos2(draw_rect.left() + 19.0, draw_rect.center().y),
+                            15.0,
+                            icon_col,
+                        );
+                        ui.painter().text(
+                            egui::pos2(draw_rect.left() + 36.0, draw_rect.center().y),
+                            Align2::LEFT_CENTER,
+                            label,
+                            FontId::proportional(12.8),
+                            txt_col,
+                        );
+
+                        if resp.clicked() {
+                            clicked_page = Some(p);
+                        }
                     }
 
-                    let icon_col = if active {
-                        accent
-                    } else {
-                        lerp_color(TEXT_MUTED, TEXT_PRIMARY, anim.hover * 0.8)
-                    };
-                    let txt_col = if active {
-                        Color32::WHITE
-                    } else {
-                        lerp_color(Color32::from_rgb(0xad, 0xb8, 0xd8), TEXT_PRIMARY, anim.hover)
-                    };
+                    let first_top = row_rects[0].top();
+                    let last_top = row_rects[Page::ALL.len() - 1].top();
+                    let target_y = row_rects[self.page.index()].top();
+                    let smooth_y = self
+                        .motion
+                        .spring_from(
+                            egui::Id::unique("winux_sidebar_pill_y"),
+                            target_y,
+                            target_y,
+                            SpringSpec::SMOOTH,
+                        )
+                        .clamp(first_top, last_top);
 
-                    ui.painter().text(
-                        egui::pos2(draw_rect.left() + 20.0, draw_rect.center().y),
-                        Align2::CENTER_CENTER,
-                        icon,
-                        FontId::proportional(13.5),
-                        icon_col,
+                    let pill_rect = Rect::from_min_size(
+                        egui::pos2(row_rects[0].left(), smooth_y),
+                        Vec2::new(list_w, nav_h),
                     );
-                    ui.painter().text(
-                        egui::pos2(draw_rect.left() + 36.0, draw_rect.center().y),
-                        Align2::LEFT_CENTER,
-                        label,
-                        FontId::proportional(13.0),
-                        txt_col,
+                    let bar_rect = Rect::from_center_size(
+                        egui::pos2(pill_rect.left() + 3.0, pill_rect.center().y),
+                        Vec2::new(2.5, 16.0),
                     );
 
-                    if resp.clicked() {
-                        clicked_page = Some(p);
-                    }
-                    ui.add_space(nav_gap);
-                }
+                    let pill_shapes = vec![
+                        Shape::from(RectShape::new(
+                            pill_rect,
+                            CornerRadius::same(10),
+                            tint_glass(
+                                Color32::from_rgba_unmultiplied(255, 255, 255, 20),
+                                accent,
+                                0.16,
+                            ),
+                            Stroke::new(1.0, GLASS_BORDER_HOVER),
+                            StrokeKind::Inside,
+                        )),
+                        Shape::from(RectShape::filled(
+                            bar_rect,
+                            CornerRadius::same(2),
+                            accent,
+                        )),
+                    ];
+                    ui.painter().set(pill_slot, Shape::Vec(pill_shapes));
+                });
 
                 if let Some(next) = clicked_page {
                     self.set_page(next);
                 }
 
-                // Bottom frosted action dock
+                // Bottom flat-glass action dock
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
                     let tier_label = self.motion.perf_tier().label();
-                    let status_rect =
-                        ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::hover()).0;
+                    let (status_rect, status_resp) = ui.allocate_exact_size(
+                        Vec2::new(ui.available_width(), 28.0),
+                        Sense::hover(),
+                    );
                     paint_glass_surface(
                         ui.painter(),
                         status_rect,
                         GlassSurfaceSpec {
                             fill: GLASS_CONTROL_FILL,
-                            border: with_alpha(accent, 95),
+                            border: GLASS_BORDER,
                             border_width: 1.0,
-                            radius: 10,
-                            specular_alpha: 28,
+                            radius: 9,
+                            specular_alpha: 0,
                             glow_color: None,
                             glow_alpha: 0,
                             glow_blur: 0.0,
@@ -350,37 +376,38 @@ impl ControlCenterUi {
                         self.motion.perf_tier(),
                     );
                     ui.painter().circle_filled(
-                        egui::pos2(status_rect.left() + 13.0, status_rect.center().y),
-                        3.5,
+                        egui::pos2(status_rect.left() + 12.0, status_rect.center().y),
+                        3.2,
                         SUCCESS_GREEN,
                     );
-                    ui.painter().text(
-                        egui::pos2(status_rect.left() + 23.0, status_rect.center().y),
+                    let status_clip =
+                        ui.painter()
+                            .with_clip_rect(status_rect.shrink2(Vec2::new(22.0, 2.0)));
+                    status_clip.text(
+                        egui::pos2(status_rect.left() + 21.0, status_rect.center().y),
                         Align2::LEFT_CENTER,
-                        if self.motion.has_active_animations() {
-                            tier_label
-                        } else {
-                            platform_summary
-                        },
-                        FontId::proportional(10.8),
-                        TEXT_PRIMARY,
+                        tier_label,
+                        FontId::proportional(10.4),
+                        TEXT_MUTED,
                     );
                     if self.motion.has_active_animations() {
-                        let fps_lbl = format!("{:.0} FPS", self.motion.fps_estimate());
+                        let fps_lbl = format!("{:.0}", self.motion.fps_estimate());
                         ui.painter().text(
                             egui::pos2(status_rect.right() - 10.0, status_rect.center().y),
                             Align2::RIGHT_CENTER,
                             fps_lbl,
-                            FontId::monospace(10.0),
+                            FontId::monospace(9.8),
                             INFO_CYAN,
                         );
                     }
+                    let _ = status_resp.on_hover_text(platform_summary);
 
                     ui.add_space(8.0);
-                    if glass_button(
+                    if glass_button_icon(
                         ui,
                         &mut self.motion,
-                        "⏻  Menú de Energía",
+                        Icon::Power,
+                        "Menú de Energía",
                         accent,
                         true,
                     )
@@ -389,11 +416,13 @@ impl ControlCenterUi {
                         actions.open_power_menu = true;
                     }
                     ui.add_space(6.0);
-                    if primary_button_full(
+                    if primary_button_icon(
                         ui,
                         &mut self.motion,
-                        "▶  Probar Agujero Negro",
+                        Icon::Play,
+                        "Probar Agujero Negro",
                         accent,
+                        true,
                     )
                     .clicked()
                     {
@@ -402,26 +431,35 @@ impl ControlCenterUi {
                 });
             });
 
-        // Transparent main content area showing the ambient glass backdrop behind cards.
+        // Responsive centered main content area over the calm Obsidian backdrop.
         egui::CentralPanel::default()
-            .frame(Frame::new().fill(Color32::TRANSPARENT).inner_margin(Margin::symmetric(26, 20)))
+            .frame(
+                Frame::new()
+                    .fill(Color32::TRANSPARENT)
+                    .inner_margin(Margin::symmetric(pad_x, 20)),
+            )
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
-                    .show(ui, |ui| match self.page {
-                        Page::Home => self.render_home(ui, cfg, accent, &mut actions),
-                        Page::ShutdownFx => self.render_shutdown_fx(ui, cfg, accent, &mut actions),
-                        Page::Taskbar => self.render_taskbar(ui, cfg, accent, &mut actions),
-                        Page::TopBar => self.render_topbar(ui, cfg, accent, &mut actions),
-                        Page::LinuxDetails => self.render_linux(ui, cfg, accent, &mut actions),
-                        Page::System => self.render_system(ui, cfg, accent, &mut actions),
+                    .show(ui, |ui| {
+                        let avail = ui.available_width();
+                        if avail > CONTENT_MAX_W {
+                            let side = (avail - CONTENT_MAX_W) * 0.5;
+                            ui.horizontal(|ui| {
+                                ui.add_space(side);
+                                ui.vertical(|ui| {
+                                    ui.set_width(CONTENT_MAX_W);
+                                    self.render_active_page(ui, cfg, accent, wall_tex, &mut actions);
+                                });
+                            });
+                        } else {
+                            self.render_active_page(ui, cfg, accent, wall_tex, &mut actions);
+                        }
                     });
             });
 
-        // Floating Dynamic-Island Toast (never shifts layout).
         glass_toast(&ctx, &mut self.motion, &mut self.status_toast, accent);
 
-        // Frosted Glass Confirmation Modal.
         if let Some(confirmed) =
             glass_confirm_modal(&ctx, &mut self.motion, self.confirm_restore_modal, accent)
         {
@@ -431,10 +469,26 @@ impl ControlCenterUi {
             self.confirm_restore_modal = false;
         }
 
-        // Only request continuous repaint when an animation is actually in flight!
         self.motion.end_frame(&ctx);
-
         actions
+    }
+
+    fn render_active_page(
+        &mut self,
+        ui: &mut Ui,
+        cfg: &mut WinuxConfig,
+        accent: Color32,
+        wall_tex: Option<TextureId>,
+        actions: &mut ControlCenterActions,
+    ) {
+        match self.page {
+            Page::Home => self.render_home(ui, cfg, accent, actions),
+            Page::ShutdownFx => self.render_shutdown_fx(ui, cfg, accent, actions),
+            Page::Taskbar => self.render_taskbar(ui, cfg, accent, wall_tex, actions),
+            Page::TopBar => self.render_topbar(ui, cfg, accent, actions),
+            Page::LinuxDetails => self.render_linux(ui, cfg, accent, actions),
+            Page::System => self.render_system(ui, cfg, accent, actions),
+        }
     }
 
     fn mark_custom(cfg: &mut WinuxConfig, actions: &mut ControlCenterActions) {
@@ -472,40 +526,45 @@ impl ControlCenterUi {
                         entrance.alpha,
                     ),
                     border: multiply_alpha(
-                        lerp_color(GLASS_BORDER, with_alpha(dot_color, 155), anim.hover),
+                        lerp_color(GLASS_BORDER, GLASS_BORDER_HOVER, anim.hover),
                         entrance.alpha,
                     ),
                     border_width: 1.0,
                     radius: 12,
-                    specular_alpha: ((32.0 + 36.0 * anim.hover) * entrance.alpha) as u8,
-                    glow_color: Some(dot_color),
-                    glow_alpha: ((18.0 * anim.hover) * entrance.alpha) as u8,
-                    glow_blur: 10.0,
+                    specular_alpha: 0,
+                    glow_color: None,
+                    glow_alpha: 0,
+                    glow_blur: 0.0,
                 },
                 motion.perf_tier(),
             );
             let p = ui.painter();
             let dot = egui::pos2(draw_rect.left() + 14.0, draw_rect.top() + 18.0);
-            p.circle_filled(dot, 3.6, multiply_alpha(dot_color, entrance.alpha));
-            p.text(
+            p.circle_filled(dot, 3.2, multiply_alpha(dot_color, entrance.alpha));
+
+            let clip = p.with_clip_rect(Rect::from_min_max(
+                draw_rect.left_top() + Vec2::new(0.0, 2.0),
+                draw_rect.right_bottom() - Vec2::new(26.0, 2.0),
+            ));
+            clip.text(
                 egui::pos2(draw_rect.left() + 24.0, draw_rect.top() + 18.0),
                 Align2::LEFT_CENTER,
                 title,
-                FontId::proportional(10.8),
+                FontId::proportional(10.6),
                 multiply_alpha(TEXT_MUTED, entrance.alpha),
             );
-            p.text(
+            clip.text(
                 egui::pos2(draw_rect.left() + 14.0, draw_rect.bottom() - 16.0),
                 Align2::LEFT_CENTER,
                 value,
                 FontId::proportional(13.0),
                 multiply_alpha(TEXT_PRIMARY, entrance.alpha),
             );
-            p.text(
-                egui::pos2(draw_rect.right() - 14.0, draw_rect.center().y),
-                Align2::RIGHT_CENTER,
-                "›",
-                FontId::proportional(18.0),
+            paint_icon(
+                p,
+                Icon::ChevronRight,
+                egui::pos2(draw_rect.right() - 16.0, draw_rect.center().y),
+                12.0,
                 multiply_alpha(lerp_color(TEXT_MUTED, dot_color, anim.hover), entrance.alpha),
             );
         }
@@ -522,34 +581,34 @@ impl ControlCenterUi {
         let e0 = self.card_entrance(0);
         page_header(
             ui,
-            "Bienvenido a Winux v1.3",
-            "Interfaz Flat Glassmorphic con física de resortes estilo Apple y optimización adaptativa 30+ FPS.",
+            "Bienvenido a Winux v1.3.1",
+            "Interfaz Flat Glassmorphism con iconos vectoriales minimalistas y animaciones fluidas.",
             e0,
         );
 
-        // Glass Hero Banner
+        let avail_w = ui.available_width();
         let e1 = self.card_entrance(1);
         let hero_frame = Frame::new()
             .fill(multiply_alpha(
-                tint_glass(Color32::from_rgba_unmultiplied(24, 29, 48, 196), accent, 0.16),
+                tint_glass(GLASS_CARD_FILL, accent, 0.14),
                 e1.alpha,
             ))
             .stroke(Stroke::new(
                 1.0,
-                multiply_alpha(with_alpha(lerp_color(Color32::WHITE, accent, 0.55), 115), e1.alpha),
+                multiply_alpha(GLASS_BORDER_HOVER, e1.alpha),
             ))
-            .corner_radius(CornerRadius::same(16))
-            .inner_margin(Margin::symmetric(22, 18));
+            .corner_radius(CornerRadius::same(14))
+            .inner_margin(Margin::symmetric(20, 18));
 
-        let hero_resp = hero_frame.show(ui, |ui| {
+        hero_frame.show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.set_opacity(e1.alpha);
-            ui.horizontal(|ui| {
+            let stacked = avail_w < 640.0;
+            if stacked {
                 ui.vertical(|ui| {
-                    ui.set_max_width((ui.available_width() - 228.0).max(190.0));
                     ui.label(
                         RichText::new("Diseño Cristal Plano + Animaciones Apple")
-                            .size(17.0)
+                            .size(16.5)
                             .strong()
                             .color(TEXT_PRIMARY),
                     );
@@ -557,47 +616,123 @@ impl ControlCenterUi {
                     ui.label(
                         RichText::new(
                             "Cada botón, interruptor y tarjeta responde con escala elástica 0.97 al pulsar \
-                             y físicas de resorte fluidas. Optimizado para mantener 30+ FPS en cualquier PC \
-                             sin alterar tus transformaciones de Windows.",
+                             y físicas de resorte fluidas. Optimizado para mantener 30+ FPS en cualquier PC.",
                         )
-                        .size(12.5)
-                        .color(Color32::from_rgb(0xc8, 0xd2, 0xe8)),
+                        .size(12.3)
+                        .color(TEXT_MUTED),
                     );
+                    ui.add_space(12.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
+                        if primary_button_icon(
+                            ui,
+                            &mut self.motion,
+                            Icon::Play,
+                            "Agujero Negro",
+                            accent,
+                            false,
+                        )
+                        .clicked()
+                        {
+                            actions.preview_animation = Some("black_hole".to_string());
+                        }
+                        if glass_button_icon(
+                            ui,
+                            &mut self.motion,
+                            Icon::Effects,
+                            "Supernova",
+                            accent,
+                            false,
+                        )
+                        .clicked()
+                        {
+                            actions.preview_animation = Some("supernova".to_string());
+                        }
+                        if glass_button_icon(
+                            ui,
+                            &mut self.motion,
+                            Icon::Power,
+                            "Energía",
+                            accent,
+                            false,
+                        )
+                        .clicked()
+                        {
+                            actions.open_power_menu = true;
+                        }
+                    });
                 });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            } else {
+                ui.horizontal(|ui| {
                     ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 7.0;
-                        let mut b1 = ButtonSpec::new("▶  Probar Agujero Negro", ButtonTone::Primary, accent);
-                        b1.min_height = 35.0;
-                        b1.full_width = false;
-                        ui.allocate_ui(Vec2::new(206.0, 35.0), |ui| {
-                            b1.full_width = true;
-                            if apple_button(ui, &mut self.motion, b1).clicked() {
-                                actions.preview_animation = Some("black_hole".to_string());
-                            }
-                        });
-                        ui.allocate_ui(Vec2::new(206.0, 32.0), |ui| {
-                            if glass_button(ui, &mut self.motion, "✦  Probar Supernova", accent, true).clicked()
-                            {
-                                actions.preview_animation = Some("supernova".to_string());
-                            }
-                        });
-                        ui.allocate_ui(Vec2::new(206.0, 32.0), |ui| {
-                            if glass_button(ui, &mut self.motion, "⏻  Menú de Energía", accent, true).clicked() {
-                                actions.open_power_menu = true;
-                            }
+                        ui.set_max_width((ui.available_width() - 224.0).max(190.0));
+                        ui.label(
+                            RichText::new("Diseño Cristal Plano + Animaciones Apple")
+                                .size(16.5)
+                                .strong()
+                                .color(TEXT_PRIMARY),
+                        );
+                        ui.add_space(5.0);
+                        ui.label(
+                            RichText::new(
+                                "Cada botón, interruptor y tarjeta responde con escala elástica 0.97 al pulsar \
+                                 y físicas de resorte fluidas. Optimizado para mantener 30+ FPS en cualquier PC \
+                                 sin alterar tus transformaciones de Windows.",
+                            )
+                            .size(12.3)
+                            .color(TEXT_MUTED),
+                        );
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 7.0;
+                            ui.allocate_ui(Vec2::new(206.0, 35.0), |ui| {
+                                if primary_button_icon(
+                                    ui,
+                                    &mut self.motion,
+                                    Icon::Play,
+                                    "Probar Agujero Negro",
+                                    accent,
+                                    true,
+                                )
+                                .clicked()
+                                {
+                                    actions.preview_animation = Some("black_hole".to_string());
+                                }
+                            });
+                            ui.allocate_ui(Vec2::new(206.0, 32.0), |ui| {
+                                if glass_button_icon(
+                                    ui,
+                                    &mut self.motion,
+                                    Icon::Effects,
+                                    "Probar Supernova",
+                                    accent,
+                                    true,
+                                )
+                                .clicked()
+                                {
+                                    actions.preview_animation = Some("supernova".to_string());
+                                }
+                            });
+                            ui.allocate_ui(Vec2::new(206.0, 32.0), |ui| {
+                                if glass_button_icon(
+                                    ui,
+                                    &mut self.motion,
+                                    Icon::Power,
+                                    "Menú de Energía",
+                                    accent,
+                                    true,
+                                )
+                                .clicked()
+                                {
+                                    actions.open_power_menu = true;
+                                }
+                            });
                         });
                     });
                 });
-            });
+            }
         });
-        if ui.is_rect_visible(hero_resp.response.rect) {
-            let r = hero_resp.response.rect;
-            ui.painter().line_segment(
-                [egui::pos2(r.left() + 16.0, r.top() + 1.0), egui::pos2(r.right() - 16.0, r.top() + 1.0)],
-                Stroke::new(1.0, multiply_alpha(GLASS_SPECULAR_TOP, e1.alpha)),
-            );
-        }
 
         // Interactive Quick-Status Glass Chips
         ui.add_space(10.0);
@@ -620,10 +755,21 @@ impl ControlCenterUi {
         } else {
             "Desactivada"
         };
+        let tb_dot = if cfg.taskbar.enabled {
+            INFO_CYAN
+        } else {
+            TEXT_MUTED
+        };
+        let top_dot = if cfg.top_bar.enabled {
+            SUCCESS_GREEN
+        } else {
+            WARNING_AMBER
+        };
+
         let mut jump_page: Option<Page> = None;
-        ui.columns(3, |cols| {
+        if avail_w < 540.0 {
             if Self::quick_status_chip(
-                &mut cols[0],
+                ui,
                 &mut self.motion,
                 "chip_fx",
                 "Animación activa",
@@ -633,76 +779,126 @@ impl ControlCenterUi {
             ) {
                 jump_page = Some(Page::ShutdownFx);
             }
+            ui.add_space(6.0);
             if Self::quick_status_chip(
-                &mut cols[1],
+                ui,
                 &mut self.motion,
                 "chip_tb",
                 "Barra de tareas",
                 tb_lbl,
-                if cfg.taskbar.enabled {
-                    INFO_CYAN
-                } else {
-                    TEXT_MUTED
-                },
+                tb_dot,
                 e2,
             ) {
                 jump_page = Some(Page::Taskbar);
             }
+            ui.add_space(6.0);
             if Self::quick_status_chip(
-                &mut cols[2],
+                ui,
                 &mut self.motion,
                 "chip_top",
                 "Barra Linux",
                 top_lbl,
-                if cfg.top_bar.enabled {
-                    SUCCESS_GREEN
-                } else {
-                    WARNING_AMBER
-                },
+                top_dot,
                 e2,
             ) {
                 jump_page = Some(Page::TopBar);
             }
-        });
+        } else {
+            ui.columns(3, |cols| {
+                if Self::quick_status_chip(
+                    &mut cols[0],
+                    &mut self.motion,
+                    "chip_fx",
+                    "Animación activa",
+                    cur_anim_lbl,
+                    accent,
+                    e2,
+                ) {
+                    jump_page = Some(Page::ShutdownFx);
+                }
+                if Self::quick_status_chip(
+                    &mut cols[1],
+                    &mut self.motion,
+                    "chip_tb",
+                    "Barra de tareas",
+                    tb_lbl,
+                    tb_dot,
+                    e2,
+                ) {
+                    jump_page = Some(Page::Taskbar);
+                }
+                if Self::quick_status_chip(
+                    &mut cols[2],
+                    &mut self.motion,
+                    "chip_top",
+                    "Barra Linux",
+                    top_lbl,
+                    top_dot,
+                    e2,
+                ) {
+                    jump_page = Some(Page::TopBar);
+                }
+            });
+        }
         if let Some(p) = jump_page {
             self.set_page(p);
         }
 
         section_label(ui, "PERFILES LISTOS EN 1 CLIC");
         let presets = cached_presets();
-        let col_gap = 10.0;
-        let card_w = (ui.available_width() - col_gap) * 0.5;
-        for (row_idx, pair) in presets.chunks(2).enumerate() {
-            let ent = self.card_entrance(3 + row_idx);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = col_gap;
-                for meta in pair {
-                    ui.allocate_ui(Vec2::new(card_w, 92.0), |ui| {
-                        if preset_card(
-                            ui,
-                            &mut self.motion,
-                            meta,
-                            cfg.active_preset == meta.key,
-                            ent,
-                        ) {
-                            actions.apply_preset = Some(meta.key.to_string());
-                        }
-                    });
+        if avail_w < 540.0 {
+            for (idx, meta) in presets.iter().enumerate() {
+                let ent = self.card_entrance(3 + idx / 2);
+                if preset_card(ui, &mut self.motion, meta, cfg.active_preset == meta.key, ent) {
+                    actions.apply_preset = Some(meta.key.to_string());
                 }
-            });
-            ui.add_space(6.0);
+                ui.add_space(6.0);
+            }
+        } else {
+            let col_gap = 10.0;
+            let card_w = (ui.available_width() - col_gap) * 0.5;
+            for (row_idx, pair) in presets.chunks(2).enumerate() {
+                let ent = self.card_entrance(3 + row_idx);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = col_gap;
+                    for meta in pair {
+                        ui.allocate_ui(Vec2::new(card_w, 96.0), |ui| {
+                            if preset_card(
+                                ui,
+                                &mut self.motion,
+                                meta,
+                                cfg.active_preset == meta.key,
+                                ent,
+                            ) {
+                                actions.apply_preset = Some(meta.key.to_string());
+                            }
+                        });
+                    }
+                });
+                ui.add_space(6.0);
+            }
         }
 
         section_label(ui, "ACCIONES RÁPIDAS");
-        ui.columns(3, |cols| {
-            if glass_button(&mut cols[0], &mut self.motion, "⌘  Lanzador Rofi", accent, true).clicked()
+        if avail_w < 560.0 {
+            if glass_button_icon(
+                ui,
+                &mut self.motion,
+                Icon::Launcher,
+                "Lanzador Rofi",
+                accent,
+                true,
+            )
+            .clicked()
             {
                 actions.toggle_rofi = true;
             }
-            if glass_button(
-                &mut cols[1],
+            ui.add_space(6.0);
+            if glass_button_icon(
+                ui,
                 &mut self.motion,
-                "★  Acceso directo Escritorio",
+                Icon::Shortcut,
+                "Acceso directo",
                 accent,
                 true,
             )
@@ -710,10 +906,57 @@ impl ControlCenterUi {
             {
                 actions.create_shortcut = true;
             }
-            if danger_button(&mut cols[2], &mut self.motion, "↺  Restaurar Windows", true).clicked() {
+            ui.add_space(6.0);
+            if danger_button_icon(
+                ui,
+                &mut self.motion,
+                Icon::Restore,
+                "Restaurar Windows",
+                true,
+            )
+            .clicked()
+            {
                 self.confirm_restore_modal = true;
             }
-        });
+        } else {
+            ui.columns(3, |cols| {
+                if glass_button_icon(
+                    &mut cols[0],
+                    &mut self.motion,
+                    Icon::Launcher,
+                    "Lanzador Rofi",
+                    accent,
+                    true,
+                )
+                .clicked()
+                {
+                    actions.toggle_rofi = true;
+                }
+                if glass_button_icon(
+                    &mut cols[1],
+                    &mut self.motion,
+                    Icon::Shortcut,
+                    "Acceso directo",
+                    accent,
+                    true,
+                )
+                .clicked()
+                {
+                    actions.create_shortcut = true;
+                }
+                if danger_button_icon(
+                    &mut cols[2],
+                    &mut self.motion,
+                    Icon::Restore,
+                    "Restaurar Windows",
+                    true,
+                )
+                .clicked()
+                {
+                    self.confirm_restore_modal = true;
+                }
+            });
+        }
     }
 
     fn render_shutdown_fx(
@@ -742,7 +985,7 @@ impl ControlCenterUi {
             e1,
             |ui, _| {
                 egui::ComboBox::from_id_salt("fx_anim")
-                    .width(220.0)
+                    .width(210.0)
                     .selected_text(cur_anim.spanish_name())
                     .show_ui(ui, |ui| {
                         for k in AnimationKind::ALL {
@@ -814,7 +1057,7 @@ impl ControlCenterUi {
             e4,
             |ui, _| {
                 egui::ComboBox::from_id_salt("fx_pal")
-                    .width(205.0)
+                    .width(200.0)
                     .selected_text(pal_label)
                     .show_ui(ui, |ui| {
                         for (k, lbl) in [
@@ -895,8 +1138,15 @@ impl ControlCenterUi {
             accent,
             e7,
             |ui, m| {
-                if glass_slider_i32(ui, m, "fx_int_slider", &mut int_pct, 50..=200, &int_txt, accent)
-                {
+                if glass_slider_i32(
+                    ui,
+                    m,
+                    "fx_int_slider",
+                    &mut int_pct,
+                    50..=200,
+                    &int_txt,
+                    accent,
+                ) {
                     cfg.shutdown_fx.intensity = int_pct as f32 / 100.0;
                     Self::mark_custom(cfg, actions);
                 }
@@ -927,7 +1177,7 @@ impl ControlCenterUi {
             e8,
             |ui, _| {
                 egui::ComboBox::from_id_salt("fx_distro")
-                    .width(205.0)
+                    .width(200.0)
                     .selected_text(&cfg.shutdown_fx.systemd_distro)
                     .show_ui(ui, |ui| {
                         for d in [
@@ -960,8 +1210,13 @@ impl ControlCenterUi {
             accent,
             e8,
             |ui, m| {
-                if toggle_switch(ui, m, &mut cfg.shutdown_fx.intercept_windows_shutdown, accent)
-                    .changed()
+                if toggle_switch(
+                    ui,
+                    m,
+                    &mut cfg.shutdown_fx.intercept_windows_shutdown,
+                    accent,
+                )
+                .changed()
                 {
                     Self::mark_custom(cfg, actions);
                 }
@@ -972,12 +1227,16 @@ impl ControlCenterUi {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
             for kind in AnimationKind::ALL {
-                let lbl = format!("▶ {}", kind.short_label());
+                let lbl = kind.short_label();
                 if *kind == AnimationKind::BlackHole || *kind == AnimationKind::Supernova {
-                    if primary_button(ui, &mut self.motion, &lbl, accent).clicked() {
+                    if primary_button_icon(ui, &mut self.motion, Icon::Play, lbl, accent, false)
+                        .clicked()
+                    {
                         actions.preview_animation = Some(kind.as_key().to_string());
                     }
-                } else if glass_button(ui, &mut self.motion, &lbl, accent, false).clicked() {
+                } else if glass_button_icon(ui, &mut self.motion, Icon::Play, lbl, accent, false)
+                    .clicked()
+                {
                     actions.preview_animation = Some(kind.as_key().to_string());
                 }
             }
@@ -989,6 +1248,7 @@ impl ControlCenterUi {
         ui: &mut Ui,
         cfg: &mut WinuxConfig,
         accent: Color32,
+        wall_tex: Option<TextureId>,
         actions: &mut ControlCenterActions,
     ) {
         let e0 = self.card_entrance(0);
@@ -998,7 +1258,9 @@ impl ControlCenterUi {
             "Modifica transparencia, color, dock flotante, alineación y visibilidad con vista previa animada.",
             e0,
         );
-        taskbar_preview(ui, &mut self.motion, &cfg.taskbar);
+        if let Some(tex) = wall_tex {
+            taskbar_preview(ui, &mut self.motion, &cfg.taskbar, tex);
+        }
 
         let e1 = self.card_entrance(1);
         setting_card(
@@ -1033,7 +1295,7 @@ impl ControlCenterUi {
                     _ => "Por defecto",
                 };
                 egui::ComboBox::from_id_salt("tb_style")
-                    .width(185.0)
+                    .width(180.0)
                     .selected_text(cur_lbl)
                     .show_ui(ui, |ui| {
                         for (k, lbl) in [
@@ -1099,7 +1361,7 @@ impl ControlCenterUi {
             ui,
             &mut self.motion,
             "Cambio dinámico al maximizar ventana",
-            "Al maximizar una ventana, cambia a un estilo más legible.",
+            "Al maximizar una ventana, expande el dock y aplica un estilo más legible.",
             accent,
             e5,
             |ui, m| {
@@ -1118,9 +1380,15 @@ impl ControlCenterUi {
             accent,
             e6,
             |ui, _| {
+                let max_lbl = match cfg.taskbar.maximized_style.as_str() {
+                    "solid" => "Sólido",
+                    "acrylic" => "Acrílico",
+                    "blur" => "Blur",
+                    _ => "Por defecto",
+                };
                 egui::ComboBox::from_id_salt("tb_max")
                     .width(155.0)
-                    .selected_text(&cfg.taskbar.maximized_style)
+                    .selected_text(max_lbl)
                     .show_ui(ui, |ui| {
                         for (k, lbl) in [
                             ("solid", "Sólido"),
@@ -1149,7 +1417,7 @@ impl ControlCenterUi {
             ui,
             &mut self.motion,
             "Recortar como dock flotante",
-            "Convierte la barra de Windows en una isla flotante redondeada.",
+            "Convierte la barra en isla flotante y limpia el espacio recortado sin recuadro negro.",
             accent,
             e7,
             |ui, m| {
@@ -1160,33 +1428,49 @@ impl ControlCenterUi {
         );
         let mx_txt = format!("{}%", cfg.taskbar.dock_margin_percent);
         let e8 = self.card_entrance(8);
-        setting_card(ui, &mut self.motion, "Margen lateral del dock", "", accent, e8, |ui, m| {
-            if glass_slider_i32(
-                ui,
-                m,
-                "tb_dock_margin",
-                &mut cfg.taskbar.dock_margin_percent,
-                0..=30,
-                &mx_txt,
-                accent,
-            ) {
-                Self::mark_custom(cfg, actions);
-            }
-        });
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Margen lateral del dock",
+            "",
+            accent,
+            e8,
+            |ui, m| {
+                if glass_slider_i32(
+                    ui,
+                    m,
+                    "tb_dock_margin",
+                    &mut cfg.taskbar.dock_margin_percent,
+                    0..=30,
+                    &mx_txt,
+                    accent,
+                ) {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
         let rad_txt = format!("{} px", cfg.taskbar.dock_corner_radius);
-        setting_card(ui, &mut self.motion, "Radio de esquinas", "", accent, e8, |ui, m| {
-            if glass_slider_i32(
-                ui,
-                m,
-                "tb_dock_rad",
-                &mut cfg.taskbar.dock_corner_radius,
-                0..=28,
-                &rad_txt,
-                accent,
-            ) {
-                Self::mark_custom(cfg, actions);
-            }
-        });
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Radio de esquinas",
+            "",
+            accent,
+            e8,
+            |ui, m| {
+                if glass_slider_i32(
+                    ui,
+                    m,
+                    "tb_dock_rad",
+                    &mut cfg.taskbar.dock_corner_radius,
+                    0..=28,
+                    &rad_txt,
+                    accent,
+                ) {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
 
         section_label(ui, "OPCIONES DEL REGISTRO DE WINDOWS 11 (REVERSIBLES)");
         setting_card(
@@ -1209,18 +1493,26 @@ impl ControlCenterUi {
                 }
             },
         );
-        setting_card(ui, &mut self.motion, "Tamaño de la barra", "", accent, e8, |ui, m| {
-            if glass_segmented(
-                ui,
-                m,
-                "tb_size_seg",
-                &mut cfg.taskbar.size,
-                &[("small", "Pequeña"), ("normal", "Normal"), ("large", "Grande")],
-                accent,
-            ) {
-                Self::mark_custom(cfg, actions);
-            }
-        });
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Tamaño de la barra",
+            "",
+            accent,
+            e8,
+            |ui, m| {
+                if glass_segmented(
+                    ui,
+                    m,
+                    "tb_size_seg",
+                    &mut cfg.taskbar.size,
+                    &[("small", "Pequeña"), ("normal", "Normal"), ("large", "Grande")],
+                    accent,
+                ) {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
         setting_card(
             ui,
             &mut self.motion,
@@ -1234,11 +1526,19 @@ impl ControlCenterUi {
                 }
             },
         );
-        setting_card(ui, &mut self.motion, "Ocultar búsqueda", "", accent, e8, |ui, m| {
-            if toggle_switch(ui, m, &mut cfg.taskbar.hide_search, accent).changed() {
-                Self::mark_custom(cfg, actions);
-            }
-        });
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Ocultar búsqueda",
+            "",
+            accent,
+            e8,
+            |ui, m| {
+                if toggle_switch(ui, m, &mut cfg.taskbar.hide_search, accent).changed() {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
         setting_card(
             ui,
             &mut self.motion,
@@ -1252,11 +1552,19 @@ impl ControlCenterUi {
                 }
             },
         );
-        setting_card(ui, &mut self.motion, "Ocultar widgets", "", accent, e8, |ui, m| {
-            if toggle_switch(ui, m, &mut cfg.taskbar.hide_widgets, accent).changed() {
-                Self::mark_custom(cfg, actions);
-            }
-        });
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Ocultar widgets",
+            "",
+            accent,
+            e8,
+            |ui, m| {
+                if toggle_switch(ui, m, &mut cfg.taskbar.hide_widgets, accent).changed() {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
         setting_card(
             ui,
             &mut self.motion,
@@ -1272,21 +1580,83 @@ impl ControlCenterUi {
         );
 
         ui.add_space(6.0);
-        ui.columns(3, |cols| {
-            if primary_button_full(&mut cols[0], &mut self.motion, "Aplicar Registro", accent)
-                .clicked()
+        if ui.available_width() < 540.0 {
+            if primary_button_icon(
+                ui,
+                &mut self.motion,
+                Icon::Check,
+                "Aplicar Registro",
+                accent,
+                true,
+            )
+            .clicked()
             {
                 actions.apply_taskbar_registry = true;
             }
-            if glass_button(&mut cols[1], &mut self.motion, "Reiniciar Explorer", accent, true)
-                .clicked()
+            ui.add_space(6.0);
+            if glass_button_icon(
+                ui,
+                &mut self.motion,
+                Icon::Refresh,
+                "Reiniciar Explorer",
+                accent,
+                true,
+            )
+            .clicked()
             {
                 actions.restart_explorer = true;
             }
-            if danger_button(&mut cols[2], &mut self.motion, "Restaurar barra", true).clicked() {
+            ui.add_space(6.0);
+            if danger_button_icon(
+                ui,
+                &mut self.motion,
+                Icon::Restore,
+                "Restaurar barra",
+                true,
+            )
+            .clicked()
+            {
                 actions.restore_taskbar_only = true;
             }
-        });
+        } else {
+            ui.columns(3, |cols| {
+                if primary_button_icon(
+                    &mut cols[0],
+                    &mut self.motion,
+                    Icon::Check,
+                    "Aplicar Registro",
+                    accent,
+                    true,
+                )
+                .clicked()
+                {
+                    actions.apply_taskbar_registry = true;
+                }
+                if glass_button_icon(
+                    &mut cols[1],
+                    &mut self.motion,
+                    Icon::Refresh,
+                    "Reiniciar Explorer",
+                    accent,
+                    true,
+                )
+                .clicked()
+                {
+                    actions.restart_explorer = true;
+                }
+                if danger_button_icon(
+                    &mut cols[2],
+                    &mut self.motion,
+                    Icon::Restore,
+                    "Restaurar barra",
+                    true,
+                )
+                .clicked()
+                {
+                    actions.restore_taskbar_only = true;
+                }
+            });
+        }
     }
 
     fn render_topbar(
@@ -1319,22 +1689,30 @@ impl ControlCenterUi {
             },
         );
         let e2 = self.card_entrance(2);
-        setting_card(ui, &mut self.motion, "Estilo visual", "", accent, e2, |ui, m| {
-            if glass_segmented(
-                ui,
-                m,
-                "tp_style_seg",
-                &mut cfg.top_bar.style,
-                &[
-                    ("floating_pill", "Píldora"),
-                    ("islands", "Islas"),
-                    ("full_bar", "Completa"),
-                ],
-                accent,
-            ) {
-                Self::mark_custom(cfg, actions);
-            }
-        });
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Estilo visual",
+            "",
+            accent,
+            e2,
+            |ui, m| {
+                if glass_segmented(
+                    ui,
+                    m,
+                    "tp_style_seg",
+                    &mut cfg.top_bar.style,
+                    &[
+                        ("floating_pill", "Píldora"),
+                        ("islands", "Islas"),
+                        ("full_bar", "Completa"),
+                    ],
+                    accent,
+                ) {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
         let e3 = self.card_entrance(3);
         setting_card(ui, &mut self.motion, "Posición", "", accent, e3, |ui, m| {
             if glass_segmented(
@@ -1350,34 +1728,50 @@ impl ControlCenterUi {
         });
         let h_txt = format!("{} px", cfg.top_bar.height);
         let e4 = self.card_entrance(4);
-        setting_card(ui, &mut self.motion, "Altura de la barra", "", accent, e4, |ui, m| {
-            if glass_slider_i32(
-                ui,
-                m,
-                "tp_height_slider",
-                &mut cfg.top_bar.height,
-                28..=44,
-                &h_txt,
-                accent,
-            ) {
-                Self::mark_custom(cfg, actions);
-            }
-        });
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Altura de la barra",
+            "",
+            accent,
+            e4,
+            |ui, m| {
+                if glass_slider_i32(
+                    ui,
+                    m,
+                    "tp_height_slider",
+                    &mut cfg.top_bar.height,
+                    28..=44,
+                    &h_txt,
+                    accent,
+                ) {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
         let op_txt = format!("{}", cfg.top_bar.opacity);
         let e5 = self.card_entrance(5);
-        setting_card(ui, &mut self.motion, "Opacidad de la barra", "", accent, e5, |ui, m| {
-            if glass_slider_i32(
-                ui,
-                m,
-                "tp_opacity_slider",
-                &mut cfg.top_bar.opacity,
-                60..=255,
-                &op_txt,
-                accent,
-            ) {
-                Self::mark_custom(cfg, actions);
-            }
-        });
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Opacidad de la barra",
+            "",
+            accent,
+            e5,
+            |ui, m| {
+                if glass_slider_i32(
+                    ui,
+                    m,
+                    "tp_opacity_slider",
+                    &mut cfg.top_bar.opacity,
+                    60..=255,
+                    &op_txt,
+                    accent,
+                ) {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
         let e6 = self.card_entrance(6);
         setting_card(
             ui,
@@ -1409,7 +1803,7 @@ impl ControlCenterUi {
             ("Uso de RAM", &mut cfg.top_bar.show_ram),
             ("Velocidad de red", &mut cfg.top_bar.show_network),
             ("Batería (portátiles)", &mut cfg.top_bar.show_battery),
-            ("Botón de energía Winux (⏻)", &mut cfg.top_bar.show_power_button),
+            ("Botón de energía Winux", &mut cfg.top_bar.show_power_button),
         ];
         let mut changed = false;
         for (lbl, flag) in toggles {
@@ -1626,36 +2020,44 @@ impl ControlCenterUi {
                 }
             },
         );
-        setting_card(ui, &mut self.motion, "Posición del widget", "", accent, e8, |ui, _| {
-            let lbl = match cfg.linux_details.winuxfetch_position.as_str() {
-                "top_left" => "Superior izquierda",
-                "bottom_right" => "Inferior derecha",
-                "bottom_left" => "Inferior izquierda",
-                _ => "Superior derecha",
-            };
-            egui::ComboBox::from_id_salt("lx_fpos")
-                .width(175.0)
-                .selected_text(lbl)
-                .show_ui(ui, |ui| {
-                    for (k, l) in [
-                        ("top_right", "Superior derecha"),
-                        ("top_left", "Superior izquierda"),
-                        ("bottom_right", "Inferior derecha"),
-                        ("bottom_left", "Inferior izquierda"),
-                    ] {
-                        if ui
-                            .selectable_value(
-                                &mut cfg.linux_details.winuxfetch_position,
-                                k.to_string(),
-                                l,
-                            )
-                            .changed()
-                        {
-                            Self::mark_custom(cfg, actions);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Posición del widget",
+            "",
+            accent,
+            e8,
+            |ui, _| {
+                let lbl = match cfg.linux_details.winuxfetch_position.as_str() {
+                    "top_left" => "Superior izquierda",
+                    "bottom_right" => "Inferior derecha",
+                    "bottom_left" => "Inferior izquierda",
+                    _ => "Superior derecha",
+                };
+                egui::ComboBox::from_id_salt("lx_fpos")
+                    .width(175.0)
+                    .selected_text(lbl)
+                    .show_ui(ui, |ui| {
+                        for (k, l) in [
+                            ("top_right", "Superior derecha"),
+                            ("top_left", "Superior izquierda"),
+                            ("bottom_right", "Inferior derecha"),
+                            ("bottom_left", "Inferior izquierda"),
+                        ] {
+                            if ui
+                                .selectable_value(
+                                    &mut cfg.linux_details.winuxfetch_position,
+                                    k.to_string(),
+                                    l,
+                                )
+                                .changed()
+                            {
+                                Self::mark_custom(cfg, actions);
+                            }
                         }
-                    }
-                });
-        });
+                    });
+            },
+        );
         let f_op = format!("{}", cfg.linux_details.winuxfetch_opacity);
         setting_card(
             ui,
@@ -1726,13 +2128,12 @@ impl ControlCenterUi {
             },
         );
 
-        // One-click Apple / Cosmic Accent Quick-Dots with 0.97 press feedback
         let e2 = self.card_entrance(2);
         setting_card(
             ui,
             &mut self.motion,
             "Paletas rápidas de acento",
-            "Cambia al instante el tinte del cristal de Winux v1.3.",
+            "Cambia al instante el tinte del cristal de Winux v1.3.1.",
             accent,
             e2,
             |ui, m| {
@@ -1755,12 +2156,15 @@ impl ControlCenterUi {
                             SpringSpec::BOUNCY,
                         );
                         let c = dot_rect.center();
-                        let r = 8.5 * anim.scale + 1.5 * anim.hover;
+                        let r = 8.2 * anim.scale + 1.2 * anim.hover;
                         if ring_t > 0.02 {
                             ui.painter().circle_stroke(
                                 c,
-                                r + 3.2,
-                                Stroke::new(1.8, with_alpha(Color32::WHITE, (210.0 * ring_t) as u8)),
+                                r + 3.0,
+                                Stroke::new(
+                                    1.6,
+                                    with_alpha(Color32::WHITE, (205.0 * ring_t) as u8),
+                                ),
                             );
                         }
                         ui.painter().circle_filled(c, r, col);
@@ -1858,82 +2262,162 @@ impl ControlCenterUi {
         );
 
         section_label(ui, "IMPORTAR / EXPORTAR PERFIL JSON");
-        ui.columns(3, |cols| {
-            if glass_button(&mut cols[0], &mut self.motion, "Exportar perfil...", accent, true)
-                .clicked()
+        if ui.available_width() < 540.0 {
+            if glass_button_icon(
+                ui,
+                &mut self.motion,
+                Icon::Export,
+                "Exportar perfil...",
+                accent,
+                true,
+            )
+            .clicked()
             {
                 actions.export_profile = true;
             }
-            if glass_button(&mut cols[1], &mut self.motion, "Importar perfil...", accent, true)
-                .clicked()
+            ui.add_space(6.0);
+            if glass_button_icon(
+                ui,
+                &mut self.motion,
+                Icon::Import,
+                "Importar perfil...",
+                accent,
+                true,
+            )
+            .clicked()
             {
                 actions.import_profile = true;
             }
-            if glass_button(&mut cols[2], &mut self.motion, "Crear acceso directo", accent, true)
-                .clicked()
+            ui.add_space(6.0);
+            if glass_button_icon(
+                ui,
+                &mut self.motion,
+                Icon::Shortcut,
+                "Crear acceso directo",
+                accent,
+                true,
+            )
+            .clicked()
             {
                 actions.create_shortcut = true;
             }
-        });
+        } else {
+            ui.columns(3, |cols| {
+                if glass_button_icon(
+                    &mut cols[0],
+                    &mut self.motion,
+                    Icon::Export,
+                    "Exportar perfil...",
+                    accent,
+                    true,
+                )
+                .clicked()
+                {
+                    actions.export_profile = true;
+                }
+                if glass_button_icon(
+                    &mut cols[1],
+                    &mut self.motion,
+                    Icon::Import,
+                    "Importar perfil...",
+                    accent,
+                    true,
+                )
+                .clicked()
+                {
+                    actions.import_profile = true;
+                }
+                if glass_button_icon(
+                    &mut cols[2],
+                    &mut self.motion,
+                    Icon::Shortcut,
+                    "Crear acceso directo",
+                    accent,
+                    true,
+                )
+                .clicked()
+                {
+                    actions.create_shortcut = true;
+                }
+            });
+        }
 
         ui.add_space(16.0);
+        let stacked_info = ui.available_width() < 540.0;
         let info_frame = Frame::new()
             .fill(GLASS_CARD_FILL)
-            .stroke(Stroke::new(1.0, GLASS_BORDER_HOVER))
-            .corner_radius(CornerRadius::same(14))
+            .stroke(Stroke::new(1.0, GLASS_BORDER))
+            .corner_radius(CornerRadius::same(13))
             .inner_margin(Margin::symmetric(18, 14));
-        let info_resp = info_frame.show(ui, |ui| {
+        info_frame.show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            ui.horizontal(|ui| {
+            let tier_lbl = self.motion.perf_tier().label();
+            let ms_lbl = format!("{:.1} ms/frame", self.motion.frame_ms());
+            let draw_badge = |ui: &mut Ui| {
+                Frame::new()
+                    .fill(with_alpha(accent, 28))
+                    .stroke(Stroke::new(1.0, with_alpha(accent, 90)))
+                    .corner_radius(CornerRadius::same(10))
+                    .inner_margin(Margin::symmetric(12, 6))
+                    .show(ui, |ui| {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 1.0;
+                            ui.label(
+                                RichText::new(tier_lbl)
+                                    .size(10.8)
+                                    .strong()
+                                    .color(TEXT_PRIMARY),
+                            );
+                            ui.label(RichText::new(&ms_lbl).monospace().size(10.0).color(INFO_CYAN));
+                        });
+                    });
+            };
+
+            if stacked_info {
                 ui.vertical(|ui| {
                     ui.label(
-                        RichText::new("Winux v1.3.0 — Flat Glass & Apple Motion")
+                        RichText::new("Winux v1.3.1 — Flat Glass & Apple Motion")
                             .strong()
-                            .size(14.5)
+                            .size(14.0)
                             .color(TEXT_PRIMARY),
                     );
-                    ui.add_space(2.0);
+                    ui.add_space(3.0);
                     ui.label(
                         RichText::new(
-                            "Motor Nativo Rust + egui + wgpu. Compatible con perfiles de v1.0 / v1.1. \
-                             Ejecuta `Winux.exe --benchmark` para medir el rendimiento de la UI y los efectos.",
+                            "Motor Nativo Rust + egui + wgpu. Compatible con perfiles de v1.0–v1.3. \
+                             Ejecuta `Winux.exe --benchmark` para medir el rendimiento.",
                         )
                         .size(12.0)
                         .color(TEXT_MUTED),
                     );
+                    ui.add_space(10.0);
+                    draw_badge(ui);
                 });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let badge = Frame::new()
-                        .fill(with_alpha(accent, 42))
-                        .stroke(Stroke::new(1.0, with_alpha(accent, 130)))
-                        .corner_radius(CornerRadius::same(10))
-                        .inner_margin(Margin::symmetric(12, 6));
-                    badge.show(ui, |ui| {
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 1.0;
-                            ui.label(
-                                RichText::new(self.motion.perf_tier().label())
-                                    .size(11.0)
-                                    .strong()
-                                    .color(TEXT_PRIMARY),
-                            );
-                            ui.label(
-                                RichText::new(format!("{:.1} ms/frame", self.motion.frame_ms()))
-                                    .monospace()
-                                    .size(10.0)
-                                    .color(INFO_CYAN),
-                            );
-                        });
+            } else {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.set_max_width((ui.available_width() - 160.0).max(180.0));
+                        ui.label(
+                            RichText::new("Winux v1.3.1 — Flat Glass & Apple Motion")
+                                .strong()
+                                .size(14.0)
+                                .color(TEXT_PRIMARY),
+                        );
+                        ui.add_space(2.0);
+                        ui.label(
+                            RichText::new(
+                                "Motor Nativo Rust + egui + wgpu. Compatible con perfiles de v1.0–v1.3. \
+                                 Ejecuta `Winux.exe --benchmark` para medir el rendimiento de la UI y los efectos.",
+                            )
+                            .size(12.0)
+                            .color(TEXT_MUTED),
+                        );
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        draw_badge(ui);
                     });
                 });
-            });
+            }
         });
-        if ui.is_rect_visible(info_resp.response.rect) {
-            let r = info_resp.response.rect;
-            ui.painter().line_segment(
-                [egui::pos2(r.left() + 14.0, r.top() + 1.0), egui::pos2(r.right() - 14.0, r.top() + 1.0)],
-                Stroke::new(1.0, GLASS_SPECULAR_TOP),
-            );
-        }
     }
 }

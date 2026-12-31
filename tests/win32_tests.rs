@@ -98,3 +98,41 @@ fn simulated_backend_lifecycle() {
     assert!(!snap.borders_enabled);
     assert!(!snap.picom_enabled);
 }
+
+#[test]
+fn floating_dock_constants_and_dynamic_expand_predicate() {
+    use winux::platform::win32_types::{
+        should_apply_floating_dock, DWMNCRP_DISABLED, DWMWA_NCRENDERING_POLICY, SWP_FRAMECHANGED,
+    };
+
+    assert_eq!(DWMWA_NCRENDERING_POLICY, 2);
+    assert_eq!(DWMNCRP_DISABLED, 1);
+    assert_eq!(SWP_FRAMECHANGED, 0x0020);
+
+    let mut cfg = TaskbarConfig {
+        enabled: true,
+        floating_dock: true,
+        dynamic_on_maximize: true,
+        dock_margin_percent: 12,
+        dock_corner_radius: 12,
+        ..Default::default()
+    };
+
+    assert!(should_apply_floating_dock(&cfg, false));
+    assert!(!should_apply_floating_dock(&cfg, true));
+
+    cfg.dynamic_on_maximize = false;
+    assert!(should_apply_floating_dock(&cfg, true));
+
+    cfg.floating_dock = false;
+    assert!(!should_apply_floating_dock(&cfg, false));
+
+    cfg.floating_dock = true;
+    cfg.enabled = false;
+    assert!(!should_apply_floating_dock(&cfg, false));
+
+    cfg.enabled = true;
+    cfg.dock_margin_percent = 0;
+    cfg.dock_corner_radius = 0;
+    assert!(!should_apply_floating_dock(&cfg, false));
+}

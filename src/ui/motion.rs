@@ -220,6 +220,24 @@ impl MotionEngine {
         }
     }
 
+    /// Reads a spring's current value without stepping or marking animations active.
+    pub fn peek_spring(&self, id: egui::Id) -> f32 {
+        self.springs.get(&id).map(|e| e.pos).unwrap_or(0.0)
+    }
+
+    /// Resets a spring to a specific position with zero velocity and marks animations active.
+    pub fn reset_spring(&mut self, id: egui::Id, value: f32) {
+        self.springs.insert(
+            id,
+            SpringEntry {
+                pos: value,
+                vel: 0.0,
+                last_frame: self.frame_index,
+            },
+        );
+        self.any_active = true;
+    }
+
     pub fn spring(&mut self, id: egui::Id, target: f32, spec: SpringSpec) -> f32 {
         self.spring_from(id, target, target, spec)
     }

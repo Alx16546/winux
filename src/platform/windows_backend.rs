@@ -1,11 +1,13 @@
 use crate::config::{get_backup_state_path, TaskbarConfig};
 use crate::platform::win32_types::{
-    corner_preference_code, hex_to_colorref, rgba_to_abgr_u32, AccentPolicy, RegistryBackupEntry,
-    WindowCompositionAttribData, ACCENT_DISABLED, ACCENT_ENABLE_ACRYLICBLURBEHIND,
-    ACCENT_ENABLE_BLURBEHIND, ACCENT_ENABLE_GRADIENT, ACCENT_ENABLE_TRANSPARENTGRADIENT,
-    DWMWA_BORDER_COLOR, DWMWA_COLOR_DEFAULT, DWMWA_WINDOW_CORNER_PREFERENCE, EWX_LOGOFF,
-    GWL_EXSTYLE, LWA_ALPHA, SPI_GETWORKAREA, SWP_NOACTIVATE, SWP_NOZORDER, SW_HIDE, SW_RESTORE,
-    SW_SHOW, TASKBAR_REGISTRY_SPEC, WCA_ACCENT_POLICY, WS_EX_LAYERED,
+    corner_preference_code, hex_to_colorref, rgba_to_abgr_u32, should_apply_floating_dock,
+    AccentPolicy, RegistryBackupEntry, WindowCompositionAttribData, ACCENT_DISABLED,
+    ACCENT_ENABLE_ACRYLICBLURBEHIND, ACCENT_ENABLE_BLURBEHIND, ACCENT_ENABLE_GRADIENT,
+    ACCENT_ENABLE_TRANSPARENTGRADIENT, DWMNCRP_DISABLED, DWMNCRP_USEWINDOWSTYLE,
+    DWMWCP_DEFAULT, DWMWCP_DONOTROUND, DWMWA_BORDER_COLOR, DWMWA_COLOR_DEFAULT, DWMWA_COLOR_NONE,
+    DWMWA_NCRENDERING_POLICY, DWMWA_WINDOW_CORNER_PREFERENCE, EWX_LOGOFF, GWL_EXSTYLE, LWA_ALPHA,
+    SPI_GETWORKAREA, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SW_HIDE, SW_RESTORE, SW_SHOW, TASKBAR_REGISTRY_SPEC, WCA_ACCENT_POLICY, WS_EX_LAYERED,
 };
 use crate::platform::{AppEntry, MonitorRect, PlatformBackend, PowerAction};
 use rayon::prelude::*;
@@ -18,12 +20,12 @@ use std::ptr;
 use std::sync::{Mutex, OnceLock};
 use windows_sys::core::BOOL;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
-use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+use windows_sys::Win32::Graphics::Dwm::{DwmFlush, DwmSetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateRoundRectRgn, DeleteDC, DeleteObject,
-    EnumDisplayMonitors, GetDC, GetDIBits, GetMonitorInfoW, ReleaseDC, SelectObject, SetWindowRgn,
-    BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT, DIB_RGB_COLORS, HDC, HMONITOR, MONITORINFO,
-    SRCCOPY,
+    EnumDisplayMonitors, GetDC, GetDIBits, GetMonitorInfoW, InvalidateRect, ReleaseDC,
+    SelectObject, SetWindowRgn, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT, DIB_RGB_COLORS,
+    HDC, HMONITOR, MONITORINFO, SRCCOPY,
 };
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::System::Power::SetSuspendState;
@@ -231,9 +233,13 @@ struct BackendState {
     applied_opacity: HashMap<isize, u8>,
     hidden_taskbars: HashSet<isize>,
     last_autohide: HashMap<isize, bool>,
-    last_dock_state: HashMap<isize, (i32, i32, i32, i32)>,
+    last_accent_policy: HashMap<isize, AccentPolicy>,
+    last_dock_state: HashMap<isize, (i32, i32, i32, i32, i32)>,
+    dock_dwm_applied: HashSet<isize>,
+    docked_children: HashMap<isize, Vec<isize>>,
     registered_appbars: HashSet<isize>,
     apps_cache: Option<Vec<AppEntry>>,
+    tick_counter: u32,
 }
 
 pub struct WindowsBackend {
@@ -288,6 +294,149 @@ impl WindowsBackend {
         }
     }
 
+    fn set_dock_dwm_attributes(hwnd: isize, active: bool) {
+        let (nc_policy, border_color, corner_pref) = if active {
+            (DWMNCRP_DISABLED, DWMWA_COLOR_NONE, DWMWCP_DONOTROUND)
+        } else {
+            (DWMNCRP_USEWINDOWSTYLE, DWMWA_COLOR_DEFAULT, DWMWCP_DEFAULT)
+        };
+        unsafe {
+            DwmSetWindowAttribute(
+                hwnd as HWND,
+                DWMWA_NCRENDERING_POLICY,
+                (&nc_policy as *const u32).cast::<c_void>(),
+                std::mem::size_of::<u32>() as u32,
+            );
+            DwmSetWindowAttribute(
+                hwnd as HWND,
+                DWMWA_BORDER_COLOR,
+                (&border_color as *const u32).cast::<c_void>(),
+                std::mem::size_of::<u32>() as u32,
+            );
+            DwmSetWindowAttribute(
+                hwnd as HWND,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                (&corner_pref as *const u32).cast::<c_void>(),
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
+    }
+
+    fn flush_taskbar_frame_and_desktop(hwnd: isize, rect: Option<RECT>) {
+        unsafe {
+            SetWindowPos(
+                hwnd as HWND,
+                ptr::null_mut(),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+            if let Some(rc) = rect {
+                InvalidateRect(ptr::null_mut(), &rc as *const RECT, 1);
+            } else {
+                InvalidateRect(ptr::null_mut(), ptr::null(), 1);
+            }
+            let _ = DwmFlush();
+        }
+    }
+
+    fn clip_win11_xaml_bridges(
+        parent: isize,
+        parent_rect: RECT,
+        margin_x: i32,
+        inset_y: i32,
+        radius: i32,
+    ) -> Vec<isize> {
+        let mut clipped = Vec::new();
+        let bridge_cls = to_wide("Windows.UI.Composition.DesktopWindowContentBridge");
+        let dock_left_screen = parent_rect.left + margin_x;
+        let dock_top_screen = parent_rect.top + inset_y;
+        let dock_right_screen = parent_rect.right - margin_x;
+        let dock_bottom_screen = parent_rect.bottom - inset_y;
+
+        unsafe {
+            let mut prev: HWND = ptr::null_mut();
+            loop {
+                let child = FindWindowExW(parent as HWND, prev, bridge_cls.as_ptr(), ptr::null());
+                if child.is_null() {
+                    break;
+                }
+                prev = child;
+
+                let mut crc = RECT {
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                };
+                if GetWindowRect(child, &mut crc) == 0 {
+                    continue;
+                }
+                let cw = crc.right - crc.left;
+                let ch = crc.bottom - crc.top;
+                if cw <= 0 || ch <= 0 {
+                    continue;
+                }
+                let l = (dock_left_screen - crc.left).clamp(0, cw);
+                let t = (dock_top_screen - crc.top).clamp(0, ch);
+                let r = (dock_right_screen - crc.left).clamp(0, cw);
+                let b = (dock_bottom_screen - crc.top).clamp(0, ch);
+                if r <= l || b <= t {
+                    continue;
+                }
+                let child_rad = radius.clamp(0, (b - t).min(r - l));
+                let hrgn = CreateRoundRectRgn(l, t, r, b, child_rad, child_rad);
+                if hrgn.is_null() {
+                    continue;
+                }
+                if SetWindowRgn(child, hrgn, 1) != 0 {
+                    // Windows owns `hrgn` after SetWindowRgn succeeds; NEVER DeleteObject on success.
+                    clipped.push(child as isize);
+                } else {
+                    DeleteObject(hrgn);
+                }
+            }
+        }
+        clipped
+    }
+
+    fn clear_dock_region(hwnd: isize, state: &mut BackendState) {
+        let had_dock = state.last_dock_state.remove(&hwnd).is_some();
+        let had_dwm = state.dock_dwm_applied.remove(&hwnd);
+        let children = state.docked_children.remove(&hwnd).unwrap_or_default();
+        if !had_dock && !had_dwm && children.is_empty() {
+            return;
+        }
+
+        unsafe {
+            for child in children {
+                if IsWindow(child as HWND) != 0 {
+                    SetWindowRgn(child as HWND, ptr::null_mut(), 1);
+                }
+            }
+            if IsWindow(hwnd as HWND) != 0 {
+                SetWindowRgn(hwnd as HWND, ptr::null_mut(), 1);
+            }
+        }
+        if had_dwm && unsafe { IsWindow(hwnd as HWND) != 0 } {
+            Self::set_dock_dwm_attributes(hwnd, false);
+        }
+        let mut rect = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        let rect_opt = if unsafe { GetWindowRect(hwnd as HWND, &mut rect) } != 0 {
+            Some(rect)
+        } else {
+            None
+        };
+        Self::flush_taskbar_frame_and_desktop(hwnd, rect_opt);
+    }
+
     fn set_taskbar_autohide(&self, hwnd: isize, enabled: bool, state: &mut BackendState) {
         if state.last_autohide.get(&hwnd) == Some(&enabled) {
             return;
@@ -309,15 +458,12 @@ impl WindowsBackend {
     fn apply_floating_dock(
         &self,
         hwnd: isize,
+        dock_active: bool,
         config: &TaskbarConfig,
         state: &mut BackendState,
     ) {
-        if !config.floating_dock {
-            if state.last_dock_state.remove(&hwnd).is_some() {
-                unsafe {
-                    SetWindowRgn(hwnd as HWND, ptr::null_mut(), 1);
-                }
-            }
+        if !dock_active {
+            Self::clear_dock_region(hwnd, state);
             return;
         }
         let mut rect = RECT {
@@ -337,13 +483,24 @@ impl WindowsBackend {
         let margin_x = (width as f32 * (config.dock_margin_percent as f32 / 100.0)) as i32;
         let inset_y = if height > 30 { 4 } else { 2 };
         let radius = (config.dock_corner_radius * 2).clamp(0, height);
-        let key = (margin_x, width - margin_x, inset_y, radius);
+        let key = (margin_x, width - margin_x, height, inset_y, radius);
         if state.last_dock_state.get(&hwnd) == Some(&key) {
             return;
         }
+
+        // Suppress DWM non-client frame/border/corners before clipping so no black box surrounds the dock.
+        Self::set_dock_dwm_attributes(hwnd, true);
+        state.dock_dwm_applied.insert(hwnd);
+
         unsafe {
-            let hrgn =
-                CreateRoundRectRgn(margin_x, inset_y, width - margin_x, height - inset_y, radius, radius);
+            let hrgn = CreateRoundRectRgn(
+                margin_x,
+                inset_y,
+                width - margin_x,
+                height - inset_y,
+                radius,
+                radius,
+            );
             if hrgn.is_null() {
                 return;
             }
@@ -353,18 +510,31 @@ impl WindowsBackend {
                 state.last_dock_state.insert(hwnd, key);
             } else {
                 DeleteObject(hrgn);
+                return;
             }
         }
+
+        // Also clip Windows 11 XAML composition bridge children to eliminate black margins outside the dock.
+        let clipped_children =
+            Self::clip_win11_xaml_bridges(hwnd, rect, margin_x, inset_y, radius);
+        if clipped_children.is_empty() {
+            state.docked_children.remove(&hwnd);
+        } else {
+            state.docked_children.insert(hwnd, clipped_children);
+        }
+
+        // Force frame recalculation and repaint exposed desktop pixels underneath cut-out margins.
+        Self::flush_taskbar_frame_and_desktop(hwnd, Some(rect));
     }
 
     fn restore_taskbar_windows(&self, hwnds: &[isize], state: &mut BackendState) {
         for &hwnd in hwnds {
             unsafe {
                 ShowWindow(hwnd as HWND, SW_SHOW);
-                SetWindowRgn(hwnd as HWND, ptr::null_mut(), 1);
             }
+            Self::clear_dock_region(hwnd, state);
             state.hidden_taskbars.remove(&hwnd);
-            state.last_dock_state.remove(&hwnd);
+            state.last_accent_policy.remove(&hwnd);
             self.set_accent_policy(
                 hwnd,
                 AccentPolicy {
@@ -521,12 +691,17 @@ impl PlatformBackend for WindowsBackend {
             effective = config.maximized_style.as_str();
         }
 
+        let dock_active = should_apply_floating_dock(config, has_maximized_window);
+        state.tick_counter = state.tick_counter.wrapping_add(1);
+        let periodic_refresh = !dock_active && state.tick_counter.is_multiple_of(4);
+
         for hwnd in hwnds {
             if effective == "hidden" {
                 if state.hidden_taskbars.insert(hwnd) {
                     unsafe {
                         ShowWindow(hwnd as HWND, SW_HIDE);
                     }
+                    state.last_accent_policy.remove(&hwnd);
                 }
                 continue;
             }
@@ -534,6 +709,7 @@ impl PlatformBackend for WindowsBackend {
                 unsafe {
                     ShowWindow(hwnd as HWND, SW_SHOW);
                 }
+                state.last_accent_policy.remove(&hwnd);
             }
 
             let policy = match effective {
@@ -551,9 +727,8 @@ impl PlatformBackend for WindowsBackend {
                 },
                 "blur" => AccentPolicy {
                     accent_state: ACCENT_ENABLE_BLURBEHIND,
-                    accent_flags: 2,
-                    gradient_color: rgba_to_abgr_u32(&config.color, config.opacity.clamp(0, 255) as u8)
-                        .unwrap_or(0),
+                    accent_flags: 0,
+                    gradient_color: 0,
                     animation_id: 0,
                 },
                 "acrylic" => {
@@ -562,7 +737,8 @@ impl PlatformBackend for WindowsBackend {
                     AccentPolicy {
                         accent_state: ACCENT_ENABLE_ACRYLICBLURBEHIND,
                         accent_flags: 2,
-                        gradient_color: rgba_to_abgr_u32(&config.color, alpha).unwrap_or(0x011b_1111),
+                        gradient_color: rgba_to_abgr_u32(&config.color, alpha)
+                            .unwrap_or(0x011b_1111),
                         animation_id: 0,
                     }
                 }
@@ -575,9 +751,17 @@ impl PlatformBackend for WindowsBackend {
                 _ => continue,
             };
 
-            self.set_accent_policy(hwnd, policy);
+            let accent_changed = state.last_accent_policy.get(&hwnd) != Some(&policy);
+            if accent_changed || periodic_refresh {
+                self.set_accent_policy(hwnd, policy);
+                state.last_accent_policy.insert(hwnd, policy);
+                if dock_active {
+                    // SetWindowCompositionAttribute resets DWM surface bounds; re-apply clip region immediately after.
+                    state.last_dock_state.remove(&hwnd);
+                }
+            }
             self.set_taskbar_autohide(hwnd, config.auto_hide, &mut state);
-            self.apply_floating_dock(hwnd, config, &mut state);
+            self.apply_floating_dock(hwnd, dock_active, config, &mut state);
         }
     }
 
@@ -665,6 +849,9 @@ impl PlatformBackend for WindowsBackend {
         if let Ok(mut state) = self.state.lock() {
             state.last_dock_state.clear();
             state.last_autohide.clear();
+            state.last_accent_policy.clear();
+            state.dock_dwm_applied.clear();
+            state.docked_children.clear();
         }
         ok
     }
@@ -875,7 +1062,7 @@ impl PlatformBackend for WindowsBackend {
              $s = $ws.CreateShortcut('{esc_lnk}'); \
              $s.TargetPath = '{esc_exe}'; \
              $s.Arguments = '--power-menu'; \
-             $s.Description = 'Apagar Windows con animaciones GPU Winux v1.1'; \
+             $s.Description = 'Apagar Windows con animaciones GPU Winux'; \
              $s.Save()"
         );
         match Command::new("powershell")

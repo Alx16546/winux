@@ -1,6 +1,6 @@
 [package]
 name = "winux"
-version = "1.3.0"
+version = "1.3.1"
 edition = "2024"
 description = "Personalización nativa en Rust para Windows 10/11 con interfaz Flat Glassmorphism, animaciones estilo Apple y optimización adaptativa 30+ FPS."
 

@@ -1,5 +1,6 @@
 use crate::effects::AnimationKind;
 use crate::platform::PowerAction;
+use crate::ui::icons::{paint_icon, Icon};
 use crate::ui::motion::{ease_out_expo, MotionEngine};
 use crate::ui::theme::{
     hex_to_color32, lerp_color, multiply_alpha, with_alpha, GLASS_BORDER, GLASS_CARD_FILL,
@@ -7,7 +8,7 @@ use crate::ui::theme::{
 };
 use crate::ui::widgets::{paint_glass_surface, GlassSurfaceSpec};
 use eframe::egui::{
-    self, Color32, Frame, Key, Sense, Vec2, ViewportBuilder, ViewportId, WindowLevel,
+    self, Color32, Frame, Key, Rect, Sense, Stroke, Vec2, ViewportBuilder, ViewportId, WindowLevel,
 };
 use std::time::Instant;
 
@@ -59,6 +60,8 @@ pub fn show_power_menu(
         state.opened_at = Some(Instant::now());
     }
 
+    let vp_w = screen_size.0.max(480.0);
+    let vp_h = screen_size.1.max(360.0);
     let builder = ViewportBuilder::default()
         .with_title("Winux Power Menu")
         .with_decorations(false)
@@ -67,9 +70,9 @@ pub fn show_power_menu(
         .with_resizable(false)
         .with_window_level(WindowLevel::AlwaysOnTop)
         .with_position([0.0, 0.0])
-        .with_inner_size([screen_size.0.max(1024.0), screen_size.1.max(600.0)]);
+        .with_inner_size([vp_w, vp_h]);
 
-    let mut chosen: Option<(PowerAction, String)> = None;
+    let mut chosen: Option<PowerAction> = None;
     let mut close_now = false;
     let elapsed = state
         .opened_at
@@ -89,16 +92,164 @@ pub fn show_power_menu(
         }
 
         let frame = Frame::new().fill(Color32::from_rgba_unmultiplied(
-            6,
-            8,
-            16,
-            (214.0 * bg_t) as u8,
+            7,
+            9,
+            15,
+            (218.0 * bg_t) as u8,
         ));
         egui::CentralPanel::default()
             .frame(frame)
             .show(ui, |ui| {
+                let avail_w = (ui.available_width() - 48.0).max(280.0);
+                let avail_h = ui.available_height();
+                let spacing = 14.0f32;
+                let single_row = avail_w >= 720.0;
+
+                let (card_w, card_h, content_h) = if single_row {
+                    let cw = ((avail_w - 4.0 * spacing) / 5.0).clamp(124.0, 148.0);
+                    let ch = cw;
+                    (cw, ch, 84.0 + ch + 84.0)
+                } else {
+                    let cw = ((avail_w - 2.0 * spacing) / 3.0).clamp(112.0, 148.0);
+                    let ch = (cw * 0.94).clamp(112.0, 140.0);
+                    (cw, ch, 76.0 + ch * 2.0 + spacing + 80.0)
+                };
+
+                let top_pad = ((avail_h - content_h) * 0.46).max(24.0);
+                let mut interactive_rects: Vec<Rect> = Vec::with_capacity(6);
+
+                let specs: [(Icon, &str, &str, &str, PowerAction); 5] = [
+                    (
+                        Icon::Power,
+                        "Apagar",
+                        "Animación + Apagar",
+                        "#ff453a",
+                        PowerAction::Shutdown,
+                    ),
+                    (
+                        Icon::Restart,
+                        "Reiniciar",
+                        "Animación + Reinicio",
+                        "#ff9f0a",
+                        PowerAction::Restart,
+                    ),
+                    (
+                        Icon::Moon,
+                        "Suspender",
+                        "Bajo consumo",
+                        "#64d2ff",
+                        PowerAction::Sleep,
+                    ),
+                    (
+                        Icon::Lock,
+                        "Bloquear",
+                        "Bloquea tu sesión",
+                        "#bf5af2",
+                        PowerAction::Lock,
+                    ),
+                    (
+                        Icon::Preview,
+                        "Vista Previa",
+                        "Sin apagar el PC",
+                        "#30d158",
+                        PowerAction::Preview,
+                    ),
+                ];
+
+                let render_card = |ui: &mut egui::Ui,
+                                   motion: &mut MotionEngine,
+                                   idx: usize,
+                                   spec: (Icon, &str, &str, &str, PowerAction),
+                                   chosen_ref: &mut Option<PowerAction>,
+                                   rects: &mut Vec<Rect>| {
+                    let (icon, label, hint, color_hex, action) = spec;
+                    let col = hex_to_color32(color_hex);
+                    let ent = motion.entrance(elapsed, idx + 1, 1.0);
+                    let (rect, resp) =
+                        ui.allocate_exact_size(Vec2::new(card_w, card_h), Sense::click());
+                    rects.push(rect);
+                    let anim = motion.press_hover(
+                        resp.id,
+                        resp.hovered(),
+                        resp.is_pointer_button_down_on(),
+                        resp.clicked(),
+                    );
+
+                    // Staggered rise-in + subtle hover lift + exact 0.97 press feedback.
+                    let lift_scale =
+                        (1.0 + 0.025 * anim.hover - 0.055 * anim.press).clamp(0.955, 1.032);
+                    let draw_rect = rect
+                        .translate(Vec2::new(0.0, ent.offset_y * 1.1 - 2.5 * anim.hover))
+                        .scale_from_center(lift_scale * (0.93 + 0.07 * ent.alpha));
+
+                    let fill = multiply_alpha(
+                        lerp_color(GLASS_CARD_FILL, GLASS_CARD_HOVER, anim.hover),
+                        ent.alpha,
+                    );
+                    let border = multiply_alpha(
+                        lerp_color(GLASS_BORDER, with_alpha(col, 165), anim.hover),
+                        ent.alpha,
+                    );
+
+                    paint_glass_surface(
+                        ui.painter(),
+                        draw_rect,
+                        GlassSurfaceSpec {
+                            fill,
+                            border,
+                            border_width: 1.0,
+                            radius: 16,
+                            specular_alpha: 0,
+                            glow_color: None,
+                            glow_alpha: 0,
+                            glow_blur: 0.0,
+                        },
+                        motion.perf_tier(),
+                    );
+
+                    let p = ui.painter();
+                    let badge_center = draw_rect.center() + Vec2::new(0.0, -card_h * 0.19);
+                    let badge_r = (card_h * 0.155).clamp(18.0, 22.0);
+                    p.circle_filled(
+                        badge_center,
+                        badge_r,
+                        multiply_alpha(with_alpha(col, 24), ent.alpha),
+                    );
+                    p.circle_stroke(
+                        badge_center,
+                        badge_r,
+                        Stroke::new(1.0, multiply_alpha(with_alpha(col, 64), ent.alpha)),
+                    );
+                    paint_icon(
+                        p,
+                        icon,
+                        badge_center,
+                        (badge_r * 0.92).clamp(16.0, 20.0),
+                        multiply_alpha(col, ent.alpha),
+                    );
+
+                    p.text(
+                        draw_rect.center() + Vec2::new(0.0, card_h * 0.12),
+                        egui::Align2::CENTER_CENTER,
+                        label,
+                        egui::FontId::proportional((card_w * 0.105).clamp(13.0, 15.0)),
+                        multiply_alpha(TEXT_PRIMARY, ent.alpha),
+                    );
+                    p.text(
+                        draw_rect.center() + Vec2::new(0.0, card_h * 0.29),
+                        egui::Align2::CENTER_CENTER,
+                        hint,
+                        egui::FontId::proportional((card_w * 0.074).clamp(9.8, 11.0)),
+                        multiply_alpha(TEXT_MUTED, ent.alpha),
+                    );
+
+                    if resp.clicked() {
+                        *chosen_ref = Some(action);
+                    }
+                };
+
+                let popup_was_open = egui::Popup::is_any_open(ui.ctx());
                 ui.vertical_centered(|ui| {
-                    let top_pad = (ui.available_height() * 0.23).max(40.0);
                     ui.add_space(top_pad);
 
                     let head_ent = state.motion.entrance(elapsed, 0, 1.0);
@@ -107,128 +258,95 @@ pub fn show_power_menu(
                         ui.add_space(head_ent.offset_y.max(0.0));
                         ui.label(
                             egui::RichText::new("Menú de Energía Winux")
-                                .size(31.0)
+                                .size((avail_w * 0.036).clamp(22.0, 30.0))
                                 .strong()
                                 .color(TEXT_PRIMARY),
                         );
                         ui.add_space(4.0);
                         ui.label(
                             egui::RichText::new("Elige una acción para lanzar tu animación GPU")
-                                .size(14.5)
-                                .color(Color32::from_rgb(0xa5, 0xb4, 0xfc)),
+                                .size((avail_w * 0.017).clamp(12.0, 14.0))
+                                .color(TEXT_MUTED),
                         );
                     });
-                    ui.add_space(28.0);
+                    ui.add_space(24.0);
 
-                    let specs: [(&str, &str, &str, &str, PowerAction); 5] = [
-                        ("⏻", "Apagar", "Animación + Apagar", "#ff453a", PowerAction::Shutdown),
-                        ("↻", "Reiniciar", "Animación + Reinicio", "#ff9f0a", PowerAction::Restart),
-                        ("☾", "Suspender", "Bajo consumo", "#64d2ff", PowerAction::Sleep),
-                        ("🔒", "Bloquear", "Bloquea tu sesión", "#bf5af2", PowerAction::Lock),
-                        ("✦", "Vista Previa", "Sin apagar el PC", "#30d158", PowerAction::Preview),
-                    ];
-
-                    let card_w = 148.0;
-                    let card_h = 148.0;
-                    let spacing = 16.0;
-                    let total_w = specs.len() as f32 * card_w + (specs.len() - 1) as f32 * spacing;
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(total_w, card_h + 18.0),
-                        egui::Layout::left_to_right(egui::Align::Center),
-                        |ui| {
-                            ui.spacing_mut().item_spacing.x = spacing;
-                            for (idx, (icon, label, hint, color_hex, action)) in
-                                specs.into_iter().enumerate()
-                            {
-                                let col = hex_to_color32(color_hex);
-                                let ent = state.motion.entrance(elapsed, idx + 1, 1.0);
-                                let (rect, resp) =
-                                    ui.allocate_exact_size(Vec2::new(card_w, card_h), Sense::click());
-                                let anim = state.motion.press_hover(
-                                    resp.id,
-                                    resp.hovered(),
-                                    resp.is_pointer_button_down_on(),
-                                    resp.clicked(),
-                                );
-
-                                // Staggered rise-in + hover lift (1.03) + exact 0.97 press feedback.
-                                let lift_scale = (1.0 + 0.03 * anim.hover - 0.06 * anim.press)
-                                    .clamp(0.955, 1.04);
-                                let draw_rect = rect
-                                    .translate(Vec2::new(0.0, ent.offset_y * 1.15 - 3.0 * anim.hover))
-                                    .scale_from_center(lift_scale * (0.92 + 0.08 * ent.alpha));
-
-                                let fill = multiply_alpha(
-                                    lerp_color(GLASS_CARD_FILL, GLASS_CARD_HOVER, anim.hover),
-                                    ent.alpha,
-                                );
-                                let border = multiply_alpha(
-                                    lerp_color(GLASS_BORDER, with_alpha(col, 210), anim.hover),
-                                    ent.alpha,
-                                );
-
-                                paint_glass_surface(
-                                    ui.painter(),
-                                    draw_rect,
-                                    GlassSurfaceSpec {
-                                        fill,
-                                        border,
-                                        border_width: if anim.hover > 0.2 { 1.6 } else { 1.0 },
-                                        radius: 18,
-                                        specular_alpha: ((40.0 + 52.0 * anim.hover) * ent.alpha) as u8,
-                                        glow_color: Some(col),
-                                        glow_alpha: ((42.0 * anim.hover) * ent.alpha) as u8,
-                                        glow_blur: 16.0,
-                                    },
-                                    state.motion.perf_tier(),
-                                );
-
-                                let p = ui.painter();
-                                p.text(
-                                    draw_rect.center() + Vec2::new(0.0, -30.0),
-                                    egui::Align2::CENTER_CENTER,
-                                    icon,
-                                    egui::FontId::proportional(36.0),
-                                    multiply_alpha(col, ent.alpha),
-                                );
-                                p.text(
-                                    draw_rect.center() + Vec2::new(0.0, 14.0),
-                                    egui::Align2::CENTER_CENTER,
-                                    label,
-                                    egui::FontId::proportional(15.0),
-                                    multiply_alpha(TEXT_PRIMARY, ent.alpha),
-                                );
-                                p.text(
-                                    draw_rect.center() + Vec2::new(0.0, 39.0),
-                                    egui::Align2::CENTER_CENTER,
-                                    hint,
-                                    egui::FontId::proportional(11.0),
-                                    multiply_alpha(TEXT_MUTED, ent.alpha),
-                                );
-
-                                if resp.clicked() {
-                                    chosen = Some((action, state.selected_anim.clone()));
+                    if single_row {
+                        let total_w = 5.0 * card_w + 4.0 * spacing;
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(total_w, card_h + 10.0),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                ui.spacing_mut().item_spacing.x = spacing;
+                                for (idx, spec) in specs.into_iter().enumerate() {
+                                    render_card(
+                                        ui,
+                                        &mut state.motion,
+                                        idx,
+                                        spec,
+                                        &mut chosen,
+                                        &mut interactive_rects,
+                                    );
                                 }
-                            }
-                        },
-                    );
+                            },
+                        );
+                    } else {
+                        let top_w = 3.0 * card_w + 2.0 * spacing;
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(top_w, card_h + 4.0),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                ui.spacing_mut().item_spacing.x = spacing;
+                                for (idx, spec) in specs[..3].iter().copied().enumerate() {
+                                    render_card(
+                                        ui,
+                                        &mut state.motion,
+                                        idx,
+                                        spec,
+                                        &mut chosen,
+                                        &mut interactive_rects,
+                                    );
+                                }
+                            },
+                        );
+                        ui.add_space(spacing);
+                        let bot_w = 2.0 * card_w + spacing;
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(bot_w, card_h + 4.0),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                ui.spacing_mut().item_spacing.x = spacing;
+                                for (offset, spec) in specs[3..].iter().copied().enumerate() {
+                                    render_card(
+                                        ui,
+                                        &mut state.motion,
+                                        3 + offset,
+                                        spec,
+                                        &mut chosen,
+                                        &mut interactive_rects,
+                                    );
+                                }
+                            },
+                        );
+                    }
 
                     ui.add_space(22.0);
                     let foot_ent = state.motion.entrance(elapsed, 6, 1.0);
                     let current = AnimationKind::from_key(&state.selected_anim);
                     ui.scope(|ui| {
                         ui.set_opacity(foot_ent.alpha);
-                        ui.horizontal(|ui| {
-                            let combo_w = 340.0;
-                            let left_pad = ((ui.available_width() - combo_w) * 0.5).max(0.0);
+                        let combo_total_w = (avail_w).clamp(240.0, 330.0);
+                        let combo_box_w = (combo_total_w - 102.0).clamp(130.0, 224.0);
+                        let left_pad = ((ui.available_width() - combo_total_w) * 0.5).max(0.0);
+                        let foot_resp = ui.horizontal(|ui| {
                             ui.add_space(left_pad);
                             ui.label(
                                 egui::RichText::new("Efecto visual:")
-                                    .size(13.5)
-                                    .color(Color32::from_rgb(0xcb, 0xd5, 0xe1)),
+                                    .size(13.0)
+                                    .color(TEXT_MUTED),
                             );
                             egui::ComboBox::from_id_salt("power_menu_anim_combo")
-                                .width(230.0)
+                                .width(combo_box_w)
                                 .selected_text(current.spanish_name())
                                 .show_ui(ui, |ui| {
                                     for kind in AnimationKind::ALL {
@@ -240,22 +358,42 @@ pub fn show_power_menu(
                                     }
                                 });
                         });
+                        interactive_rects.push(foot_resp.response.rect);
 
-                        ui.add_space(18.0);
+                        ui.add_space(14.0);
                         ui.label(
-                            egui::RichText::new("Pulsa ESC para cancelar")
-                                .size(12.0)
-                                .color(with_alpha(TEXT_MUTED, 210)),
+                            egui::RichText::new("Pulsa ESC o haz clic fuera para cancelar")
+                                .size(11.6)
+                                .color(with_alpha(TEXT_MUTED, 195)),
                         );
                     });
                 });
+
+                // Dismiss when clicking the dimmed backdrop outside cards and selector.
+                let click_pos = ui.input(|i| {
+                    if i.pointer.primary_clicked() {
+                        i.pointer.interact_pos()
+                    } else {
+                        None
+                    }
+                });
+                if chosen.is_none()
+                    && !ui.ctx().egui_is_using_pointer()
+                    && let Some(pos) = click_pos
+                    && !popup_was_open
+                    && !egui::Popup::is_any_open(ui.ctx())
+                    && !interactive_rects.iter().any(|r| r.contains(pos))
+                {
+                    close_now = true;
+                }
             });
 
         state.motion.end_frame(ui.ctx());
     });
 
-    if close_now || chosen.is_some() {
+    let result = chosen.map(|action| (action, state.selected_anim.clone()));
+    if close_now || result.is_some() {
         state.close();
     }
-    chosen
+    result
 }

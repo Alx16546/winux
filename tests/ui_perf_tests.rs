@@ -110,11 +110,11 @@ fn control_center_all_pages_render_within_30fps_budget_and_settle() {
     apply_winux_theme(&ctx, &cfg.system.accent_color);
 
     let mut ui_state = ControlCenterUi::default();
-    ui_state.show_toast("Toast de prueba v1.3");
+    ui_state.show_toast("Toast de prueba v1.3.1");
     ui_state.confirm_restore_modal = false;
 
     let make_input = |time: f64| RawInput {
-        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1120.0, 740.0))),
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1040.0, 680.0))),
         time: Some(time),
         predicted_dt: 1.0 / 60.0,
         ..Default::default()
@@ -189,3 +189,145 @@ fn cached_presets_matches_all_presets_and_reuses_slice() {
         assert_eq!(p1.config, p2.config);
     }
 }
+
+#[test]
+fn procedural_vector_icons_all_render_cleanly_within_bounds() {
+    use winux::ui::icons::{paint_icon, Icon};
+
+    assert_eq!(Icon::ALL.len(), 24);
+    let ctx = egui::Context::default();
+    for &sz in &[14.0f32, 20.0, 32.0] {
+        for &icon in Icon::ALL {
+            let raw = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(128.0, 128.0))),
+                ..Default::default()
+            };
+            let center = Pos2::new(64.0, 64.0);
+            let mut out = ctx.run_ui(raw, |ui| {
+                paint_icon(ui.painter(), icon, center, sz, Color32::WHITE);
+            });
+            out.textures_delta.clear();
+            let prims = ctx.tessellate(out.shapes, out.pixels_per_point);
+            assert!(
+                !prims.is_empty(),
+                "icon {icon:?} at size {sz} emitted no primitives"
+            );
+            for clipped in &prims {
+                if let egui::epaint::Primitive::Mesh(mesh) = &clipped.primitive {
+                    for v in &mesh.vertices {
+                        assert!(
+                            v.pos.x.is_finite() && v.pos.y.is_finite(),
+                            "icon {icon:?} emitted non-finite vertex"
+                        );
+                        assert!(
+                            (v.pos.x - center.x).abs() <= sz * 0.75
+                                && (v.pos.y - center.y).abs() <= sz * 0.75,
+                            "icon {icon:?} at size {sz} exceeded bounds: {:?}",
+                            v.pos
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn control_center_responsive_across_small_medium_and_wide_screens() {
+    let ctx = egui::Context::default();
+    let mut cfg = WinuxConfig::default();
+    apply_winux_theme(&ctx, &cfg.system.accent_color);
+    let mut ui_state = ControlCenterUi::default();
+
+    let mut t = 0.0;
+    for &(w, h) in &[(720.0f32, 500.0), (1040.0, 680.0), (1920.0, 1080.0)] {
+        let make_input = |time: f64| RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(w, h))),
+            time: Some(time),
+            predicted_dt: 1.0 / 60.0,
+            ..Default::default()
+        };
+
+        // Warm-up for this resolution
+        t += 1.0 / 60.0;
+        let mut warm = ctx.run_ui(make_input(t), |ui| {
+            let _ = ui_state.render(ui, &mut cfg, "Responsive");
+        });
+        warm.textures_delta.clear();
+
+        for &(page, _icon, label) in Page::ALL {
+            ui_state.set_page(page);
+            let t0 = Instant::now();
+            let frames = 6usize;
+            for _ in 0..frames {
+                t += 1.0 / 60.0;
+                let mut out = ctx.run_ui(make_input(t), |ui| {
+                    let _ = ui_state.render(ui, &mut cfg, "Responsive");
+                });
+                out.textures_delta.clear();
+            }
+            let avg_ms = t0.elapsed().as_secs_f64() * 1000.0 / frames as f64;
+            assert!(
+                avg_ms < 25.0,
+                "page {label} at {w}x{h} exceeded 30 FPS debug budget: {avg_ms:.2} ms/frame"
+            );
+        }
+
+        ui_state.advance_page_elapsed(5.0);
+        for _ in 0..100 {
+            t += 1.0 / 60.0;
+            let mut idle = ctx.run_ui(make_input(t), |ui| {
+                let _ = ui_state.render(ui, &mut cfg, "Responsive");
+            });
+            idle.textures_delta.clear();
+        }
+        assert!(
+            !ui_state.motion().has_active_animations(),
+            "UI failed to settle at {w}x{h}"
+        );
+    }
+}
+
+#[test]
+fn setting_card_hover_settles_without_oscillation() {
+    use winux::ui::motion::EntranceAnim;
+    use winux::ui::widgets::{setting_card, toggle_switch};
+
+    let ctx = egui::Context::default();
+    let mut motion = MotionEngine::new();
+    let mut enabled = true;
+    let accent = Color32::from_rgb(124, 92, 255);
+    let mut t = 0.0;
+
+    for _ in 0..80 {
+        t += 1.0 / 60.0;
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(640.0, 200.0))),
+            time: Some(t),
+            predicted_dt: 1.0 / 60.0,
+            events: vec![egui::Event::PointerMoved(Pos2::new(80.0, 32.0))],
+            ..Default::default()
+        };
+        motion.begin_frame_with_dt(1.0 / 60.0);
+        let mut out = ctx.run_ui(raw, |ui| {
+            setting_card(
+                ui,
+                &mut motion,
+                "Hover test card",
+                "Verifies single-step hover spring settles cleanly",
+                accent,
+                EntranceAnim::STATIC,
+                |ui, m| {
+                    let _ = toggle_switch(ui, m, &mut enabled, accent);
+                },
+            );
+        });
+        out.textures_delta.clear();
+    }
+
+    assert!(
+        !motion.has_active_animations(),
+        "setting_card hover spring oscillated instead of settling while hovered"
+    );
+}
+

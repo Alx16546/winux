@@ -2,36 +2,38 @@ use crate::config::parse_hex_rgb;
 use eframe::egui::{self, Color32, CornerRadius, Rect, Shadow, Stroke, TextureHandle, TextureOptions};
 
 // Existing public constants preserved for compatibility with top_bar, winuxfetch, rofi_launcher.
-pub const BG_ROOT: Color32 = Color32::from_rgb(0x0a, 0x0d, 0x15);
-pub const BG_SIDEBAR: Color32 = Color32::from_rgb(0x0e, 0x12, 0x1d);
-pub const BG_CARD: Color32 = Color32::from_rgb(0x16, 0x1b, 0x2b);
-pub const BG_CARD_HOVER: Color32 = Color32::from_rgb(0x1e, 0x25, 0x3a);
-pub const BG_CONTROL: Color32 = Color32::from_rgb(0x1e, 0x23, 0x36);
-pub const BORDER_SUBTLE: Color32 = Color32::from_rgb(0x28, 0x30, 0x49);
-pub const BORDER_CONTROL: Color32 = Color32::from_rgb(0x33, 0x3d, 0x5d);
-pub const TEXT_PRIMARY: Color32 = Color32::from_rgb(0xf6, 0xf8, 0xfc);
-pub const TEXT_BODY: Color32 = Color32::from_rgb(0xe3, 0xe8, 0xf4);
-pub const TEXT_MUTED: Color32 = Color32::from_rgb(0x98, 0xa3, 0xc2);
+pub const BG_ROOT: Color32 = Color32::from_rgb(0x0b, 0x0d, 0x13);
+pub const BG_SIDEBAR: Color32 = Color32::from_rgb(0x0d, 0x0f, 0x16);
+pub const BG_CARD: Color32 = Color32::from_rgb(0x16, 0x19, 0x22);
+pub const BG_CARD_HOVER: Color32 = Color32::from_rgb(0x1d, 0x21, 0x2d);
+pub const BG_CONTROL: Color32 = Color32::from_rgb(0x1c, 0x20, 0x2b);
+pub const BORDER_SUBTLE: Color32 = Color32::from_rgb(0x26, 0x2b, 0x38);
+pub const BORDER_CONTROL: Color32 = Color32::from_rgb(0x30, 0x36, 0x46);
+pub const TEXT_PRIMARY: Color32 = Color32::from_rgb(0xf5, 0xf7, 0xfa);
+pub const TEXT_BODY: Color32 = Color32::from_rgb(0xdd, 0xe3, 0xee);
+pub const TEXT_MUTED: Color32 = Color32::from_rgb(0x8e, 0x98, 0xad);
 pub const DANGER_RED: Color32 = Color32::from_rgb(0xff, 0x45, 0x3a);
 
-// Flat Glassmorphism design tokens (Winux v1.3 App UI).
-pub const GLASS_SIDEBAR_FILL: Color32 = Color32::from_rgba_unmultiplied_const(13, 16, 26, 208);
-pub const GLASS_CARD_FILL: Color32 = Color32::from_rgba_unmultiplied_const(24, 28, 44, 168);
-pub const GLASS_CARD_HOVER: Color32 = Color32::from_rgba_unmultiplied_const(34, 40, 62, 196);
-pub const GLASS_CARD_ACTIVE: Color32 = Color32::from_rgba_unmultiplied_const(40, 48, 74, 212);
-pub const GLASS_CONTROL_FILL: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 16);
-pub const GLASS_CONTROL_HOVER: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 28);
-pub const GLASS_BORDER: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 24);
-pub const GLASS_BORDER_HOVER: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 50);
-pub const GLASS_SPECULAR_TOP: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 46);
-pub const GLASS_MODAL_FILL: Color32 = Color32::from_rgba_unmultiplied_const(19, 23, 36, 236);
-pub const GLASS_TOAST_FILL: Color32 = Color32::from_rgba_unmultiplied_const(21, 26, 42, 228);
+// True Flat Design + refined neutral Glassmorphism tokens (Winux v1.3.1 App UI).
+pub const GLASS_SIDEBAR_FILL: Color32 = Color32::from_rgba_unmultiplied_const(13, 15, 22, 222);
+pub const GLASS_CARD_FILL: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 11);
+pub const GLASS_CARD_HOVER: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 18);
+pub const GLASS_CARD_ACTIVE: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 24);
+pub const GLASS_CONTROL_FILL: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 14);
+pub const GLASS_CONTROL_HOVER: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 24);
+pub const GLASS_BORDER: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 16);
+pub const GLASS_BORDER_HOVER: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 34);
+pub const GLASS_SPECULAR_TOP: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 0);
+pub const GLASS_MODAL_FILL: Color32 = Color32::from_rgba_unmultiplied_const(18, 20, 28, 244);
+pub const GLASS_TOAST_FILL: Color32 = Color32::from_rgba_unmultiplied_const(20, 23, 32, 240);
 pub const SUCCESS_GREEN: Color32 = Color32::from_rgb(0x30, 0xd1, 0x58);
 pub const WARNING_AMBER: Color32 = Color32::from_rgb(0xff, 0x9f, 0x0a);
 pub const INFO_CYAN: Color32 = Color32::from_rgb(0x64, 0xd2, 0xff);
 
 pub const BACKDROP_W: usize = 192;
 pub const BACKDROP_H: usize = 128;
+pub const PREVIEW_WALL_W: usize = 192;
+pub const PREVIEW_WALL_H: usize = 72;
 
 pub fn hex_to_color32(hex: &str) -> Color32 {
     let (r, g, b) = parse_hex_rgb(hex).unwrap_or((124, 92, 255));
@@ -85,60 +87,47 @@ pub fn tint_glass(base: Color32, accent: Color32, amount: f32) -> Color32 {
     )
 }
 
-/// Generates a smooth pre-baked 192x128 ambient glassmorphic backdrop with
-/// 3 radial light pools and micro-dither to prevent 8-bit color banding.
+/// Generates a calm neutral Apple Obsidian/Graphite 192x128 ambient backdrop
+/// with subtle low-saturation atmospheric washes and micro-dither to prevent banding.
 pub fn generate_ambient_backdrop_image(accent: Color32) -> egui::ColorImage {
     let mut pixels = vec![0u8; BACKDROP_W * BACKDROP_H * 4];
     let ar = accent.r() as f32;
     let ag = accent.g() as f32;
     let ab = accent.b() as f32;
 
-    // Cool secondary pool blended from cyan-indigo with a hint of the accent.
-    let cr = 36.0 * 0.72 + ar * 0.28;
-    let cg = 148.0 * 0.72 + ag * 0.28;
-    let cb = 248.0 * 0.72 + ab * 0.28;
-
-    // Luminous top bloom (soft sky-white infused with accent).
-    let br = 120.0 * 0.55 + ar * 0.45;
-    let bg = 142.0 * 0.55 + ag * 0.45;
-    let bb = 210.0 * 0.55 + ab * 0.45;
+    // Calm slate-cyan secondary wash blended lightly with accent.
+    let cr = 46.0 * 0.78 + ar * 0.22;
+    let cg = 112.0 * 0.78 + ag * 0.22;
+    let cb = 168.0 * 0.78 + ab * 0.22;
 
     for y in 0..BACKDROP_H {
         let v = y as f32 / (BACKDROP_H - 1) as f32;
         for x in 0..BACKDROP_W {
             let u = x as f32 / (BACKDROP_W - 1) as f32;
 
-            // Vertical slate-obsidian base (#080a11 -> #101524)
-            let base_t = (v * 0.8 + u * 0.2).clamp(0.0, 1.0);
-            let mut r = 8.0 + 8.0 * base_t;
-            let mut g = 10.0 + 11.0 * base_t;
-            let mut b = 17.0 + 19.0 * base_t;
+            // Neutral obsidian/graphite base (#0b0d13 -> #11141e)
+            let base_t = (v * 0.75 + u * 0.25).clamp(0.0, 1.0);
+            let mut r = 11.0 + 6.0 * base_t;
+            let mut g = 13.0 + 7.0 * base_t;
+            let mut b = 19.0 + 11.0 * base_t;
 
-            // Pool 1: Primary accent glow top-left
-            let d1x = (u - 0.14) / 0.58;
-            let d1y = (v - 0.18) / 0.64;
-            let w1 = (-(d1x * d1x + d1y * d1y) * 1.9).exp() * 0.30;
+            // Subtle wide atmospheric accent wash top-left
+            let d1x = (u - 0.16) / 0.74;
+            let d1y = (v - 0.14) / 0.78;
+            let w1 = (-(d1x * d1x + d1y * d1y) * 1.45).exp() * 0.13;
             r += (ar - r) * w1;
             g += (ag - g) * w1;
             b += (ab - b) * w1;
 
-            // Pool 2: Cool cyan-indigo pool bottom-right
-            let d2x = (u - 0.86) / 0.62;
-            let d2y = (v - 0.82) / 0.66;
-            let w2 = (-(d2x * d2x + d2y * d2y) * 2.0).exp() * 0.22;
+            // Calm slate-cyan wash bottom-right
+            let d2x = (u - 0.88) / 0.76;
+            let d2y = (v - 0.88) / 0.78;
+            let w2 = (-(d2x * d2x + d2y * d2y) * 1.55).exp() * 0.09;
             r += (cr - r) * w2;
             g += (cg - g) * w2;
             b += (cb - b) * w2;
 
-            // Pool 3: Soft luminous crown bloom top-center
-            let d3x = (u - 0.54) / 0.52;
-            let d3y = (v + 0.04) / 0.42;
-            let w3 = (-(d3x * d3x + d3y * d3y) * 2.6).exp() * 0.11;
-            r += (br - r) * w3;
-            g += (bg - g) * w3;
-            b += (bb - b) * w3;
-
-            // Deterministic 4x4-like micro-dither (+/- 0.45 LSB) to kill banding.
+            // Deterministic micro-dither (+/- 0.45 LSB) to kill 8-bit banding.
             let hash = ((x as u32).wrapping_mul(374_761_393))
                 .wrapping_add((y as u32).wrapping_mul(668_265_263));
             let dither = (((hash ^ (hash >> 13)) & 0xff) as f32 / 255.0 - 0.5) * 0.9;
@@ -154,12 +143,101 @@ pub fn generate_ambient_backdrop_image(accent: Color32) -> egui::ColorImage {
     egui::ColorImage::from_rgba_unmultiplied([BACKDROP_W, BACKDROP_H], &pixels)
 }
 
+/// Generates a smooth atmospheric rounded-corner mini-wallpaper for the taskbar live preview.
+pub fn generate_preview_wallpaper_image(accent: Color32) -> egui::ColorImage {
+    let mut pixels = vec![0u8; PREVIEW_WALL_W * PREVIEW_WALL_H * 4];
+    let ar = accent.r() as f32;
+    let ag = accent.g() as f32;
+    let ab = accent.b() as f32;
+
+    // Secondary cool horizon hue
+    let sr = 42.0 * 0.70 + ar * 0.30;
+    let sg = 132.0 * 0.70 + ag * 0.30;
+    let sb = 214.0 * 0.70 + ab * 0.30;
+
+    let fw = PREVIEW_WALL_W as f32;
+    let fh = PREVIEW_WALL_H as f32;
+    // Aspect-scaled corner radius matching ~14px card radius on ~640x150 preview
+    let rad = 6.2f32;
+    let hx = fw * 0.5 - rad;
+    let hy = fh * 0.5 - rad;
+
+    for y in 0..PREVIEW_WALL_H {
+        let v = y as f32 / (PREVIEW_WALL_H - 1) as f32;
+        let py = y as f32 + 0.5 - fh * 0.5;
+        for x in 0..PREVIEW_WALL_W {
+            let u = x as f32 / (PREVIEW_WALL_W - 1) as f32;
+            let px = x as f32 + 0.5 - fw * 0.5;
+
+            let dx = px.abs() - hx;
+            let dy = py.abs() - hy;
+            let out = (dx.max(0.0).powi(2) + dy.max(0.0).powi(2)).sqrt();
+            let inside = dx.max(dy).min(0.0);
+            let sd = out + inside - rad;
+            let alpha = (0.5 - sd).clamp(0.0, 1.0);
+            if alpha <= 0.001 {
+                continue;
+            }
+
+            // Smooth twilight horizon mesh gradient
+            let mut r = 13.0 + 11.0 * v;
+            let mut g = 16.0 + 13.0 * v;
+            let mut b = 26.0 + 20.0 * v;
+
+            // Gentle ridge wave across middle-bottom
+            let ridge = 0.56 + 0.07 * (u * 3.8 + 0.4).sin() + 0.04 * (u * 7.5 - 0.8).cos();
+            let ridge_band = (-((v - ridge) / 0.24).powi(2) * 2.1).exp();
+            r += (ar - r) * (0.28 * ridge_band);
+            g += (ag - g) * (0.28 * ridge_band);
+            b += (ab - b) * (0.28 * ridge_band);
+
+            // Soft right-horizon cool shimmer
+            let d2x = (u - 0.78) / 0.48;
+            let d2y = (v - 0.72) / 0.54;
+            let w2 = (-(d2x * d2x + d2y * d2y) * 1.8).exp() * 0.30;
+            r += (sr - r) * w2;
+            g += (sg - g) * w2;
+            b += (sb - b) * w2;
+
+            // Subtle left-top glow
+            let d1x = (u - 0.20) / 0.52;
+            let d1y = (v - 0.26) / 0.58;
+            let w1 = (-(d1x * d1x + d1y * d1y) * 1.9).exp() * 0.20;
+            r += (ar - r) * w1;
+            g += (ag - g) * w1;
+            b += (ab - b) * w1;
+
+            // Darken slightly below ridge for crisp foreground contrast
+            if v > ridge {
+                let shade = ((v - ridge) / 0.36).clamp(0.0, 1.0) * 0.28;
+                r *= 1.0 - shade;
+                g *= 1.0 - shade;
+                b *= 1.0 - shade;
+            }
+
+            let hash = ((x as u32).wrapping_mul(374_761_393))
+                .wrapping_add((y as u32).wrapping_mul(668_265_263));
+            let dither = (((hash ^ (hash >> 13)) & 0xff) as f32 / 255.0 - 0.5) * 0.8;
+
+            let idx = (y * PREVIEW_WALL_W + x) * 4;
+            pixels[idx] = (r + dither).clamp(0.0, 255.0) as u8;
+            pixels[idx + 1] = (g + dither).clamp(0.0, 255.0) as u8;
+            pixels[idx + 2] = (b + dither).clamp(0.0, 255.0) as u8;
+            pixels[idx + 3] = (alpha * 255.0).round().clamp(0.0, 255.0) as u8;
+        }
+    }
+
+    egui::ColorImage::from_rgba_unmultiplied([PREVIEW_WALL_W, PREVIEW_WALL_H], &pixels)
+}
+
 /// Caches the baked ambient glass backdrop texture on the GPU.
 /// Regenerates only when the accent color changes and draws as a single quad (2 triangles).
 #[derive(Default)]
 pub struct AmbientBackdropCache {
     last_accent: Option<Color32>,
     texture: Option<TextureHandle>,
+    last_preview_accent: Option<Color32>,
+    preview_texture: Option<TextureHandle>,
 }
 
 impl AmbientBackdropCache {
@@ -188,24 +266,47 @@ impl AmbientBackdropCache {
             );
         }
     }
+
+    pub fn preview_texture_id(&mut self, ctx: &egui::Context, accent: Color32) -> egui::TextureId {
+        let needs_rebuild =
+            self.preview_texture.is_none() || self.last_preview_accent != Some(accent);
+        if needs_rebuild {
+            let img = generate_preview_wallpaper_image(accent);
+            if let Some(tex) = self.preview_texture.as_mut() {
+                tex.set(img, TextureOptions::LINEAR);
+            } else {
+                self.preview_texture = Some(ctx.load_texture(
+                    "winux_v131_preview_wallpaper",
+                    img,
+                    TextureOptions::LINEAR,
+                ));
+            }
+            self.last_preview_accent = Some(accent);
+        }
+        self.preview_texture
+            .as_ref()
+            .expect("preview texture initialized")
+            .id()
+    }
 }
 
 pub fn apply_winux_theme(ctx: &egui::Context, accent_hex: &str) {
     let accent = hex_to_color32(accent_hex);
-    let accent_hover = scale_color(accent, 1.16);
+    let accent_hover = scale_color(accent, 1.14);
 
     let mut visuals = egui::Visuals::dark();
     visuals.panel_fill = BG_ROOT;
     visuals.window_fill = GLASS_MODAL_FILL;
     visuals.faint_bg_color = GLASS_CONTROL_FILL;
-    visuals.extreme_bg_color = Color32::from_rgb(0x07, 0x09, 0x10);
+    visuals.extreme_bg_color = Color32::from_rgb(0x09, 0x0b, 0x10);
     visuals.override_text_color = Some(TEXT_BODY);
     visuals.hyperlink_color = accent_hover;
-    visuals.selection.bg_fill = with_alpha(accent, 118);
+    visuals.selection.bg_fill = with_alpha(accent, 110);
     visuals.selection.stroke = Stroke::new(1.0, accent);
 
-    visuals.widgets.noninteractive.bg_fill = GLASS_CARD_FILL;
-    visuals.widgets.noninteractive.weak_bg_fill = GLASS_CARD_FILL;
+    // Opaque slate fill on noninteractive ensures ComboBox popups and menus remain readable.
+    visuals.widgets.noninteractive.bg_fill = Color32::from_rgba_unmultiplied(22, 25, 34, 238);
+    visuals.widgets.noninteractive.weak_bg_fill = Color32::from_rgba_unmultiplied(22, 25, 34, 238);
     visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, GLASS_BORDER);
     visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT_BODY);
     visuals.widgets.noninteractive.corner_radius = CornerRadius::same(10);
@@ -214,29 +315,29 @@ pub fn apply_winux_theme(ctx: &egui::Context, accent_hex: &str) {
     visuals.widgets.inactive.weak_bg_fill = GLASS_CONTROL_FILL;
     visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, GLASS_BORDER);
     visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT_BODY);
-    visuals.widgets.inactive.corner_radius = CornerRadius::same(10);
+    visuals.widgets.inactive.corner_radius = CornerRadius::same(9);
 
     visuals.widgets.hovered.bg_fill = GLASS_CONTROL_HOVER;
     visuals.widgets.hovered.weak_bg_fill = GLASS_CONTROL_HOVER;
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, with_alpha(accent, 175));
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, GLASS_BORDER_HOVER);
     visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, TEXT_PRIMARY);
-    visuals.widgets.hovered.corner_radius = CornerRadius::same(10);
+    visuals.widgets.hovered.corner_radius = CornerRadius::same(9);
 
-    visuals.widgets.active.bg_fill = with_alpha(accent, 210);
+    visuals.widgets.active.bg_fill = with_alpha(accent, 215);
     visuals.widgets.active.weak_bg_fill = accent;
-    visuals.widgets.active.bg_stroke = Stroke::new(1.0, accent_hover);
+    visuals.widgets.active.bg_stroke = Stroke::NONE;
     visuals.widgets.active.fg_stroke = Stroke::new(1.0, TEXT_PRIMARY);
-    visuals.widgets.active.corner_radius = CornerRadius::same(10);
+    visuals.widgets.active.corner_radius = CornerRadius::same(9);
 
-    visuals.widgets.open.bg_fill = tint_glass(GLASS_CARD_HOVER, accent, 0.16);
-    visuals.widgets.open.weak_bg_fill = tint_glass(GLASS_CARD_HOVER, accent, 0.16);
-    visuals.widgets.open.bg_stroke = Stroke::new(1.0, with_alpha(accent, 190));
+    visuals.widgets.open.bg_fill = Color32::from_rgba_unmultiplied(30, 34, 46, 240);
+    visuals.widgets.open.weak_bg_fill = Color32::from_rgba_unmultiplied(30, 34, 46, 240);
+    visuals.widgets.open.bg_stroke = Stroke::new(1.0, with_alpha(accent, 145));
     visuals.widgets.open.fg_stroke = Stroke::new(1.0, TEXT_PRIMARY);
-    visuals.widgets.open.corner_radius = CornerRadius::same(10);
+    visuals.widgets.open.corner_radius = CornerRadius::same(9);
 
     visuals.window_stroke = Stroke::new(1.0, GLASS_BORDER_HOVER);
-    visuals.window_corner_radius = CornerRadius::same(14);
-    visuals.menu_corner_radius = CornerRadius::same(12);
+    visuals.window_corner_radius = CornerRadius::same(12);
+    visuals.menu_corner_radius = CornerRadius::same(10);
     visuals.window_shadow = Shadow {
         offset: [0, 10],
         blur: 24,
