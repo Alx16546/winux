@@ -47,6 +47,7 @@ pub const BUILTIN_COMMANDS: &[(&str, &str, &str)] = &[
     (":bloquear", "Bloquear sesión", "power:lock"),
     (":config", "Abrir Centro de Control Winux", "open_config"),
     (":barra", "Alternar Barra Linux superior", "toggle_topbar"),
+    (":widgets", "Alternar widgets estéticos de escritorio", "toggle_widgets"),
     (":restaurar", "Restaurar barra original de Windows", "restore_taskbar"),
 ];
 

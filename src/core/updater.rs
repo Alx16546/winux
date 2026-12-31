@@ -452,11 +452,11 @@ fn fetch_url_text(url: &str) -> Result<String, String> {
                 .map_err(|e| format!("Respuesta UTF-8 inválida: {e}"));
         }
         let stderr = String::from_utf8_lossy(&ps_out.stderr).trim().to_string();
-        return Err(if stderr.is_empty() {
+        Err(if stderr.is_empty() {
             "Sin conexión con GitHub o límite de API alcanzado.".to_string()
         } else {
             stderr
-        });
+        })
     }
 
     #[cfg(not(target_os = "windows"))]

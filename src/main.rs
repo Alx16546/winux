@@ -56,8 +56,8 @@ impl PreviewChoice {
 #[derive(Debug, Parser)]
 #[command(
     name = "Winux",
-    version = "alpha 2.0.0",
-    about = "Winux alpha 2.0.0 (9 animaciones vectoriales + UI redondeada + apagado continuo)"
+    version = "alpha 2.5.0",
+    about = "Winux alpha 2.5.0 (Widgets estéticos + Barra Linux corregida + 9 animaciones vectoriales)"
 )]
 struct Cli {
     /// Reproduce directamente una animación de apagado en modo vista previa segura.
@@ -88,13 +88,13 @@ struct Cli {
     #[arg(long)]
     simulate: bool,
 
-    /// Ejecuta un benchmark de la UI alpha 2.0.0 (Modo Oscuro y Modo Claro) y del motor multicore Rust.
+    /// Ejecuta un benchmark de la UI alpha 2.5.0 (Modo Oscuro y Modo Claro) y del motor multicore Rust.
     #[arg(long)]
     benchmark: bool,
 }
 
 fn run_ui_benchmark_mode(theme_key: &str, font_key: &str, mode_title: &str) {
-    println!("Winux alpha 2.0.0 — Benchmark UI ({mode_title}) @ 1040x680");
+    println!("Winux alpha 2.5.0 — Benchmark UI ({mode_title}) @ 1040x680");
     let ctx = egui::Context::default();
     let mut cfg = WinuxConfig::default();
     cfg.system.theme_mode = theme_key.to_string();
@@ -152,7 +152,7 @@ fn run_ui_benchmark() {
 fn run_benchmark() {
     run_ui_benchmark();
 
-    println!("Winux alpha 2.0.0 — Benchmark CPU Multicore (Rayon) @ 640x360");
+    println!("Winux alpha 2.5.0 — Benchmark CPU Multicore (Rayon) @ 640x360");
     println!("(Nota: En modo GPU WGSL nativo los efectos corren en la GPU a 60–240+ FPS)");
     let desktop = build_simulated_desktop(1280, 720);
     let mut renderer = CpuEffectRenderer::new(
@@ -259,6 +259,27 @@ fn main() -> eframe::Result<()> {
         }
     };
 
+    let instance_kind = match &mode {
+        LaunchMode::Normal {
+            minimized,
+            autostart,
+        } => Some(winux::core::single_instance::InstanceKind::Normal {
+            reveal: !minimized && !autostart,
+        }),
+        LaunchMode::PowerMenu => Some(winux::core::single_instance::InstanceKind::PowerMenu),
+        LaunchMode::Preview { .. } => None,
+    };
+    let single_instance_guard = if let Some(kind) = instance_kind {
+        match winux::core::single_instance::acquire_single_instance(kind) {
+            winux::core::single_instance::AcquireOutcome::Primary(guard) => Some(guard),
+            winux::core::single_instance::AcquireOutcome::AlreadyRunningSignaled => {
+                return Ok(());
+            }
+        }
+    } else {
+        None
+    };
+
     let icon_rgba = generate_winux_icon_rgba(64);
     let icon_data = eframe::egui::IconData {
         rgba: icon_rgba,
@@ -291,6 +312,13 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "Winux",
         native_options,
-        Box::new(move |cc| Ok(Box::new(WinuxApp::new(cc, Arc::clone(&backend), mode)))),
+        Box::new(move |cc| {
+            Ok(Box::new(WinuxApp::new(
+                cc,
+                Arc::clone(&backend),
+                mode,
+                single_instance_guard,
+            )))
+        }),
     )
 }

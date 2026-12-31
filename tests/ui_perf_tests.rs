@@ -116,7 +116,7 @@ fn control_center_all_pages_render_within_30fps_budget_and_settle() {
     apply_winux_theme(&ctx, &cfg.system.accent_color);
 
     let mut ui_state = ControlCenterUi::default();
-    ui_state.show_toast("Toast de prueba alpha 2.0.0");
+    ui_state.show_toast("Toast de prueba alpha 2.5.0");
     ui_state.confirm_restore_modal = false;
 
     let make_input = |time: f64| RawInput {
@@ -206,7 +206,7 @@ fn cached_presets_matches_all_presets_and_reuses_slice() {
 fn procedural_vector_icons_all_render_cleanly_within_bounds() {
     use winux::ui::icons::{paint_icon, Icon};
 
-    assert_eq!(Icon::ALL.len(), 27);
+    assert_eq!(Icon::ALL.len(), 28);
     let ctx = egui::Context::default();
     for &sz in &[14.0f32, 20.0, 32.0] {
         for &icon in Icon::ALL {
@@ -681,4 +681,282 @@ fn all_animation_and_fetch_vector_graphics_render_within_bounds() {
         }
     }
 }
+
+#[test]
+fn top_bar_islands_mode_renders_clean_islands_without_outer_frame() {
+    use winux::config::TopBarConfig;
+    use winux::core::system_stats::SystemSnapshot;
+    use winux::ui::theme::ThemeMode;
+    use winux::ui::top_bar::{render_top_bar_contents, TopBarRuntimeState};
+
+    let ctx = egui::Context::default();
+    let snap = SystemSnapshot {
+        cpu_percent: 32.0,
+        ram_percent: 58.0,
+        net_rx_kbps: 250.0,
+        battery_percent: Some(84),
+        battery_plugged: Some(true),
+        ..Default::default()
+    };
+
+    let bar_w = 1240.0f32;
+    let bar_h = 34.0f32;
+    let bounds = Rect::from_min_size(Pos2::ZERO, egui::vec2(bar_w, bar_h)).expand(2.0);
+
+    for theme in [ThemeMode::Dark, ThemeMode::Light] {
+        for style in ["islands", "floating_pill", "full_bar"] {
+            let cfg = TopBarConfig {
+                enabled: true,
+                style: style.to_string(),
+                ..Default::default()
+            };
+            let mut rt = TopBarRuntimeState::default();
+            let mut ws = 1u8;
+            let raw = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(bar_w, bar_h))),
+                time: Some(0.5),
+                predicted_dt: 1.0 / 60.0,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| {
+                let _ = render_top_bar_contents(
+                    ui,
+                    &cfg,
+                    "#7c5cff",
+                    &snap,
+                    "Terminal",
+                    &mut ws,
+                    theme,
+                    &mut rt,
+                    false,
+                );
+            });
+            out.textures_delta.clear();
+            let mut max_shape_span = 0.0f32;
+            fn collect_max_span(shape: &egui::epaint::Shape, max_span: &mut f32) {
+                match shape {
+                    egui::epaint::Shape::Vec(v) => {
+                        for child in v {
+                            collect_max_span(child, max_span);
+                        }
+                    }
+                    egui::epaint::Shape::Rect(r) => {
+                        let visible =
+                            r.fill.a() > 0 || (r.stroke.width > 0.0 && r.stroke.color.a() > 0);
+                        if visible {
+                            *max_span = max_span.max(r.rect.width());
+                        }
+                    }
+                    egui::epaint::Shape::Mesh(m) => {
+                        if !m.vertices.iter().any(|v| v.color.a() > 0) {
+                            return;
+                        }
+                        let mut mn = f32::INFINITY;
+                        let mut mx = f32::NEG_INFINITY;
+                        for v in &m.vertices {
+                            mn = mn.min(v.pos.x);
+                            mx = mx.max(v.pos.x);
+                        }
+                        if mx >= mn {
+                            *max_span = max_span.max(mx - mn);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            for cs in &out.shapes {
+                collect_max_span(&cs.shape, &mut max_shape_span);
+            }
+            if style == "islands" {
+                assert!(
+                    max_shape_span < bar_w * 0.85,
+                    "islands mode ({theme:?}) emitted a full-width background shape spanning {max_shape_span:.1}/{bar_w}"
+                );
+            } else {
+                assert!(
+                    max_shape_span >= bar_w * 0.90,
+                    "{style} mode ({theme:?}) should emit a full-width background shape, max span was {max_shape_span:.1}/{bar_w}"
+                );
+            }
+
+            let prims = ctx.tessellate(out.shapes, out.pixels_per_point);
+            assert!(
+                !prims.is_empty(),
+                "top bar style {style} ({theme:?}) emitted no primitives"
+            );
+            for clipped in &prims {
+                if let egui::epaint::Primitive::Mesh(mesh) = &clipped.primitive {
+                    for v in &mesh.vertices {
+                        assert!(v.pos.x.is_finite() && v.pos.y.is_finite());
+                        assert!(
+                            bounds.contains(v.pos),
+                            "top bar style {style} ({theme:?}) vertex {:?} escaped {bounds:?}",
+                            v.pos
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn all_five_aesthetic_desktop_widgets_render_within_bounds_and_budget() {
+    use winux::config::DesktopWidgetsConfig;
+    use winux::core::system_stats::{StaticSystemInfo, SystemSnapshot};
+    use winux::ui::desktop_widgets::{
+        clock_widget_size, monitor_widget_size, paint_calendar_widget, paint_clock_widget,
+        paint_greeting_widget, paint_monitor_widget, paint_visualizer_widget,
+    };
+    use winux::ui::theme::ThemeMode;
+
+    let ctx = egui::Context::default();
+    let static_info = StaticSystemInfo {
+        os_name: "Windows 11".to_string(),
+        hostname: "winux-dev".to_string(),
+        kernel: "10.0".to_string(),
+        cpu_count: 8,
+        ram_total_gb: 16.0,
+    };
+    let snap = SystemSnapshot {
+        cpu_percent: 42.0,
+        ram_percent: 61.0,
+        disk_percent: 48.0,
+        net_rx_kbps: 1450.0,
+        net_tx_kbps: 320.0,
+        battery_percent: Some(92),
+        battery_plugged: Some(false),
+        uptime_str: "3h 12m".to_string(),
+        ..Default::default()
+    };
+
+    let check_mesh_bounds = |name: &str, size: (f32, f32), shapes: Vec<egui::epaint::ClippedShape>, ppp: f32| {
+        let prims = ctx.tessellate(shapes, ppp);
+        assert!(!prims.is_empty(), "widget {name} emitted no primitives");
+        let bounds = Rect::from_min_size(Pos2::ZERO, egui::vec2(size.0, size.1)).expand(3.0);
+        for clipped in &prims {
+            if let egui::epaint::Primitive::Mesh(mesh) = &clipped.primitive {
+                for v in &mesh.vertices {
+                    assert!(v.pos.x.is_finite() && v.pos.y.is_finite());
+                    assert!(
+                        bounds.contains(v.pos),
+                        "widget {name} vertex {:?} escaped {bounds:?}",
+                        v.pos
+                    );
+                }
+            }
+        }
+    };
+
+    for theme in [ThemeMode::Dark, ThemeMode::Light] {
+        // Clock (digital & analog)
+        for style in ["digital", "analog"] {
+            let cfg = DesktopWidgetsConfig {
+                clock_enabled: true,
+                clock_style: style.to_string(),
+                clock_show_seconds: true,
+                clock_show_date: true,
+                ..Default::default()
+            };
+            let sz = clock_widget_size(&cfg);
+            let rect = Rect::from_min_size(Pos2::new(1.0, 1.0), egui::vec2(sz.0 - 2.0, sz.1 - 2.0));
+            let raw = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(sz.0, sz.1))),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| {
+                paint_clock_widget(ui, rect, &cfg, "#7c5cff", theme, 1.0);
+            });
+            out.textures_delta.clear();
+            check_mesh_bounds(&format!("clock_{style}_{theme:?}"), sz, out.shapes, out.pixels_per_point);
+        }
+
+        // Calendar
+        let cal_cfg = DesktopWidgetsConfig {
+            calendar_enabled: true,
+            ..Default::default()
+        };
+        let cal_sz = (248.0, 208.0);
+        let cal_rect = Rect::from_min_size(Pos2::new(1.0, 1.0), egui::vec2(cal_sz.0 - 2.0, cal_sz.1 - 2.0));
+        let mut cal_out = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(cal_sz.0, cal_sz.1))),
+                ..Default::default()
+            },
+            |ui| paint_calendar_widget(ui, cal_rect, &cal_cfg, "#7c5cff", theme, 1.0),
+        );
+        cal_out.textures_delta.clear();
+        check_mesh_bounds(&format!("calendar_{theme:?}"), cal_sz, cal_out.shapes, cal_out.pixels_per_point);
+
+        // Monitor rings
+        let mon_cfg = DesktopWidgetsConfig {
+            monitor_enabled: true,
+            monitor_show_network: true,
+            ..Default::default()
+        };
+        let mon_sz = monitor_widget_size(&mon_cfg);
+        let mon_rect = Rect::from_min_size(Pos2::new(1.0, 1.0), egui::vec2(mon_sz.0 - 2.0, mon_sz.1 - 2.0));
+        let mut motion = MotionEngine::new();
+        let mut mon_out = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(mon_sz.0, mon_sz.1))),
+                ..Default::default()
+            },
+            |ui| paint_monitor_widget(ui, mon_rect, &mon_cfg, "#7c5cff", &snap, theme, &mut motion, 1.0),
+        );
+        mon_out.textures_delta.clear();
+        check_mesh_bounds(&format!("monitor_{theme:?}"), mon_sz, mon_out.shapes, mon_out.pixels_per_point);
+
+        // Greeting
+        let grt_cfg = DesktopWidgetsConfig {
+            greeting_enabled: true,
+            greeting_name: "Alex".to_string(),
+            greeting_note: "Modo enfoque".to_string(),
+            ..Default::default()
+        };
+        let grt_sz = (272.0, 106.0);
+        let grt_rect = Rect::from_min_size(Pos2::new(1.0, 1.0), egui::vec2(grt_sz.0 - 2.0, grt_sz.1 - 2.0));
+        let mut grt_out = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(grt_sz.0, grt_sz.1))),
+                ..Default::default()
+            },
+            |ui| paint_greeting_widget(ui, grt_rect, &grt_cfg, "#7c5cff", &static_info, &snap, theme, 1.0),
+        );
+        grt_out.textures_delta.clear();
+        check_mesh_bounds(&format!("greeting_{theme:?}"), grt_sz, grt_out.shapes, grt_out.pixels_per_point);
+
+        // Visualizer (all 3 styles)
+        let vis_sz = (264.0, 98.0);
+        let vis_rect = Rect::from_min_size(Pos2::new(1.0, 1.0), egui::vec2(vis_sz.0 - 2.0, vis_sz.1 - 2.0));
+        for style in ["aurora", "bars", "orbit"] {
+            let vis_cfg = DesktopWidgetsConfig {
+                visualizer_enabled: true,
+                visualizer_style: style.to_string(),
+                ..Default::default()
+            };
+            let t0 = Instant::now();
+            let mut vis_out = ctx.run_ui(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(vis_sz.0, vis_sz.1))),
+                    ..Default::default()
+                },
+                |ui| paint_visualizer_widget(ui, vis_rect, &vis_cfg, "#7c5cff", &snap, theme, 1.25, 1.0),
+            );
+            vis_out.textures_delta.clear();
+            let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+            assert!(
+                elapsed_ms < 25.0,
+                "visualizer {style} ({theme:?}) exceeded 25ms debug frame budget: {elapsed_ms:.2}ms"
+            );
+            check_mesh_bounds(
+                &format!("visualizer_{style}_{theme:?}"),
+                vis_sz,
+                vis_out.shapes,
+                vis_out.pixels_per_point,
+            );
+        }
+    }
+}
+
 

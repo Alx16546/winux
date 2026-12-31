@@ -33,6 +33,7 @@ pub enum Icon {
     Refresh,
     Sparkle,
     Bolt,
+    Widgets,
 }
 
 impl Icon {
@@ -64,6 +65,7 @@ impl Icon {
         Icon::Refresh,
         Icon::Sparkle,
         Icon::Bolt,
+        Icon::Widgets,
     ];
 }
 
@@ -324,6 +326,17 @@ pub fn paint_icon(painter: &egui::Painter, icon: Icon, center: Pos2, size: f32, 
                 p(0.01, -0.04),
             ];
             painter.add(PathShape::closed_line(bolt, stroke));
+        }
+        Icon::Widgets => {
+            // 2x2 rounded tiles; the top-right tile is a circle (clock-like widget).
+            let r = (s * 0.07).clamp(1.0, 3.0) as u8;
+            let tl = Rect::from_min_max(p(-0.40, -0.40), p(-0.06, -0.06));
+            let bl = Rect::from_min_max(p(-0.40, 0.06), p(-0.06, 0.40));
+            let br = Rect::from_min_max(p(0.06, 0.06), p(0.40, 0.40));
+            painter.rect_stroke(tl, CornerRadius::same(r), stroke, StrokeKind::Middle);
+            painter.rect_stroke(bl, CornerRadius::same(r), stroke, StrokeKind::Middle);
+            painter.rect_filled(br, CornerRadius::same(r), color);
+            painter.circle_stroke(p(0.23, -0.23), 0.17 * s, stroke);
         }
     }
 }

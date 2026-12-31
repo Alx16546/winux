@@ -1,34 +1,34 @@
-# Winux alpha 2.0.0 (Vector Graphics UI + 3 New Animations + Continuous Shutdown)
+# Winux alpha 2.5.0 (Aesthetic Desktop Widgets + Linux Bar Fixes)
 
-Utilidad de personalización nativa en **Rust** para **Windows 10/11** con **9 animaciones vectoriales definidas** (WGSL + CPU Rayon), **toda la interfaz con bordes redondeados y gráficos procedurales nítidos**, **apagado continuo en negro puro sin volver al escritorio**, **menú de bandeja aislado en un hilo Win32 dedicado**, **inicio automático con Windows** y **actualizaciones desde GitHub (`Alx16546/winux`)**.
+Utilidad de personalización nativa en **Rust** para **Windows 10/11** con **5 widgets estéticos Liquid Glass para el escritorio**, **Barra Linux sin duplicados ni borde superior molesto en modo islas**, **9 animaciones vectoriales definidas** (WGSL + CPU Rayon), **apagado continuo en negro puro**, **menú de bandeja aislado** y **actualizaciones desde GitHub (`Alx16546/winux`)**.
 
-> **Novedad en alpha 2.0.0**: Llegan **3 nuevas animaciones procedurales** (`MinimalIris`, `RetroArcade` y `RetroScope`), se reemplazan las vistas cuadradas/ASCII por **gráficos vectoriales redondeados ultra definidos en toda la app** (incluyendo galería 3×3 interactiva, WinuxFetch y menú de energía), y las animaciones de energía mantienen **negro continuo en todos los monitores** hasta que el equipo se apaga (sin el parpadeo de 1 segundo al escritorio).
+> **Novedad en alpha 2.5.0**: Se corrige el bug que abría **dos barras Linux que se trababan entre sí** (guarda de instancia única Win32 + aislamiento de modos standalone), se elimina la **línea/marco exterior de Windows en modo islas flotantes** (`strip_frameless_window_chrome` + diseño limpio sin cajas anidadas) y se añaden **5 widgets estéticos Liquid Glass** con nueva página **Widgets** en el Centro de Control.
 
 ---
 
-## Novedades principales de Winux alpha 2.0.0
+## Novedades principales de Winux alpha 2.5.0
 
-- **3 nuevas animaciones vectoriales de alta definición (cero aspecto borroso / IA)**:
-  - **Iris Minimalista (`minimal_iris`)**: obturador geométrico de 6 hojas con líneas de precisión, anillo de acento y audio minimalista sintetizado.
-  - **Retro Arcade (`retro_arcade`)**: sol vectorial segmentado con perspectiva en cuadrícula años 80 y audio retro synth sintetizado.
-  - **Osciloscopio (`retro_scope`)**: trazo de fósforo vectorial con retícula analógica, onda amortiguada doble y audio de barrido sintetizado.
-  - Todas las animaciones existentes (*Agujero Negro*, *Supernova*, *TV CRT*, *Systemd TTY*, *Matrix*, *Glitch*) ahora usan primitivas SDF redondeadas y anti-aliasing analítico en WGSL y CPU Rayon.
-- **Toda la interfaz con bordes redondeados nítidos y gráficos vectoriales**:
-  - Galería interactiva **3×3 de gráficos vectoriales** en *Efectos de energía* con etiqueta de categoría, selección directa y vista previa rápida.
-  - Miniatura vectorial en vivo dentro del selector del *Menú de Energía*, emblemas vectoriales redondeados en *WinuxFetch HUD* (reemplazando el arte ASCII), cápsulas de telemetría en la barra superior, tarjetas y botones con curvas suaves (`corner_steps` aumentado, `feathering = 1.0`, `bezier_tolerance = 0.08`) y ventanas nativas Windows 11 con `DWMWCP_ROUND`.
-  - **8 perfiles incluidos**: se añaden `minimal_studio` y `retro_arcade_80s`.
-- **Apagado continuo sin parpadeo al escritorio**:
-  - Nuevo estado `OverlayPhase::HoldingBlackout` que mantiene negro sólido `#000000` en todos los monitores después de terminar la animación hasta que Windows completa el apagado/reinicio/cierre de sesión.
-  - El comando de apagado (`shutdown`) se ejecuta con `CREATE_NO_WINDOW`, sin restaurar la barra de tareas ni el AppBar antes del apagado, y sin bloquear `WM_CLOSE` durante el cierre del sistema.
+- **Corrección de Barra Linux duplicada (instancia única)**:
+  - Mutex y eventos Win32 con nombre (`Local\Winux_SingleInstance_Mutex_v1`): volver a abrir `Winux.exe` o el acceso directo `--power-menu` enfoca la instancia existente en lugar de lanzar una segunda barra.
+  - Los modos standalone (`--preview`, `--power-menu`) ya no renderizan ni fijan la barra superior ni widgets; además el backend filtra todos los títulos propios de Winux incluso entre procesos.
+- **Modo islas flotantes limpio (sin línea ni "islas entre islas")**:
+  - Se elimina el estilo `WS_CAPTION | WS_BORDER` y la tira no cliente de 1 px (`WM_NCCALCSIZE = 0` + `DWMNCRP_DISABLED` + `DWMWCP_DONOTROUND`) de las ventanas transparentes flotantes de Winux.
+  - En modo **Islas**, la barra superior tiene altura uniforme, margen vertical de 1 px sin recortes y métricas inline con punto de color (sin píldoras ni bordes anidados dentro de cada isla).
+- **5 nuevos widgets estéticos Liquid Glass** (nueva pestaña **Widgets** + comando Rofi `:widgets`):
+  - **Reloj estético**: modo **Digital** editorial con barra de progreso de minutos o **Analógico** vectorial minimalista.
+  - **Calendario minimalista**: cuadrícula mensual en español con el día actual resaltado.
+  - **Anillos de sistema**: CPU, RAM y disco con arcos animados y tira opcional de red y batería.
+  - **Saludo y nota**: *Buenos días / tardes / noches* con emblema solar/atardecer/lunar, nombre, nota personal y uptime.
+  - **Visualizador ambiental**: 3 estilos vectoriales (*Aurora*, *Barras* y *Órbita*) modulados suavemente por la carga de CPU.
 - **Funciones heredadas**:
-  - Menú de bandeja aislado en hilo Win32 dedicado (`winux-tray-loop`), inicio automático con Windows (`HKCU\...\Run`) y verificación/actualización en 1 clic desde GitHub (`Alx16546/winux`).
+  - 9 animaciones vectoriales definidas (*Agujero Negro*, *Supernova*, *Iris Minimalista*, *Retro Arcade*, *Osciloscopio*, *TV CRT*, *Systemd TTY*, *Matrix*, *Glitch*) con apagado continuo en negro puro `#000000`, 8 perfiles, bandeja Win32 aislada, inicio automático y autoactualización desde GitHub.
 
 ---
 
 ## Instalación y ejecución en Windows
 
 ### Opción recomendada (Release ZIP)
-1. Descarga **`Winux-v2.0.0-Windows-x64.zip`** desde GitHub Releases.
+1. Descarga **`Winux-v2.5.0-Windows-x64.zip`** desde GitHub Releases.
 2. Descomprime el ZIP en una carpeta con permisos de escritura (para permitir actualizaciones automáticas en 1 clic).
 3. Haz doble clic en **`Winux.exe`** (no requiere Python ni dependencias).
 

@@ -4,8 +4,8 @@ use crate::platform::win32_types::{compute_top_bar_rect_in_appbar, WinRect};
 use crate::ui::icons::{paint_icon, Icon};
 use crate::ui::motion::{MotionEngine, PerfTier, SpringSpec};
 use crate::ui::theme::{
-    contrast_text_on, hex_to_color32, is_light_color, lerp_color, with_alpha, DANGER_RED,
-    ThemeMode, ThemePalette, WARNING_AMBER,
+    contrast_text_on, hex_to_color32, is_light_color, lerp_color, with_alpha, ThemeMode,
+    ThemePalette, DANGER_RED, WARNING_AMBER,
 };
 use crate::ui::widgets::{build_themed_glass_shapes, GlassSurfaceSpec};
 use chrono::{Datelike, Local, Timelike};
@@ -14,6 +14,7 @@ use eframe::egui::{
     self, Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, Sense, Stroke, UiBuilder,
     Vec2, ViewportBuilder, ViewportCommand, ViewportId, WindowLevel,
 };
+use std::time::{Duration, Instant};
 
 const ES_DAYS: [&str; 7] = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"];
 const ES_MONTHS: [&str; 12] = [
@@ -30,7 +31,8 @@ pub struct TopBarActions {
 pub struct TopBarRuntimeState {
     last_geom: Option<(f32, f32, f32, f32)>,
     last_ppp: Option<f32>,
-    motion: MotionEngine,
+    last_drift_fix: Option<Instant>,
+    pub motion: MotionEngine,
 }
 
 impl TopBarRuntimeState {
@@ -70,64 +72,23 @@ fn format_topbar_clock(cfg: &TopBarConfig) -> String {
     }
 }
 
+/// Renders the Linux Top Bar contents directly into `ui`.
+/// Extracted from `show_viewport_immediate` so layout & shape invariants can be unit-tested.
 #[allow(clippy::too_many_arguments)]
-pub fn show_top_bar(
-    ctx: &egui::Context,
+pub fn render_top_bar_contents(
+    ui: &mut egui::Ui,
     cfg: &TopBarConfig,
     global_accent_hex: &str,
     snap: &SystemSnapshot,
     active_title: &str,
     workspace: &mut u8,
-    screen_size: (f32, f32),
     theme_mode: ThemeMode,
-    approved_appbar_rc: Option<WinRect>,
-    ppp: f32,
     runtime: &mut TopBarRuntimeState,
     preparing_power: bool,
 ) -> TopBarActions {
     let mut actions = TopBarActions::default();
-    let bar_ppp = runtime.last_ppp.unwrap_or(ppp).max(1.0);
-    let (sw, sh) = (screen_size.0.max(480.0), screen_size.1.max(360.0));
-    let h = cfg.height.clamp(28, 44) as f32;
-    let margin_y = cfg.margin_y.clamp(0, 24) as f32;
-
-    let (x, y, w, bar_h) = if let Some(rc) = approved_appbar_rc {
-        let phys = compute_top_bar_rect_in_appbar(rc, cfg, bar_ppp);
-        (
-            phys.left as f32 / bar_ppp,
-            phys.top as f32 / bar_ppp,
-            ((phys.right - phys.left).max(1) as f32) / bar_ppp,
-            ((phys.bottom - phys.top).max(1) as f32) / bar_ppp,
-        )
-    } else if cfg.style == "full_bar" {
-        let pos_y = if cfg.position == "bottom" {
-            sh - h
-        } else {
-            0.0
-        };
-        (0.0, pos_y, sw, h)
-    } else {
-        let pad_x = (cfg.margin_x.clamp(0, 64) as f32).min(sw * 0.25);
-        let pos_y = if cfg.position == "bottom" {
-            (sh - h - margin_y).max(0.0)
-        } else {
-            margin_y
-        };
-        (pad_x, pos_y, (sw - pad_x * 2.0).max(400.0), h)
-    };
-
     let ws_count = cfg.workspace_count.clamp(1, 8) as u8;
     *workspace = (*workspace).clamp(1, ws_count);
-
-    let builder = ViewportBuilder::default()
-        .with_title("Winux Top Bar")
-        .with_decorations(false)
-        .with_transparent(true)
-        .with_taskbar(false)
-        .with_resizable(false)
-        .with_window_level(WindowLevel::AlwaysOnTop)
-        .with_position([x, y])
-        .with_inner_size([w, bar_h]);
 
     let accent_hex = if cfg.use_custom_accent {
         cfg.accent_color.as_str()
@@ -141,11 +102,12 @@ pub fn show_top_bar(
         hex_to_color32(&cfg.bg_color)
     };
     let light_bar = is_light_color(bg_base);
-    let pal = ThemePalette::for_mode(if light_bar {
+    let bar_theme_mode = if light_bar {
         ThemeMode::Light
     } else {
         ThemeMode::Dark
-    });
+    };
+    let pal = ThemePalette::for_mode(bar_theme_mode);
     let alpha = cfg.opacity.clamp(60, 255) as u8;
     let bar_fill = with_alpha(bg_base, alpha);
     let bar_border = pal.border_hover;
@@ -158,58 +120,32 @@ pub fn show_top_bar(
     } else {
         cfg.corner_radius.clamp(0, 22) as u8
     };
-    let geom = (x, y, w, bar_h);
 
-    ctx.show_viewport_immediate(viewport_id(), builder, |ui, _class| {
-        if let Some(native_ppp) = ui.input(|i| i.viewport().native_pixels_per_point)
-            && native_ppp.is_finite()
-            && native_ppp > 0.25
-        {
-            runtime.last_ppp = Some(native_ppp);
-        }
+    runtime.motion.set_theme_mode(bar_theme_mode);
+    runtime.motion.begin_frame(ui.ctx());
+    let bar_theme = runtime.motion.theme_mode();
+    if preparing_power {
+        runtime.motion.mark_active();
+    }
 
-        let geom_changed = runtime.last_geom.is_none_or(|prev| {
-            (prev.0 - geom.0).abs() > 0.5
-                || (prev.1 - geom.1).abs() > 0.5
-                || (prev.2 - geom.2).abs() > 0.5
-                || (prev.3 - geom.3).abs() > 0.5
-        });
-        let drifted = ui.input(|i| i.viewport().outer_rect).is_some_and(|r| {
-            (r.min.x - x).abs() > 3.0 || (r.min.y - y).abs() > 3.0
-        });
-        if geom_changed || drifted {
-            ui.ctx()
-                .send_viewport_cmd(ViewportCommand::OuterPosition(egui::pos2(x, y)));
-            ui.ctx()
-                .send_viewport_cmd(ViewportCommand::InnerSize(Vec2::new(w, bar_h)));
-            runtime.last_geom = Some(geom);
-        }
+    let outer_frame = if is_islands {
+        // 1px vertical breathing room keeps island borders and specular rim unclipped.
+        Frame::NONE.inner_margin(Margin::symmetric(0, 1))
+    } else {
+        Frame::NONE.inner_margin(Margin::symmetric(8, 2))
+    };
 
-        runtime.motion.set_theme_mode(if light_bar {
-            ThemeMode::Light
-        } else {
-            ThemeMode::Dark
-        });
-        runtime.motion.begin_frame(ui.ctx());
-        let bar_theme = runtime.motion.theme_mode();
-        if preparing_power {
-            runtime.motion.mark_active();
-        }
+    egui::CentralPanel::default()
+        .frame(outer_frame)
+        .show(ui, |ui| {
+            let bar_rect = ui.max_rect();
+            let island_top = bar_rect.top();
+            let island_bottom = bar_rect.bottom();
 
-        let outer_frame = if is_islands {
-            Frame::new().fill(Color32::TRANSPARENT)
-        } else {
-            Frame::NONE.inner_margin(Margin::symmetric(8, 2))
-        };
-
-        let show_island = |ui: &mut egui::Ui, add_contents: &mut dyn FnMut(&mut egui::Ui)| {
-            if is_islands {
+            if !is_islands {
                 let bg_slot = ui.painter().add(Shape::Noop);
-                let inner = Frame::NONE
-                    .inner_margin(Margin::symmetric(10, 2))
-                    .show(ui, add_contents);
                 let shapes = build_themed_glass_shapes(
-                    inner.response.rect,
+                    bar_rect.expand2(Vec2::new(8.0, 2.0)),
                     GlassSurfaceSpec {
                         fill: bar_fill,
                         border: bar_border,
@@ -224,78 +160,92 @@ pub fn show_top_bar(
                     PerfTier::Full,
                 );
                 ui.painter().set(bg_slot, Shape::Vec(shapes));
-            } else {
-                Frame::new()
-                    .inner_margin(Margin::symmetric(4, 1))
-                    .show(ui, add_contents);
             }
-        };
 
-        egui::CentralPanel::default()
-            .frame(outer_frame)
-            .show(ui, |ui| {
-                let bar_rect = ui.max_rect();
-                if !is_islands {
+            let show_island = |ui: &mut egui::Ui, add_contents: &mut dyn FnMut(&mut egui::Ui)| {
+                if is_islands {
                     let bg_slot = ui.painter().add(Shape::Noop);
+                    let inner = Frame::NONE
+                        .inner_margin(Margin::symmetric(12, 2))
+                        .show(ui, add_contents);
+                    let r = inner.response.rect;
+                    // Force uniform vertical height across Left, Center, and Right islands.
+                    let island_rect = Rect::from_min_max(
+                        egui::pos2(r.left(), island_top),
+                        egui::pos2(r.right(), island_bottom),
+                    );
                     let shapes = build_themed_glass_shapes(
-                        bar_rect.expand2(Vec2::new(8.0, 2.0)),
+                        island_rect,
                         GlassSurfaceSpec {
                             fill: bar_fill,
                             border: bar_border,
                             border_width: 1.0,
                             radius: bar_rad,
-                            specular_alpha: 115,
+                            specular_alpha: 110,
                             glow_color: None,
-                            glow_alpha: 12,
+                            glow_alpha: 10,
                             glow_blur: 0.0,
                         },
                         bar_theme,
                         PerfTier::Full,
                     );
                     ui.painter().set(bg_slot, Shape::Vec(shapes));
+                } else {
+                    Frame::new()
+                        .inner_margin(Margin::symmetric(4, 1))
+                        .show(ui, add_contents);
                 }
+            };
 
-                let clock_txt = if cfg.show_clock {
-                    Some(format_topbar_clock(cfg))
-                } else {
-                    None
-                };
-                let center_w = if let Some(txt) = &clock_txt {
-                    let galley = ui.painter().layout_no_wrap(
-                        txt.clone(),
-                        egui::FontId::proportional(11.4),
-                        text_primary,
-                    );
-                    (galley.size().x + 28.0)
-                        .clamp(92.0, bar_rect.width() * 0.36)
-                } else {
-                    0.0
-                };
-                let center_rect = Rect::from_center_size(
-                    bar_rect.center(),
-                    Vec2::new(center_w, bar_rect.height()),
+            let clock_txt = if cfg.show_clock {
+                Some(format_topbar_clock(cfg))
+            } else {
+                None
+            };
+            let center_w = if let Some(txt) = &clock_txt {
+                let galley = ui.painter().layout_no_wrap(
+                    txt.clone(),
+                    egui::FontId::proportional(11.4),
+                    text_primary,
                 );
-                let left_right_edge = if clock_txt.is_some() {
-                    (center_rect.left() - 8.0).max(bar_rect.left() + 40.0)
-                } else {
-                    bar_rect.center().x - 4.0
-                };
-                let right_left_edge = if clock_txt.is_some() {
-                    (center_rect.right() + 8.0).min(bar_rect.right() - 40.0)
-                } else {
-                    bar_rect.center().x + 4.0
-                };
+                (galley.size().x + 28.0).clamp(92.0, bar_rect.width() * 0.36)
+            } else {
+                0.0
+            };
+            let center_rect = Rect::from_center_size(
+                bar_rect.center(),
+                Vec2::new(center_w, bar_rect.height()),
+            );
+            let left_right_edge = if clock_txt.is_some() {
+                (center_rect.left() - 8.0).max(bar_rect.left() + 40.0)
+            } else {
+                bar_rect.center().x - 4.0
+            };
+            let right_left_edge = if clock_txt.is_some() {
+                (center_rect.right() + 8.0).min(bar_rect.right() - 40.0)
+            } else {
+                bar_rect.center().x + 4.0
+            };
 
-                let left_rect = Rect::from_min_max(
-                    bar_rect.min,
-                    egui::pos2(left_right_edge, bar_rect.bottom()),
-                );
-                let right_rect = Rect::from_min_max(
-                    egui::pos2(right_left_edge, bar_rect.top()),
-                    bar_rect.max,
-                );
+            let left_rect = Rect::from_min_max(
+                bar_rect.min,
+                egui::pos2(left_right_edge, bar_rect.bottom()),
+            );
+            let right_rect = Rect::from_min_max(
+                egui::pos2(right_left_edge, bar_rect.top()),
+                bar_rect.max,
+            );
 
-                // Left island: animated launcher, gliding workspace pill, active window title
+            let has_left =
+                cfg.show_launcher_button || cfg.show_workspaces || cfg.show_active_window;
+            let has_right = cfg.show_power_button
+                || cfg.show_cpu
+                || cfg.show_ram
+                || cfg.show_network
+                || cfg.show_battery;
+
+            // Left island: animated launcher, gliding workspace pill, active window title
+            if has_left {
                 ui.scope_builder(
                     UiBuilder::new()
                         .max_rect(left_rect)
@@ -304,7 +254,7 @@ pub fn show_top_bar(
                         show_island(ui, &mut |ui| {
                             ui.horizontal_centered(|ui| {
                                 ui.spacing_mut().item_spacing.x = 6.0;
-                                let mut used_left_w = 16.0f32;
+                                let mut used_left_w = 24.0f32;
                                 if cfg.show_launcher_button {
                                     let lbl = if cfg.launcher_label.trim().is_empty() {
                                         "Winux"
@@ -328,18 +278,24 @@ pub fn show_top_bar(
                                         logo_resp.clicked(),
                                     );
                                     let draw_logo = logo_rect.scale_from_center(anim.scale);
-                                    let bg_a = (46.0 + 48.0 * anim.hover) as u8;
+                                    let bg_a = if is_islands {
+                                        (34.0 + 44.0 * anim.hover) as u8
+                                    } else {
+                                        (46.0 + 48.0 * anim.hover) as u8
+                                    };
                                     ui.painter().rect_filled(
                                         draw_logo,
                                         CornerRadius::same(10),
                                         with_alpha(accent, bg_a),
                                     );
-                                    ui.painter().rect_stroke(
-                                        draw_logo,
-                                        CornerRadius::same(10),
-                                        Stroke::new(1.0, with_alpha(accent, 130)),
-                                        egui::StrokeKind::Inside,
-                                    );
+                                    if !is_islands {
+                                        ui.painter().rect_stroke(
+                                            draw_logo,
+                                            CornerRadius::same(10),
+                                            Stroke::new(1.0, with_alpha(accent, 130)),
+                                            egui::StrokeKind::Inside,
+                                        );
+                                    }
                                     paint_icon(
                                         ui.painter(),
                                         Icon::Brand,
@@ -397,15 +353,19 @@ pub fn show_top_bar(
                                         let dist = (slide_idx - (idx - 1) as f32).abs();
                                         let act_t = (1.0 - dist).clamp(0.0, 1.0);
                                         let inactive_bg = if light_bar {
-                                            Color32::from_rgba_unmultiplied(15, 23, 42, 18)
+                                            Color32::from_rgba_unmultiplied(15, 23, 42, 16)
                                         } else {
-                                            Color32::from_rgba_unmultiplied(255, 255, 255, 16)
+                                            Color32::from_rgba_unmultiplied(255, 255, 255, 14)
                                         };
-                                        if act_t < 0.9 {
+                                        if act_t < 0.9 && (!is_islands || w_anim.hover > 0.05) {
                                             ui.painter().rect_filled(
                                                 draw_ws,
                                                 CornerRadius::same(9),
-                                                lerp_color(inactive_bg, pal.control_hover, w_anim.hover * 0.6),
+                                                lerp_color(
+                                                    inactive_bg,
+                                                    pal.control_hover,
+                                                    w_anim.hover * 0.6,
+                                                ),
                                             );
                                         }
                                         ui.painter().text(
@@ -424,7 +384,10 @@ pub fn show_top_bar(
                                         let vel = runtime.motion.spring_velocity(ws_id).abs();
                                         let stretch = (vel * 2.0).clamp(0.0, 7.0);
                                         let pill = Rect::from_min_size(
-                                            egui::pos2(first_rect.left() + slide_idx * step_w, first_rect.top()),
+                                            egui::pos2(
+                                                first_rect.left() + slide_idx * step_w,
+                                                first_rect.top(),
+                                            ),
                                             Vec2::new(20.0, 19.0),
                                         )
                                         .expand2(Vec2::new(stretch * 0.5, 0.0));
@@ -470,27 +433,29 @@ pub fn show_top_bar(
                         });
                     },
                 );
+            }
 
-                // Center clock island
-                if let Some(txt) = clock_txt {
-                    ui.scope_builder(
-                        UiBuilder::new()
-                            .max_rect(center_rect)
-                            .layout(Layout::centered_and_justified(egui::Direction::LeftToRight)),
-                        |ui| {
-                            show_island(ui, &mut |ui| {
-                                ui.label(
-                                    egui::RichText::new(txt.as_str())
-                                        .size(11.4)
-                                        .strong()
-                                        .color(text_primary),
-                                );
-                            });
-                        },
-                    );
-                }
+            // Center clock island
+            if let Some(txt) = clock_txt {
+                ui.scope_builder(
+                    UiBuilder::new()
+                        .max_rect(center_rect)
+                        .layout(Layout::centered_and_justified(egui::Direction::LeftToRight)),
+                    |ui| {
+                        show_island(ui, &mut |ui| {
+                            ui.label(
+                                egui::RichText::new(txt.as_str())
+                                    .size(11.4)
+                                    .strong()
+                                    .color(text_primary),
+                            );
+                        });
+                    },
+                );
+            }
 
-                // Right telemetry island
+            // Right telemetry island
+            if has_right {
                 ui.scope_builder(
                     UiBuilder::new()
                         .max_rect(right_rect)
@@ -526,7 +491,10 @@ pub fn show_top_bar(
                                         ui.painter().rect_filled(
                                             draw_pwr.expand(2.0 + 1.8 * pulse),
                                             CornerRadius::same(12),
-                                            with_alpha(WARNING_AMBER, (36.0 * (1.0 - pulse * 0.4)) as u8),
+                                            with_alpha(
+                                                WARNING_AMBER,
+                                                (36.0 * (1.0 - pulse * 0.4)) as u8,
+                                            ),
                                         );
                                     }
                                     let bg_a = (46.0 + 50.0 * p_anim.hover + 28.0 * pulse) as u8;
@@ -535,12 +503,14 @@ pub fn show_top_bar(
                                         CornerRadius::same(10),
                                         with_alpha(pwr_col, bg_a),
                                     );
-                                    ui.painter().rect_stroke(
-                                        draw_pwr,
-                                        CornerRadius::same(10),
-                                        Stroke::new(1.0, with_alpha(pwr_col, 145)),
-                                        egui::StrokeKind::Inside,
-                                    );
+                                    if !is_islands || preparing_power {
+                                        ui.painter().rect_stroke(
+                                            draw_pwr,
+                                            CornerRadius::same(10),
+                                            Stroke::new(1.0, with_alpha(pwr_col, 145)),
+                                            egui::StrokeKind::Inside,
+                                        );
+                                    }
                                     let icon_col = if preparing_power {
                                         if light_bar {
                                             Color32::from_rgb(0x92, 0x40, 0x0e)
@@ -570,39 +540,73 @@ pub fn show_top_bar(
                                         actions.power_clicked = true;
                                     }
                                 }
-                                let draw_telemetry_pill = |ui: &mut egui::Ui, label: String, col: Color32| {
-                                    let galley = ui.painter().layout_no_wrap(
-                                        label,
-                                        egui::FontId::proportional(10.2),
-                                        col,
-                                    );
-                                    let pill_w = galley.size().x + 12.0;
-                                    let (pill_r, _) =
-                                        ui.allocate_exact_size(Vec2::new(pill_w, 19.0), Sense::hover());
-                                    ui.painter().rect_filled(
-                                        pill_r,
-                                        CornerRadius::same(8),
-                                        with_alpha(col, if light_bar { 22 } else { 26 }),
-                                    );
-                                    ui.painter().rect_stroke(
-                                        pill_r,
-                                        CornerRadius::same(8),
-                                        Stroke::new(
-                                            1.0,
-                                            with_alpha(col, if light_bar { 72 } else { 84 }),
-                                        ),
-                                        egui::StrokeKind::Inside,
-                                    );
-                                    ui.painter().galley(
-                                        egui::pos2(
-                                            pill_r.center().x - galley.size().x * 0.5,
-                                            pill_r.center().y - galley.size().y * 0.5,
-                                        ),
-                                        galley,
-                                        col,
-                                    );
-                                };
-                                ui.spacing_mut().item_spacing.x = 6.0;
+
+                                let draw_telemetry =
+                                    |ui: &mut egui::Ui, label: String, col: Color32| {
+                                        if is_islands {
+                                            // Flat dot + metric avoids "islands inside islands" nesting.
+                                            let galley = ui.painter().layout_no_wrap(
+                                                label,
+                                                egui::FontId::proportional(10.3),
+                                                pal.text_body,
+                                            );
+                                            let item_w = 6.0 + 5.0 + galley.size().x;
+                                            let (item_r, _) = ui.allocate_exact_size(
+                                                Vec2::new(item_w, 19.0),
+                                                Sense::hover(),
+                                            );
+                                            ui.painter().circle_filled(
+                                                egui::pos2(item_r.left() + 3.0, item_r.center().y),
+                                                2.8,
+                                                col,
+                                            );
+                                            ui.painter().galley(
+                                                egui::pos2(
+                                                    item_r.left() + 10.5,
+                                                    item_r.center().y - galley.size().y * 0.5,
+                                                ),
+                                                galley,
+                                                pal.text_body,
+                                            );
+                                        } else {
+                                            let galley = ui.painter().layout_no_wrap(
+                                                label,
+                                                egui::FontId::proportional(10.2),
+                                                col,
+                                            );
+                                            let pill_w = galley.size().x + 12.0;
+                                            let (pill_r, _) = ui.allocate_exact_size(
+                                                Vec2::new(pill_w, 19.0),
+                                                Sense::hover(),
+                                            );
+                                            ui.painter().rect_filled(
+                                                pill_r,
+                                                CornerRadius::same(8),
+                                                with_alpha(col, if light_bar { 22 } else { 26 }),
+                                            );
+                                            ui.painter().rect_stroke(
+                                                pill_r,
+                                                CornerRadius::same(8),
+                                                Stroke::new(
+                                                    1.0,
+                                                    with_alpha(
+                                                        col,
+                                                        if light_bar { 72 } else { 84 },
+                                                    ),
+                                                ),
+                                                egui::StrokeKind::Inside,
+                                            );
+                                            ui.painter().galley(
+                                                egui::pos2(
+                                                    pill_r.center().x - galley.size().x * 0.5,
+                                                    pill_r.center().y - galley.size().y * 0.5,
+                                                ),
+                                                galley,
+                                                col,
+                                            );
+                                        }
+                                    };
+                                ui.spacing_mut().item_spacing.x = if is_islands { 10.0 } else { 6.0 };
                                 if cfg.show_battery
                                     && let Some(pct) = snap.battery_percent
                                 {
@@ -616,7 +620,7 @@ pub fn show_top_bar(
                                     } else {
                                         Color32::from_rgb(0xfb, 0xbf, 0x24)
                                     };
-                                    draw_telemetry_pill(ui, format!("BAT {pct}%{plug}"), bat_col);
+                                    draw_telemetry(ui, format!("BAT {pct}%{plug}"), bat_col);
                                 }
                                 if cfg.show_network && right_rect.width() >= 250.0 {
                                     let rx_col = if light_bar {
@@ -624,7 +628,7 @@ pub fn show_top_bar(
                                     } else {
                                         Color32::from_rgb(0x4a, 0xde, 0x80)
                                     };
-                                    draw_telemetry_pill(
+                                    draw_telemetry(
                                         ui,
                                         format!("RX {}", format_rate(snap.net_rx_kbps)),
                                         rx_col,
@@ -636,7 +640,7 @@ pub fn show_top_bar(
                                     } else {
                                         Color32::from_rgb(0xc0, 0x84, 0xfc)
                                     };
-                                    draw_telemetry_pill(
+                                    draw_telemetry(
                                         ui,
                                         format!("RAM {:.0}%", snap.ram_percent),
                                         ram_col,
@@ -648,7 +652,7 @@ pub fn show_top_bar(
                                     } else {
                                         Color32::from_rgb(0x38, 0xbd, 0xf8)
                                     };
-                                    draw_telemetry_pill(
+                                    draw_telemetry(
                                         ui,
                                         format!("CPU {:.0}%", snap.cpu_percent),
                                         cpu_col,
@@ -658,9 +662,114 @@ pub fn show_top_bar(
                         });
                     },
                 );
-            });
+            }
+        });
 
-        runtime.motion.end_frame(ui.ctx());
+    runtime.motion.end_frame(ui.ctx());
+    actions
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn show_top_bar(
+    ctx: &egui::Context,
+    cfg: &TopBarConfig,
+    global_accent_hex: &str,
+    snap: &SystemSnapshot,
+    active_title: &str,
+    workspace: &mut u8,
+    screen_size: (f32, f32),
+    theme_mode: ThemeMode,
+    approved_appbar_rc: Option<WinRect>,
+    ppp: f32,
+    runtime: &mut TopBarRuntimeState,
+    preparing_power: bool,
+) -> TopBarActions {
+    let mut actions = TopBarActions::default();
+    let bar_ppp = runtime.last_ppp.unwrap_or(ppp).max(1.0);
+    let (sw, sh) = (screen_size.0.max(480.0), screen_size.1.max(360.0));
+    let h = cfg.height.clamp(28, 44) as f32;
+    let margin_y = cfg.margin_y.clamp(0, 24) as f32;
+
+    let (x, y, w, bar_h) = if let Some(rc) = approved_appbar_rc {
+        let phys = compute_top_bar_rect_in_appbar(rc, cfg, bar_ppp);
+        (
+            phys.left as f32 / bar_ppp,
+            phys.top as f32 / bar_ppp,
+            ((phys.right - phys.left).max(1) as f32) / bar_ppp,
+            ((phys.bottom - phys.top).max(1) as f32) / bar_ppp,
+        )
+    } else if cfg.style == "full_bar" {
+        let pos_y = if cfg.position == "bottom" {
+            sh - h
+        } else {
+            0.0
+        };
+        (0.0, pos_y, sw, h)
+    } else {
+        let pad_x = (cfg.margin_x.clamp(0, 64) as f32).min(sw * 0.25);
+        let pos_y = if cfg.position == "bottom" {
+            (sh - h - margin_y).max(0.0)
+        } else {
+            margin_y
+        };
+        (pad_x, pos_y, (sw - pad_x * 2.0).max(400.0), h)
+    };
+
+    let builder = ViewportBuilder::default()
+        .with_title("Winux Top Bar")
+        .with_decorations(false)
+        .with_transparent(true)
+        .with_taskbar(false)
+        .with_resizable(false)
+        .with_window_level(WindowLevel::AlwaysOnTop)
+        .with_position([x, y])
+        .with_inner_size([w, bar_h]);
+
+    let geom = (x, y, w, bar_h);
+
+    ctx.show_viewport_immediate(viewport_id(), builder, |ui, _class| {
+        if let Some(native_ppp) = ui.input(|i| i.viewport().native_pixels_per_point)
+            && native_ppp.is_finite()
+            && native_ppp > 0.25
+        {
+            runtime.last_ppp = Some(native_ppp);
+        }
+
+        let geom_changed = runtime.last_geom.is_none_or(|prev| {
+            (prev.0 - geom.0).abs() > 0.5
+                || (prev.1 - geom.1).abs() > 0.5
+                || (prev.2 - geom.2).abs() > 0.5
+                || (prev.3 - geom.3).abs() > 0.5
+        });
+        let can_fix_drift = runtime
+            .last_drift_fix
+            .is_none_or(|t| t.elapsed() >= Duration::from_millis(500));
+        let drifted = can_fix_drift
+            && ui.input(|i| i.viewport().outer_rect).is_some_and(|r| {
+                (r.min.x - x).abs() > 4.0 || (r.min.y - y).abs() > 4.0
+            });
+        if geom_changed || drifted {
+            ui.ctx()
+                .send_viewport_cmd(ViewportCommand::OuterPosition(egui::pos2(x, y)));
+            ui.ctx()
+                .send_viewport_cmd(ViewportCommand::InnerSize(Vec2::new(w, bar_h)));
+            runtime.last_geom = Some(geom);
+            if drifted {
+                runtime.last_drift_fix = Some(Instant::now());
+            }
+        }
+
+        actions = render_top_bar_contents(
+            ui,
+            cfg,
+            global_accent_hex,
+            snap,
+            active_title,
+            workspace,
+            theme_mode,
+            runtime,
+            preparing_power,
+        );
     });
 
     actions

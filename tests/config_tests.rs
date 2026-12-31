@@ -369,3 +369,72 @@ fn autostart_and_github_update_defaults_migration_and_roundtrip() {
     assert_eq!(loaded, custom);
 }
 
+#[test]
+fn desktop_widgets_config_defaults_clamping_dirty_json_and_roundtrip() {
+    let def = WinuxConfig::default();
+    assert!(!def.widgets.any_enabled());
+    assert_eq!(def.widgets.clock_style, "digital");
+    assert_eq!(def.widgets.visualizer_style, "aurora");
+    assert!(def.widgets.click_through);
+    assert!(def.widgets.accent_glow);
+
+    // Legacy JSON without "widgets" inherits safe defaults.
+    let legacy = json!({
+        "active_preset": "cosmic_black_hole"
+    });
+    let parsed_legacy = WinuxConfig::from_json_value(&legacy);
+    assert!(!parsed_legacy.widgets.any_enabled());
+    assert_eq!(parsed_legacy.widgets.clock_position, "top_center");
+
+    // One corrupt field must not discard other valid widget fields.
+    let dirty = json!({
+        "widgets": {
+            "clock_enabled": true,
+            "clock_style": "hologram_bad",
+            "clock_position": "mars",
+            "calendar_enabled": "si",
+            "calendar_position": "top_left",
+            "visualizer_style": "orbit",
+            "opacity": 12,
+            "corner_radius": 999,
+            "margin": 1,
+            "bg_color": "invalid",
+            "accent_color": "#00f0ff",
+            "greeting_name": "  SuperNombreDemasiadoLargoParaElSaludoWinux  ",
+            "greeting_note": "Enfocado"
+        }
+    });
+    let c = WinuxConfig::from_json_value(&dirty);
+    assert!(c.widgets.clock_enabled);
+    assert_eq!(c.widgets.clock_style, "digital");
+    assert_eq!(c.widgets.clock_position, "top_center");
+    assert!(c.widgets.calendar_enabled);
+    assert_eq!(c.widgets.calendar_position, "top_left");
+    assert_eq!(c.widgets.visualizer_style, "orbit");
+    assert_eq!(c.widgets.opacity, 60);
+    assert_eq!(c.widgets.corner_radius, 28);
+    assert_eq!(c.widgets.margin, 8);
+    assert_eq!(c.widgets.bg_color, "#101624");
+    assert_eq!(c.widgets.accent_color, "#00f0ff");
+    assert_eq!(c.widgets.greeting_name.chars().count(), 24);
+    assert_eq!(c.widgets.greeting_note, "Enfocado");
+
+    let dir = tempdir().expect("tempdir");
+    let path = dir.path().join("widgets.json");
+    let mut custom = WinuxConfig::default();
+    custom.widgets.clock_enabled = true;
+    custom.widgets.clock_style = "analog".to_string();
+    custom.widgets.clock_show_seconds = true;
+    custom.widgets.monitor_enabled = true;
+    custom.widgets.greeting_enabled = true;
+    custom.widgets.greeting_name = "Alex".to_string();
+    custom.widgets.visualizer_enabled = true;
+    custom.widgets.visualizer_style = "bars".to_string();
+    custom.widgets.accent_glow = false;
+    assert!(custom.widgets.any_enabled());
+    save_config(&custom, Some(&path)).expect("save widgets");
+    let loaded = load_config(Some(&path));
+    assert_eq!(loaded, custom);
+}
+
+

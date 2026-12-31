@@ -2,16 +2,16 @@ use crate::config::{get_backup_state_path, TaskbarConfig};
 use crate::platform::win32_types::{
     adapt_window_rect_for_workarea, clamp_appbar_rect_after_query, compute_tile_rect,
     corner_preference_code, hex_to_colorref, is_active_shell_overlay_class, is_shell_skip_class,
-    rgba_to_abgr_u32, should_apply_floating_dock, AccentPolicy, RegistryBackupEntry, WinRect,
-    WindowCompositionAttribData, ACCENT_DISABLED, ACCENT_ENABLE_ACRYLICBLURBEHIND,
-    ACCENT_ENABLE_BLURBEHIND, ACCENT_ENABLE_GRADIENT, ACCENT_ENABLE_TRANSPARENTGRADIENT,
-    DWMNCRP_DISABLED, DWMNCRP_USEWINDOWSTYLE, DWMWCP_DEFAULT, DWMWCP_DONOTROUND,
-    DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_COLOR_DEFAULT, DWMWA_COLOR_NONE,
-    DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_NCRENDERING_POLICY, DWMWA_WINDOW_CORNER_PREFERENCE,
-    EWX_LOGOFF, GWL_EXSTYLE, LWA_ALPHA, SPI_GETWORKAREA, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_MAXIMIZE, SW_RESTORE,
-    SW_SHOW, TASKBAR_REGISTRY_SPEC, WCA_ACCENT_POLICY, WS_EX_APPWINDOW, WS_EX_LAYERED,
-    WS_EX_TOOLWINDOW,
+    is_winux_window_title, rgba_to_abgr_u32, should_apply_floating_dock, AccentPolicy,
+    RegistryBackupEntry, WinRect, WindowCompositionAttribData, ACCENT_DISABLED,
+    ACCENT_ENABLE_ACRYLICBLURBEHIND, ACCENT_ENABLE_BLURBEHIND, ACCENT_ENABLE_GRADIENT,
+    ACCENT_ENABLE_TRANSPARENTGRADIENT, DWMNCRP_DISABLED, DWMNCRP_USEWINDOWSTYLE, DWMWCP_DEFAULT,
+    DWMWCP_DONOTROUND, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_COLOR_DEFAULT,
+    DWMWA_COLOR_NONE, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_NCRENDERING_POLICY,
+    DWMWA_WINDOW_CORNER_PREFERENCE, EWX_LOGOFF, GWL_EXSTYLE, LWA_ALPHA, SPI_GETWORKAREA,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
+    SW_HIDE, SW_MAXIMIZE, SW_RESTORE, SW_SHOW, TASKBAR_REGISTRY_SPEC, WCA_ACCENT_POLICY,
+    WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
 };
 use crate::platform::{
     AppEntry, HyprlandStyleOptions, MonitorRect, PicomStyleOptions, PlatformBackend, PowerAction,
@@ -25,7 +25,7 @@ use std::process::Command;
 use std::ptr;
 use std::sync::{Mutex, OnceLock};
 use windows_sys::core::BOOL;
-use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{DwmFlush, DwmGetWindowAttribute, DwmSetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateRoundRectRgn, DeleteDC, DeleteObject,
@@ -42,11 +42,13 @@ use windows_sys::Win32::UI::Shell::{
     ABM_SETPOS, ABM_SETSTATE, ABS_ALWAYSONTOP, ABS_AUTOHIDE, APPBARDATA,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, FindWindowExW, FindWindowW, GetClassNameW, GetCursorPos, GetForegroundWindow,
-    GetSystemMetrics, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
-    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
-    SetLayeredWindowAttributes, SetWindowPos, ShowWindow, SystemParametersInfoW,
-    MONITORINFOF_PRIMARY, SM_CXSCREEN, SM_CYSCREEN,
+    CallWindowProcW, DefWindowProcW, EnumWindows, FindWindowExW, FindWindowW, GetClassNameW,
+    GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowRect, GetWindowTextLengthW,
+    GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
+    SetLayeredWindowAttributes, SetWindowPos, ShowWindow, SystemParametersInfoW, GWLP_WNDPROC,
+    GWL_STYLE, MONITORINFOF_PRIMARY, SM_CXSCREEN, SM_CYSCREEN, WM_NCCALCSIZE, WM_NCDESTROY,
+    WNDPROC, WS_BORDER, WS_CAPTION, WS_DLGFRAME, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME,
+    WS_EX_STATICEDGE, WS_EX_WINDOWEDGE, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
 };
 use winreg::enums::{HKEY_CURRENT_USER, REG_DWORD};
 use winreg::{RegKey, RegValue};
@@ -71,7 +73,7 @@ fn set_window_composition_fn() -> Option<SetWindowCompositionAttributeFn> {
         if hmod.is_null() {
             return None;
         }
-        let proc = GetProcAddress(hmod, b"SetWindowCompositionAttribute\0".as_ptr())?;
+        let proc = GetProcAddress(hmod, c"SetWindowCompositionAttribute".as_ptr().cast())?;
         Some(std::mem::transmute::<
             unsafe extern "system" fn() -> isize,
             SetWindowCompositionAttributeFn,
@@ -102,6 +104,80 @@ fn set_exstyle(hwnd: HWND, style: isize) {
         {
             SetWindowLongW(hwnd, GWL_EXSTYLE, style as i32);
         }
+    }
+}
+
+fn get_style(hwnd: HWND) -> isize {
+    unsafe {
+        #[cfg(target_pointer_width = "64")]
+        {
+            GetWindowLongPtrW(hwnd, GWL_STYLE)
+        }
+        #[cfg(target_pointer_width = "32")]
+        {
+            GetWindowLongW(hwnd, GWL_STYLE) as isize
+        }
+    }
+}
+
+fn set_style(hwnd: HWND, style: isize) {
+    unsafe {
+        #[cfg(target_pointer_width = "64")]
+        {
+            SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+        }
+        #[cfg(target_pointer_width = "32")]
+        {
+            SetWindowLongW(hwnd, GWL_STYLE, style as i32);
+        }
+    }
+}
+
+fn set_wndproc(hwnd: HWND, proc_addr: isize) -> isize {
+    unsafe {
+        #[cfg(target_pointer_width = "64")]
+        {
+            SetWindowLongPtrW(hwnd, GWLP_WNDPROC, proc_addr)
+        }
+        #[cfg(target_pointer_width = "32")]
+        {
+            SetWindowLongW(hwnd, GWLP_WNDPROC, proc_addr as i32) as isize
+        }
+    }
+}
+
+static FRAMELESS_ORIG_WNDPROCS: OnceLock<Mutex<HashMap<isize, isize>>> = OnceLock::new();
+
+fn frameless_wndproc_map() -> &'static Mutex<HashMap<isize, isize>> {
+    FRAMELESS_ORIG_WNDPROCS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+unsafe extern "system" fn frameless_wndproc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    // Returning 0 for WM_NCCALCSIZE removes winit's 1px top/bottom undecorated-shadow strip.
+    if msg == WM_NCCALCSIZE && wparam != 0 {
+        return 0;
+    }
+    let key = hwnd as isize;
+    let orig = {
+        let Ok(mut map) = frameless_wndproc_map().lock() else {
+            return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
+        };
+        if msg == WM_NCDESTROY {
+            map.remove(&key).unwrap_or(0)
+        } else {
+            map.get(&key).copied().unwrap_or(0)
+        }
+    };
+    if orig != 0 {
+        let proc_fn: WNDPROC = unsafe { std::mem::transmute::<isize, WNDPROC>(orig) };
+        unsafe { CallWindowProcW(proc_fn, hwnd, msg, wparam, lparam) }
+    } else {
+        unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
     }
 }
 
@@ -211,7 +287,8 @@ fn is_candidate_window(hwnd: HWND, own_pid: u32) -> bool {
         if is_shell_skip_class(&cls) {
             return false;
         }
-        if window_title(hwnd).is_empty() {
+        let title = window_title(hwnd);
+        if title.is_empty() || is_winux_window_title(&title) {
             return false;
         }
         let mut rect = RECT {
@@ -306,6 +383,7 @@ struct BackendState {
     dock_dwm_applied: HashSet<isize>,
     docked_children: HashMap<isize, Vec<isize>>,
     registered_appbars: HashSet<isize>,
+    frameless_dwm_applied: HashSet<isize>,
     apps_cache: Option<Vec<AppEntry>>,
     tick_counter: u32,
 }
@@ -853,7 +931,7 @@ impl PlatformBackend for WindowsBackend {
                 "solid" => AccentPolicy {
                     accent_state: ACCENT_ENABLE_GRADIENT,
                     accent_flags: 2,
-                    gradient_color: rgba_to_abgr_u32(&config.color, 255).unwrap_or(0xFF1b_1111),
+                    gradient_color: rgba_to_abgr_u32(&config.color, 255).unwrap_or(0xFF1B_1111),
                     animation_id: 0,
                 },
                 _ => continue,
@@ -1476,7 +1554,7 @@ impl PlatformBackend for WindowsBackend {
         for root in &roots {
             scan_lnk_dir(root, &mut seen, &mut apps, 0);
         }
-        apps.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()));
+        apps.sort_by_key(|a| a.name.to_ascii_lowercase());
 
         if let Ok(mut state) = self.state.lock() {
             state.apps_cache = Some(apps.clone());
@@ -1659,6 +1737,95 @@ impl PlatformBackend for WindowsBackend {
         } else {
             Some(hwnd as isize)
         }
+    }
+
+    fn find_own_window_by_title(&self, title: &str) -> Option<isize> {
+        struct FindOwnCtx<'a> {
+            own_pid: u32,
+            title: &'a str,
+            found: Option<isize>,
+        }
+        unsafe extern "system" fn cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            let ctx = unsafe { &mut *(lparam as *mut FindOwnCtx<'_>) };
+            if window_pid(hwnd) == ctx.own_pid && window_title(hwnd) == ctx.title {
+                ctx.found = Some(hwnd as isize);
+                return 0;
+            }
+            1
+        }
+        let mut ctx = FindOwnCtx {
+            own_pid: self.own_pid,
+            title,
+            found: None,
+        };
+        unsafe {
+            EnumWindows(Some(cb), &mut ctx as *mut FindOwnCtx<'_> as LPARAM);
+        }
+        ctx.found
+    }
+
+    fn strip_frameless_window_chrome(&self, hwnd: isize) -> bool {
+        if hwnd == 0 || unsafe { IsWindow(hwnd as HWND) == 0 } {
+            return false;
+        }
+        let h = hwnd as HWND;
+        const STRIP_STYLE: u32 = WS_CAPTION | WS_BORDER | WS_THICKFRAME | WS_DLGFRAME | WS_SYSMENU;
+        const STRIP_EXSTYLE: u32 =
+            WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_DLGMODALFRAME | WS_EX_STATICEDGE;
+
+        let mut changed = false;
+
+        let cur_style = get_style(h) as u32;
+        if (cur_style & STRIP_STYLE) != 0 || (cur_style & WS_POPUP) == 0 {
+            let next_style = (cur_style & !STRIP_STYLE) | WS_POPUP;
+            set_style(h, next_style as i32 as isize);
+            changed = true;
+        }
+
+        let cur_ex = get_exstyle(h) as u32;
+        let tool_bit = WS_EX_TOOLWINDOW as u32;
+        if (cur_ex & STRIP_EXSTYLE) != 0 || (cur_ex & tool_bit) == 0 {
+            let next_ex = (cur_ex & !STRIP_EXSTYLE) | tool_bit;
+            set_exstyle(h, next_ex as i32 as isize);
+            changed = true;
+        }
+
+        let proc_addr = frameless_wndproc as *const () as isize;
+        if let Ok(mut map) = frameless_wndproc_map().lock() {
+            map.retain(|&k, _| unsafe { IsWindow(k as HWND) != 0 });
+            if let std::collections::hash_map::Entry::Vacant(e) = map.entry(hwnd) {
+                let prev = set_wndproc(h, proc_addr);
+                if prev != 0 && prev != proc_addr {
+                    e.insert(prev);
+                    changed = true;
+                }
+            }
+        }
+
+        if let Ok(mut state) = self.state.lock() {
+            state
+                .frameless_dwm_applied
+                .retain(|&k| unsafe { IsWindow(k as HWND) != 0 });
+            if state.frameless_dwm_applied.insert(hwnd) {
+                Self::set_dock_dwm_attributes(hwnd, true);
+                changed = true;
+            }
+        }
+
+        if changed {
+            unsafe {
+                SetWindowPos(
+                    h,
+                    ptr::null_mut(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                );
+            }
+        }
+        true
     }
 
     fn capture_primary_screen_rgba(&self) -> Option<(u32, u32, Vec<u8>)> {

@@ -169,6 +169,21 @@ pub fn is_active_shell_overlay_class(cls: &str) -> bool {
     )
 }
 
+/// Returns true for any window title owned by Winux (bars, HUD, widgets, launcher, overlays)
+/// so window-management passes never push or restyle Winux windows even across processes.
+pub fn is_winux_window_title(title: &str) -> bool {
+    matches!(
+        title,
+        "Winux Top Bar"
+            | "WinuxFetch HUD"
+            | "Winux Rofi"
+            | "Winux Power Menu"
+            | "Winux Shutdown FX"
+    ) || title.starts_with("Winux Widget:")
+        || title.starts_with("Winux alpha ")
+}
+
+
 /// Returns true only when the taskbar should be clipped as a rounded floating dock.
 /// Expands cleanly back to full width when `dynamic_on_maximize && has_maximized_window`.
 pub fn should_apply_floating_dock(

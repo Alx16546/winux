@@ -1,6 +1,7 @@
 pub mod anim_graphics;
 pub mod app;
 pub mod control_center;
+pub mod desktop_widgets;
 pub mod icons;
 pub mod motion;
 pub mod power_menu;

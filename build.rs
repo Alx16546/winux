@@ -185,13 +185,13 @@ fn main() {
         res.set("ProductName", "Winux");
         res.set(
             "FileDescription",
-            "Winux alpha 2.0.0 - Graficos vectoriales redondeados, 9 animaciones y apagado continuo",
+            "Winux alpha 2.5.0 - Widgets esteticos de escritorio y correcciones de Barra Linux",
         );
-        res.set("FileVersion", "2.0.0");
-        res.set("ProductVersion", "alpha 2.0.0");
+        res.set("FileVersion", "2.5.0");
+        res.set("ProductVersion", "alpha 2.5.0");
         res.set_manifest(
             r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0" xmlns:asmv3="urn:schemas-microsoft-com:asm.v3">
-  <assemblyIdentity version="2.0.0.0" processorArchitecture="*" name="Winux" type="win32"/>
+  <assemblyIdentity version="2.5.0.0" processorArchitecture="*" name="Winux" type="win32"/>
   <asmv3:application>
     <asmv3:windowsSettings>
       <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>

@@ -35,6 +35,7 @@ pub struct SimulatedState {
     pub launched_targets: Vec<String>,
     pub restored_taskbar_count: usize,
     pub restored_effects_count: usize,
+    pub stripped_chrome_hwnds: Vec<isize>,
 }
 
 /// Thread-safe simulated backend for Linux, automated tests, and `--simulate`.
@@ -324,6 +325,18 @@ impl PlatformBackend for SimulatedBackend {
 
     fn find_window_by_title(&self, _title: &str) -> Option<isize> {
         None
+    }
+
+    fn strip_frameless_window_chrome(&self, hwnd: isize) -> bool {
+        if hwnd == 0 {
+            return false;
+        }
+        if let Ok(mut s) = self.state.lock()
+            && !s.stripped_chrome_hwnds.contains(&hwnd)
+        {
+            s.stripped_chrome_hwnds.push(hwnd);
+        }
+        true
     }
 
     fn capture_primary_screen_rgba(&self) -> Option<(u32, u32, Vec<u8>)> {

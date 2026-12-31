@@ -2,6 +2,9 @@ use crate::config::{
     export_profile, get_preset_config, import_profile, load_config, save_config, WinuxConfig,
 };
 use crate::core::hotkeys::{parse_hotkey, GlobalHotkeyService, HotkeyConfig, HotkeyEvent};
+use crate::core::single_instance::{
+    SingleInstanceGuard, SingleInstanceListener, SingleInstanceSignal,
+};
 use crate::core::system_stats::SystemStatsService;
 use crate::core::updater::{
     build_startup_command, check_github_update, install_windows_update, is_trusted_github_url,
@@ -13,6 +16,7 @@ use crate::platform::win32_types::{
 };
 use crate::platform::{HyprlandStyleOptions, PicomStyleOptions, PlatformBackend, PowerAction};
 use crate::ui::control_center::ControlCenterUi;
+use crate::ui::desktop_widgets::{show_desktop_widgets, DesktopWidgetsRuntimeState};
 use crate::ui::power_menu::{show_power_menu, PowerMenuState};
 use crate::ui::rofi_launcher::{show_rofi, RofiState};
 use crate::ui::shutdown_overlay::{show_shutdown_overlay, OverlayOutcome, ShutdownOverlayState};
@@ -290,12 +294,12 @@ impl Drop for EnforcementWorker {
     }
 }
 
-pub const CONTROL_CENTER_TITLE: &str = "Winux alpha 2.0.0 — Centro de Control";
+pub const CONTROL_CENTER_TITLE: &str = "Winux alpha 2.5.0 — Centro de Control";
 
 #[cfg(target_os = "windows")]
 fn apply_titlebar_theme_if_windows(backend: &dyn PlatformBackend, is_dark: bool) {
     const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
-    if let Some(hwnd) = backend.find_window_by_title(CONTROL_CENTER_TITLE) {
+    if let Some(hwnd) = backend.find_own_window_by_title(CONTROL_CENTER_TITLE) {
         let dark: u32 = u32::from(is_dark);
         // COLORREF (0x00BBGGRR) matching BG_ROOT: #101217 (dark) / #f5f6f8 (light).
         let caption_color: u32 = if is_dark { 0x0017_1210 } else { 0x00F8_F6F5 };
@@ -332,7 +336,7 @@ fn restore_and_focus_window_if_windows(backend: &dyn PlatformBackend, title: &st
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
     };
-    if let Some(raw) = backend.find_window_by_title(title) {
+    if let Some(raw) = backend.find_own_window_by_title(title) {
         let hwnd = raw as HWND;
         unsafe {
             ShowWindow(hwnd, SW_SHOW);
@@ -458,7 +462,7 @@ mod tray_mod {
                 // Disable menu_on_left_click so left click solely opens Control Center
                 // instead of opening the popup menu and immediately cancelling it by stealing focus.
                 let Ok(tray) = TrayIconBuilder::new()
-                    .with_tooltip("Winux alpha 2.0.0")
+                    .with_tooltip("Winux alpha 2.5.0")
                     .with_menu(Box::new(menu))
                     .with_menu_on_left_click(false)
                     .with_menu_on_right_click(true)
@@ -529,15 +533,19 @@ pub struct WinuxApp {
     workspace: u8,
     top_bar_state: TopBarRuntimeState,
     fetch_state: WinuxFetchRuntimeState,
+    desktop_widgets_state: DesktopWidgetsRuntimeState,
     rofi: RofiState,
     power_menu: PowerMenuState,
     power_menu_was_open: bool,
     active_overlay: Option<ShutdownOverlayState>,
+    standalone: bool,
     quit_when_overlay_done: bool,
     has_tray: bool,
     appbar_hwnd: Option<isize>,
     approved_appbar_rc: Option<WinRect>,
     quitting: bool,
+    _single_instance_listener: Option<SingleInstanceListener>,
+    _single_instance_guard: Option<SingleInstanceGuard>,
 
     // Dirty-tracking & caches for minimal idle CPU/IPC overhead.
     cached_screen_size: (f32, f32),
@@ -559,6 +567,7 @@ impl WinuxApp {
         cc: &eframe::CreationContext<'_>,
         backend: Arc<dyn PlatformBackend>,
         mode: LaunchMode,
+        single_instance_guard: Option<SingleInstanceGuard>,
     ) -> Self {
         let mut config = load_config(None);
         config.normalize();
@@ -588,13 +597,31 @@ impl WinuxApp {
                 }
             });
 
+        let single_instance_listener = single_instance_guard.as_ref().and_then(|g| {
+            let tx_si = tx.clone();
+            let ctx_si = cc.egui_ctx.clone();
+            g.start_listener(move |sig| {
+                let ev = match sig {
+                    SingleInstanceSignal::ShowControlCenter => AppEvent::ShowControlCenter,
+                    SingleInstanceSignal::OpenPowerMenu => AppEvent::OpenPowerMenu,
+                };
+                let _ = tx_si.send(ev);
+                ctx_si.request_repaint();
+            })
+        });
+
+        let standalone = !matches!(mode, LaunchMode::Normal { .. });
         let hk_cfg = Self::hotkey_cfg_from(&config);
         let hotkeys = GlobalHotkeyService::start(hk_cfg.clone(), hk_tx, cc.egui_ctx.clone());
         let stats = SystemStatsService::start();
-        let telemetry_needed = config.top_bar.enabled || config.linux_details.winuxfetch_enabled;
+        let telemetry_needed = !standalone
+            && (config.top_bar.enabled
+                || config.linux_details.winuxfetch_enabled
+                || config.widgets.monitor_enabled
+                || config.widgets.greeting_enabled
+                || config.widgets.visualizer_enabled);
         stats.set_active(telemetry_needed);
 
-        let standalone = !matches!(mode, LaunchMode::Normal { .. });
         let tray = if standalone {
             None
         } else {
@@ -636,15 +663,19 @@ impl WinuxApp {
             workspace: 1,
             top_bar_state: TopBarRuntimeState::default(),
             fetch_state: WinuxFetchRuntimeState::default(),
+            desktop_widgets_state: DesktopWidgetsRuntimeState::default(),
             rofi: RofiState::default(),
             power_menu,
             power_menu_was_open: matches!(mode, LaunchMode::PowerMenu),
             active_overlay: None,
+            standalone,
             quit_when_overlay_done: standalone,
             has_tray,
             appbar_hwnd: None,
             approved_appbar_rc: None,
             quitting: false,
+            _single_instance_listener: single_instance_listener,
+            _single_instance_guard: single_instance_guard,
             cached_screen_size: initial_screen,
             last_screen_poll: Instant::now(),
             config_save_dirty: false,
@@ -726,7 +757,16 @@ impl WinuxApp {
         }
     }
 
+    fn strip_own_overlay_chrome(&self, title: &str) {
+        if let Some(hwnd) = self.backend.find_own_window_by_title(title) {
+            self.backend.strip_frameless_window_chrome(hwnd);
+        }
+    }
+
     fn sync_appbar(&mut self, ppp: f32) {
+        if self.standalone {
+            return;
+        }
         let bar_ppp = self.top_bar_state.last_ppp().unwrap_or(ppp).max(1.0);
         if let Some(old_hwnd) = self.appbar_hwnd
             && !self.backend.is_window_valid(old_hwnd)
@@ -762,7 +802,7 @@ impl WinuxApp {
                 return;
             }
 
-            if let Some(hwnd) = self.backend.find_window_by_title("Winux Top Bar") {
+            if let Some(hwnd) = self.backend.find_own_window_by_title("Winux Top Bar") {
                 if let Some(old) = self.appbar_hwnd
                     && old != hwnd
                 {
@@ -938,8 +978,14 @@ impl WinuxApp {
         }
 
         self.power_menu.selected_anim = self.config.shutdown_fx.animation.clone();
-        self.stats
-            .set_active(self.config.top_bar.enabled || self.config.linux_details.winuxfetch_enabled);
+        self.stats.set_active(
+            !self.standalone
+                && (self.config.top_bar.enabled
+                    || self.config.linux_details.winuxfetch_enabled
+                    || self.config.widgets.monitor_enabled
+                    || self.config.widgets.greeting_enabled
+                    || self.config.widgets.visualizer_enabled),
+        );
         self.apply_startup_registry_if_dirty();
         self.sync_appbar(ctx.pixels_per_point().max(1.0));
     }
@@ -952,6 +998,7 @@ impl WinuxApp {
         let prev_check_upd = self.config.system.check_updates_on_startup;
         let prev_migrated = self.config.system.autostart_migrated;
         let prev_keep = self.config.system.keep_changes_on_exit;
+        let prev_widgets = self.config.widgets.clone();
         match get_preset_config(key) {
             Ok(mut cfg) => {
                 // Keep user's system preferences across visual presets.
@@ -962,6 +1009,9 @@ impl WinuxApp {
                 cfg.system.check_updates_on_startup = prev_check_upd;
                 cfg.system.autostart_migrated = prev_migrated;
                 cfg.system.keep_changes_on_exit = prev_keep;
+                if key != "windows_classic" {
+                    cfg.widgets = prev_widgets;
+                }
                 self.config = cfg;
                 self.on_config_changed(ctx, true);
                 self.control_center
@@ -1033,6 +1083,20 @@ impl WinuxApp {
             self.reveal_control_center(ctx);
         } else if payload == "toggle_topbar" {
             self.config.top_bar.enabled = !self.config.top_bar.enabled;
+            self.on_config_changed(ctx, true);
+        } else if payload == "toggle_widgets" {
+            let any = self.config.widgets.any_enabled();
+            if any {
+                self.config.widgets.clock_enabled = false;
+                self.config.widgets.calendar_enabled = false;
+                self.config.widgets.monitor_enabled = false;
+                self.config.widgets.greeting_enabled = false;
+                self.config.widgets.visualizer_enabled = false;
+            } else {
+                self.config.widgets.clock_enabled = true;
+                self.config.widgets.calendar_enabled = true;
+                self.config.widgets.monitor_enabled = true;
+            }
             self.on_config_changed(ctx, true);
         } else if payload == "restore_taskbar" {
             self.restore_taskbar_only(ctx);
@@ -1206,8 +1270,10 @@ impl WinuxApp {
         self.active_overlay.is_some()
             || self.power_menu.visible
             || self.rofi.visible
-            || self.config.top_bar.enabled
-            || self.config.linux_details.winuxfetch_enabled
+            || (!self.standalone
+                && (self.config.top_bar.enabled
+                    || self.config.linux_details.winuxfetch_enabled
+                    || self.config.widgets.any_enabled()))
     }
 
     fn cleanup(&mut self) {
@@ -1219,6 +1285,8 @@ impl WinuxApp {
             overlay.cancel_and_cleanup();
         }
         self._tray = None;
+        self._single_instance_listener = None;
+        self._single_instance_guard = None;
         self.flush_pending_config_save();
         if !shutting_down {
             self.clear_appbar_state();
@@ -1299,7 +1367,13 @@ impl eframe::App for WinuxApp {
             } else {
                 ctx.request_repaint();
             }
-        } else if self.config.top_bar.enabled || self.config.linux_details.winuxfetch_enabled {
+        } else if !self.standalone && self.config.widgets.visualizer_enabled {
+            ctx.request_repaint_after(Duration::from_millis(33));
+        } else if !self.standalone
+            && (self.config.top_bar.enabled
+                || self.config.linux_details.winuxfetch_enabled
+                || self.config.widgets.any_enabled())
+        {
             ctx.request_repaint_after(Duration::from_millis(1000));
         }
     }
@@ -1424,8 +1498,11 @@ impl eframe::App for WinuxApp {
             .as_ref()
             .is_some_and(|o| o.is_preparing());
 
-        if (self.config.top_bar.enabled || self.config.linux_details.winuxfetch_enabled)
+        if !self.standalone
             && !overlay_fullscreen
+            && (self.config.top_bar.enabled
+                || self.config.linux_details.winuxfetch_enabled
+                || self.config.widgets.any_enabled())
         {
             let snap = self.stats.snapshot_arc();
             if self.config.top_bar.enabled {
@@ -1448,6 +1525,7 @@ impl eframe::App for WinuxApp {
                     &mut self.top_bar_state,
                     preparing_power,
                 );
+                self.strip_own_overlay_chrome("Winux Top Bar");
                 if tb_actions.launcher_clicked {
                     self.rofi.open(self.backend.as_ref());
                 }
@@ -1478,6 +1556,25 @@ impl eframe::App for WinuxApp {
                     theme_mode,
                     &mut self.fetch_state,
                 );
+                self.strip_own_overlay_chrome("WinuxFetch HUD");
+            }
+
+            if self.config.widgets.any_enabled() {
+                let active_titles = show_desktop_widgets(
+                    &ctx,
+                    &self.config.widgets,
+                    &self.config.linux_details,
+                    &self.config.top_bar,
+                    &self.config.system.accent_color,
+                    self.stats.static_info(),
+                    &snap,
+                    logical_screen,
+                    theme_mode,
+                    &mut self.desktop_widgets_state,
+                );
+                for title in active_titles {
+                    self.strip_own_overlay_chrome(title);
+                }
             }
         }
 
@@ -1492,12 +1589,18 @@ impl eframe::App for WinuxApp {
         ) {
             self.handle_rofi_command(&ctx, &cmd);
         }
+        if self.rofi.visible {
+            self.strip_own_overlay_chrome("Winux Rofi");
+        }
 
         if let Some((action, anim)) =
             show_power_menu(&ctx, &mut self.power_menu, logical_screen, theme_mode)
         {
             let quit_after = self.quit_when_overlay_done;
             self.run_power_sequence(action, &anim, quit_after);
+        }
+        if self.power_menu.visible {
+            self.strip_own_overlay_chrome("Winux Power Menu");
         }
 
         if let Some(mut overlay) = self.active_overlay.take() {
@@ -1507,13 +1610,10 @@ impl eframe::App for WinuxApp {
                 self.target_format,
                 self.wgpu_render_state.as_ref(),
             ) {
-                self.approved_appbar_rc = None;
-                self.last_appbar_state = None;
-                if let Some(enf) = &self.enforcer {
-                    enf.set_pinned_topbar(None);
-                }
+                self.clear_appbar_state();
                 self.top_bar_state = TopBarRuntimeState::default();
                 self.fetch_state = WinuxFetchRuntimeState::default();
+                self.desktop_widgets_state.reset_all();
                 match outcome {
                     OverlayOutcome::Finished(act) => {
                         if act != PowerAction::Preview && !overlay.was_power_dispatched() {

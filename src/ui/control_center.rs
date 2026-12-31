@@ -62,6 +62,7 @@ pub enum Page {
     ShutdownFx,
     Taskbar,
     TopBar,
+    Widgets,
     LinuxDetails,
     System,
 }
@@ -72,6 +73,7 @@ impl Page {
         (Page::ShutdownFx, Icon::Effects, "Efectos de energía"),
         (Page::Taskbar, Icon::Taskbar, "Barra de tareas"),
         (Page::TopBar, Icon::TopBar, "Barra superior"),
+        (Page::Widgets, Icon::Widgets, "Widgets"),
         (Page::LinuxDetails, Icon::Terminal, "Entorno de escritorio"),
         (Page::System, Icon::Settings, "Sistema"),
     ];
@@ -82,8 +84,9 @@ impl Page {
             Page::ShutdownFx => 1,
             Page::Taskbar => 2,
             Page::TopBar => 3,
-            Page::LinuxDetails => 4,
-            Page::System => 5,
+            Page::Widgets => 4,
+            Page::LinuxDetails => 5,
+            Page::System => 6,
         }
     }
 }
@@ -272,7 +275,7 @@ impl ControlCenterUi {
                 ui.add_space(18.0);
 
                 let mut clicked_page: Option<Page> = None;
-                let mut row_rects = [Rect::NOTHING; 6];
+                let mut row_rects = [Rect::NOTHING; Page::ALL.len()];
                 let list_w = ui.available_width();
                 let nav_h = 34.0;
 
@@ -559,6 +562,7 @@ impl ControlCenterUi {
             Page::ShutdownFx => self.render_shutdown_fx(ui, cfg, accent, actions),
             Page::Taskbar => self.render_taskbar(ui, cfg, accent, wall_tex, actions),
             Page::TopBar => self.render_topbar(ui, cfg, accent, actions),
+            Page::Widgets => self.render_widgets(ui, cfg, accent, actions),
             Page::LinuxDetails => self.render_linux(ui, cfg, accent, actions),
             Page::System => self.render_system(ui, cfg, accent, actions),
         }
@@ -3304,6 +3308,425 @@ impl ControlCenterUi {
         if fetch_changed {
             Self::mark_custom(cfg, actions);
         }
+    }
+
+    fn widget_position_combo(
+        ui: &mut Ui,
+        id_salt: &str,
+        pos: &mut String,
+    ) -> bool {
+        let label = match pos.as_str() {
+            "top_left" => "Sup. izquierda",
+            "top_center" => "Sup. centro",
+            "top_right" => "Sup. derecha",
+            "center_left" => "Centro izquierda",
+            "center" => "Centro",
+            "center_right" => "Centro derecha",
+            "bottom_left" => "Inf. izquierda",
+            "bottom_center" => "Inf. centro",
+            _ => "Inf. derecha",
+        };
+        let mut changed = false;
+        egui::ComboBox::from_id_salt(id_salt)
+            .width(150.0)
+            .selected_text(label)
+            .show_ui(ui, |ui| {
+                for (k, l) in [
+                    ("top_left", "Sup. izquierda"),
+                    ("top_center", "Sup. centro"),
+                    ("top_right", "Sup. derecha"),
+                    ("center_left", "Centro izquierda"),
+                    ("center", "Centro"),
+                    ("center_right", "Centro derecha"),
+                    ("bottom_left", "Inf. izquierda"),
+                    ("bottom_center", "Inf. centro"),
+                    ("bottom_right", "Inf. derecha"),
+                ] {
+                    if ui.selectable_value(pos, k.to_string(), l).changed() {
+                        changed = true;
+                    }
+                }
+            });
+        changed
+    }
+
+    fn render_widgets(
+        &mut self,
+        ui: &mut Ui,
+        cfg: &mut WinuxConfig,
+        accent: Color32,
+        actions: &mut ControlCenterActions,
+    ) {
+        let e0 = self.card_entrance(0);
+        page_header(
+            ui,
+            "Widgets estéticos",
+            "Reloj, calendario, anillos de sistema, saludo y visualizador Liquid Glass para tu escritorio.",
+            e0,
+        );
+
+        let e1 = self.card_entrance(1);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Acciones rápidas",
+            "Activa el trío clásico (reloj, calendario y anillos) o apaga todos los widgets.",
+            accent,
+            e1,
+            |ui, m| {
+                ui.horizontal(|ui| {
+                    if primary_button_icon(
+                        ui,
+                        m,
+                        Icon::Widgets,
+                        "Activar colección estética",
+                        accent,
+                        false,
+                    )
+                    .clicked()
+                    {
+                        cfg.widgets.clock_enabled = true;
+                        cfg.widgets.calendar_enabled = true;
+                        cfg.widgets.monitor_enabled = true;
+                        Self::mark_custom(cfg, actions);
+                    }
+                    if glass_button_icon(
+                        ui,
+                        m,
+                        Icon::Restore,
+                        "Desactivar todos",
+                        accent,
+                        false,
+                    )
+                    .clicked()
+                    {
+                        cfg.widgets.clock_enabled = false;
+                        cfg.widgets.calendar_enabled = false;
+                        cfg.widgets.monitor_enabled = false;
+                        cfg.widgets.greeting_enabled = false;
+                        cfg.widgets.visualizer_enabled = false;
+                        Self::mark_custom(cfg, actions);
+                    }
+                });
+            },
+        );
+
+        section_label(ui, "WIDGETS DISPONIBLES");
+        let e2 = self.card_entrance(2);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Reloj estético",
+            "Digital editorial o analógico vectorial con barra de minutos.",
+            accent,
+            e2,
+            |ui, m| {
+                ui.horizontal(|ui| {
+                    if Self::widget_position_combo(ui, "ww_clk_pos", &mut cfg.widgets.clock_position) {
+                        Self::mark_custom(cfg, actions);
+                    }
+                    if toggle_switch(ui, m, &mut cfg.widgets.clock_enabled, accent).changed() {
+                        Self::mark_custom(cfg, actions);
+                    }
+                });
+            },
+        );
+        let e3 = self.card_entrance(3);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Estilo del reloj",
+            "",
+            accent,
+            e3,
+            |ui, m| {
+                ui.horizontal(|ui| {
+                    if glass_segmented(
+                        ui,
+                        m,
+                        "ww_clk_style",
+                        &mut cfg.widgets.clock_style,
+                        &[("digital", "Digital"), ("analog", "Analógico")],
+                        accent,
+                    ) {
+                        Self::mark_custom(cfg, actions);
+                    }
+                    if ui
+                        .checkbox(&mut cfg.widgets.clock_show_date, "Fecha")
+                        .changed()
+                    {
+                        Self::mark_custom(cfg, actions);
+                    }
+                    if ui
+                        .checkbox(&mut cfg.widgets.clock_show_seconds, "Seg.")
+                        .changed()
+                    {
+                        Self::mark_custom(cfg, actions);
+                    }
+                });
+            },
+        );
+
+        let e4 = self.card_entrance(4);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Calendario minimalista",
+            "Cuadrícula mensual en español con el día actual resaltado.",
+            accent,
+            e4,
+            |ui, m| {
+                ui.horizontal(|ui| {
+                    if Self::widget_position_combo(ui, "ww_cal_pos", &mut cfg.widgets.calendar_position)
+                    {
+                        Self::mark_custom(cfg, actions);
+                    }
+                    if toggle_switch(ui, m, &mut cfg.widgets.calendar_enabled, accent).changed() {
+                        Self::mark_custom(cfg, actions);
+                    }
+                });
+            },
+        );
+
+        let e5 = self.card_entrance(5);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Anillos de sistema",
+            "CPU, RAM y disco con arcos animados y velocidad de red.",
+            accent,
+            e5,
+            |ui, m| {
+                ui.horizontal(|ui| {
+                    if ui
+                        .checkbox(&mut cfg.widgets.monitor_show_network, "Red")
+                        .changed()
+                    {
+                        Self::mark_custom(cfg, actions);
+                    }
+                    if Self::widget_position_combo(ui, "ww_mon_pos", &mut cfg.widgets.monitor_position)
+                    {
+                        Self::mark_custom(cfg, actions);
+                    }
+                    if toggle_switch(ui, m, &mut cfg.widgets.monitor_enabled, accent).changed() {
+                        Self::mark_custom(cfg, actions);
+                    }
+                });
+            },
+        );
+
+        let e6 = self.card_entrance(6);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Saludo y nota",
+            "Buenos días / tardes / noches con emblema solar o lunar y nota personal.",
+            accent,
+            e6,
+            |ui, m| {
+                ui.horizontal(|ui| {
+                    if Self::widget_position_combo(ui, "ww_grt_pos", &mut cfg.widgets.greeting_position)
+                    {
+                        Self::mark_custom(cfg, actions);
+                    }
+                    if toggle_switch(ui, m, &mut cfg.widgets.greeting_enabled, accent).changed() {
+                        Self::mark_custom(cfg, actions);
+                    }
+                });
+            },
+        );
+        let e7 = self.card_entrance(7);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Nombre y nota del saludo",
+            "Vacío en nombre usa el equipo; nota máxima 64 caracteres.",
+            accent,
+            e7,
+            |ui, _| {
+                ui.horizontal(|ui| {
+                    if ui
+                        .add(
+                            egui::TextEdit::singleline(&mut cfg.widgets.greeting_name)
+                                .hint_text("Tu nombre")
+                                .desired_width(110.0),
+                        )
+                        .changed()
+                    {
+                        Self::mark_custom(cfg, actions);
+                    }
+                    if ui
+                        .add(
+                            egui::TextEdit::singleline(&mut cfg.widgets.greeting_note)
+                                .hint_text("Nota aesthetic")
+                                .desired_width(160.0),
+                        )
+                        .changed()
+                    {
+                        Self::mark_custom(cfg, actions);
+                    }
+                });
+            },
+        );
+
+        let e8 = self.card_entrance(8);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Visualizador ambiental",
+            "Onda aurora, barras reactivas o anillos orbitales guiados por CPU.",
+            accent,
+            e8,
+            |ui, m| {
+                ui.horizontal(|ui| {
+                    if Self::widget_position_combo(
+                        ui,
+                        "ww_vis_pos",
+                        &mut cfg.widgets.visualizer_position,
+                    ) {
+                        Self::mark_custom(cfg, actions);
+                    }
+                    if toggle_switch(ui, m, &mut cfg.widgets.visualizer_enabled, accent).changed() {
+                        Self::mark_custom(cfg, actions);
+                    }
+                });
+            },
+        );
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Estilo del visualizador",
+            "",
+            accent,
+            e8,
+            |ui, m| {
+                if glass_segmented(
+                    ui,
+                    m,
+                    "ww_vis_style",
+                    &mut cfg.widgets.visualizer_style,
+                    &[
+                        ("aurora", "Aurora"),
+                        ("bars", "Barras"),
+                        ("orbit", "Órbita"),
+                    ],
+                    accent,
+                ) {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+
+        section_label(ui, "ESTILO GLOBAL DE WIDGETS");
+        let w_op_txt = format!("{}", cfg.widgets.opacity);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Opacidad de cristal",
+            "",
+            accent,
+            e8,
+            |ui, m| {
+                if glass_slider_i32(
+                    ui,
+                    m,
+                    "ww_opacity",
+                    &mut cfg.widgets.opacity,
+                    60..=255,
+                    &w_op_txt,
+                    accent,
+                ) {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        let w_rad_txt = format!("{} px", cfg.widgets.corner_radius);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Radio de esquinas",
+            "",
+            accent,
+            e8,
+            |ui, m| {
+                if glass_slider_i32(
+                    ui,
+                    m,
+                    "ww_radius",
+                    &mut cfg.widgets.corner_radius,
+                    0..=28,
+                    &w_rad_txt,
+                    accent,
+                ) {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        let w_m_txt = format!("{} px", cfg.widgets.margin);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Margen desde los bordes",
+            "",
+            accent,
+            e8,
+            |ui, m| {
+                if glass_slider_i32(
+                    ui,
+                    m,
+                    "ww_margin",
+                    &mut cfg.widgets.margin,
+                    8..=64,
+                    &w_m_txt,
+                    accent,
+                ) {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Colores y acento",
+            "Fondo de cristal y acento opcional exclusivo para widgets.",
+            accent,
+            e8,
+            |ui, m| {
+                ui.horizontal(|ui| {
+                    if color_swatch(ui, m, "ww_bg_col", &mut cfg.widgets.bg_color) {
+                        Self::mark_custom(cfg, actions);
+                    }
+                    if toggle_switch(ui, m, &mut cfg.widgets.use_custom_accent, accent).changed() {
+                        Self::mark_custom(cfg, actions);
+                    }
+                    if color_swatch(ui, m, "ww_acc_col", &mut cfg.widgets.accent_color) {
+                        cfg.widgets.use_custom_accent = true;
+                        Self::mark_custom(cfg, actions);
+                    }
+                });
+            },
+        );
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Brillo ambiental y clics a través",
+            "Resplandor sutil del acento y modo click-through para no molestar en el escritorio.",
+            accent,
+            e8,
+            |ui, m| {
+                ui.horizontal(|ui| {
+                    if ui
+                        .checkbox(&mut cfg.widgets.accent_glow, "Brillo")
+                        .changed()
+                    {
+                        Self::mark_custom(cfg, actions);
+                    }
+                    if toggle_switch(ui, m, &mut cfg.widgets.click_through, accent).changed() {
+                        Self::mark_custom(cfg, actions);
+                    }
+                });
+            },
+        );
     }
 
     fn render_system(

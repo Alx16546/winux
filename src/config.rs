@@ -45,6 +45,19 @@ pub const VALID_FETCH_LOGOS: &[&str] = &["winux", "arch", "tux", "minimal", "non
 pub const VALID_UI_MODES: &[&str] = &["quality", "performance"];
 pub const VALID_THEME_MODES: &[&str] = &["dark", "light"];
 pub const VALID_FONT_STYLES: &[&str] = &["apple", "google"];
+pub const VALID_WIDGET_POSITIONS: &[&str] = &[
+    "top_left",
+    "top_center",
+    "top_right",
+    "center_left",
+    "center",
+    "center_right",
+    "bottom_left",
+    "bottom_center",
+    "bottom_right",
+];
+pub const VALID_CLOCK_WIDGET_STYLES: &[&str] = &["digital", "analog"];
+pub const VALID_VISUALIZER_STYLES: &[&str] = &["aurora", "bars", "orbit"];
 
 pub fn is_valid_hex_color(s: &str) -> bool {
     let trimmed = s.trim();
@@ -901,6 +914,175 @@ impl SystemConfig {
     }
 }
 
+/// Aesthetic desktop widgets (alpha 2.5.0): clock, calendar, system monitor,
+/// greeting card and animated visualizer. All share one glass style.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DesktopWidgetsConfig {
+    pub clock_enabled: bool,
+    pub clock_position: String,
+    pub clock_style: String,
+    pub clock_show_seconds: bool,
+    pub clock_show_date: bool,
+    pub calendar_enabled: bool,
+    pub calendar_position: String,
+    pub monitor_enabled: bool,
+    pub monitor_position: String,
+    pub monitor_show_network: bool,
+    pub greeting_enabled: bool,
+    pub greeting_position: String,
+    pub greeting_name: String,
+    pub greeting_note: String,
+    pub visualizer_enabled: bool,
+    pub visualizer_position: String,
+    pub visualizer_style: String,
+    pub bg_color: String,
+    pub opacity: i32,
+    pub corner_radius: i32,
+    pub margin: i32,
+    pub use_custom_accent: bool,
+    pub accent_color: String,
+    pub click_through: bool,
+    pub accent_glow: bool,
+}
+
+impl Default for DesktopWidgetsConfig {
+    fn default() -> Self {
+        Self {
+            clock_enabled: false,
+            clock_position: "top_center".to_string(),
+            clock_style: "digital".to_string(),
+            clock_show_seconds: false,
+            clock_show_date: true,
+            calendar_enabled: false,
+            calendar_position: "top_left".to_string(),
+            monitor_enabled: false,
+            monitor_position: "bottom_right".to_string(),
+            monitor_show_network: true,
+            greeting_enabled: false,
+            greeting_position: "center_left".to_string(),
+            greeting_name: String::new(),
+            greeting_note: "Hecho con Winux".to_string(),
+            visualizer_enabled: false,
+            visualizer_position: "bottom_center".to_string(),
+            visualizer_style: "aurora".to_string(),
+            bg_color: "#101624".to_string(),
+            opacity: 200,
+            corner_radius: 18,
+            margin: 18,
+            use_custom_accent: false,
+            accent_color: "#7c5cff".to_string(),
+            click_through: true,
+            accent_glow: true,
+        }
+    }
+}
+
+impl DesktopWidgetsConfig {
+    pub fn any_enabled(&self) -> bool {
+        self.clock_enabled
+            || self.calendar_enabled
+            || self.monitor_enabled
+            || self.greeting_enabled
+            || self.visualizer_enabled
+    }
+
+    pub fn normalize(&mut self) {
+        let pos = |s: &str, def: &str| choice_str(s, VALID_WIDGET_POSITIONS, def);
+        self.clock_position = pos(&self.clock_position, "top_center");
+        self.calendar_position = pos(&self.calendar_position, "top_left");
+        self.monitor_position = pos(&self.monitor_position, "bottom_right");
+        self.greeting_position = pos(&self.greeting_position, "center_left");
+        self.visualizer_position = pos(&self.visualizer_position, "bottom_center");
+        self.clock_style = choice_str(&self.clock_style, VALID_CLOCK_WIDGET_STYLES, "digital");
+        self.visualizer_style =
+            choice_str(&self.visualizer_style, VALID_VISUALIZER_STYLES, "aurora");
+        self.greeting_name = truncate_chars(self.greeting_name.trim(), 24);
+        self.greeting_note = truncate_chars(self.greeting_note.trim(), 64);
+        self.bg_color = hex_color_str(&self.bg_color, "#101624");
+        self.accent_color = hex_color_str(&self.accent_color, "#7c5cff");
+        self.opacity = self.opacity.clamp(60, 255);
+        self.corner_radius = self.corner_radius.clamp(0, 28);
+        self.margin = self.margin.clamp(8, 64);
+    }
+
+    pub fn from_json(v: &Value) -> Self {
+        let def = Self::default();
+        let Some(obj) = v.as_object() else {
+            return def;
+        };
+        let mut cfg = Self {
+            clock_enabled: coerce_bool(obj.get("clock_enabled"), def.clock_enabled),
+            clock_position: choice(
+                obj.get("clock_position"),
+                VALID_WIDGET_POSITIONS,
+                &def.clock_position,
+            ),
+            clock_style: choice(
+                obj.get("clock_style"),
+                VALID_CLOCK_WIDGET_STYLES,
+                &def.clock_style,
+            ),
+            clock_show_seconds: coerce_bool(
+                obj.get("clock_show_seconds"),
+                def.clock_show_seconds,
+            ),
+            clock_show_date: coerce_bool(obj.get("clock_show_date"), def.clock_show_date),
+            calendar_enabled: coerce_bool(obj.get("calendar_enabled"), def.calendar_enabled),
+            calendar_position: choice(
+                obj.get("calendar_position"),
+                VALID_WIDGET_POSITIONS,
+                &def.calendar_position,
+            ),
+            monitor_enabled: coerce_bool(obj.get("monitor_enabled"), def.monitor_enabled),
+            monitor_position: choice(
+                obj.get("monitor_position"),
+                VALID_WIDGET_POSITIONS,
+                &def.monitor_position,
+            ),
+            monitor_show_network: coerce_bool(
+                obj.get("monitor_show_network"),
+                def.monitor_show_network,
+            ),
+            greeting_enabled: coerce_bool(obj.get("greeting_enabled"), def.greeting_enabled),
+            greeting_position: choice(
+                obj.get("greeting_position"),
+                VALID_WIDGET_POSITIONS,
+                &def.greeting_position,
+            ),
+            greeting_name: coerce_optional_str(obj.get("greeting_name"), &def.greeting_name, 24),
+            greeting_note: coerce_optional_str(obj.get("greeting_note"), &def.greeting_note, 64),
+            visualizer_enabled: coerce_bool(
+                obj.get("visualizer_enabled"),
+                def.visualizer_enabled,
+            ),
+            visualizer_position: choice(
+                obj.get("visualizer_position"),
+                VALID_WIDGET_POSITIONS,
+                &def.visualizer_position,
+            ),
+            visualizer_style: choice(
+                obj.get("visualizer_style"),
+                VALID_VISUALIZER_STYLES,
+                &def.visualizer_style,
+            ),
+            bg_color: hex_color(obj.get("bg_color"), &def.bg_color),
+            opacity: clamp_i64(obj.get("opacity"), 60, 255, def.opacity),
+            corner_radius: clamp_i64(obj.get("corner_radius"), 0, 28, def.corner_radius),
+            margin: clamp_i64(obj.get("margin"), 8, 64, def.margin),
+            use_custom_accent: coerce_bool(
+                obj.get("use_custom_accent"),
+                def.use_custom_accent,
+            ),
+            accent_color: hex_color(obj.get("accent_color"), &def.accent_color),
+            click_through: coerce_bool(obj.get("click_through"), def.click_through),
+            accent_glow: coerce_bool(obj.get("accent_glow"), def.accent_glow),
+        };
+        cfg.normalize();
+        cfg
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WinuxConfig {
@@ -909,6 +1091,7 @@ pub struct WinuxConfig {
     pub taskbar: TaskbarConfig,
     pub top_bar: TopBarConfig,
     pub linux_details: LinuxDetailsConfig,
+    pub widgets: DesktopWidgetsConfig,
     pub system: SystemConfig,
 }
 
@@ -920,10 +1103,12 @@ impl Default for WinuxConfig {
             taskbar: TaskbarConfig::default(),
             top_bar: TopBarConfig::default(),
             linux_details: LinuxDetailsConfig::default(),
+            widgets: DesktopWidgetsConfig::default(),
             system: SystemConfig::default(),
         }
     }
 }
+
 
 impl WinuxConfig {
     pub fn normalize(&mut self) {
@@ -936,6 +1121,7 @@ impl WinuxConfig {
         self.taskbar.normalize();
         self.top_bar.normalize();
         self.linux_details.normalize();
+        self.widgets.normalize();
         self.system.normalize();
     }
 
@@ -962,6 +1148,10 @@ impl WinuxConfig {
             linux_details: obj
                 .get("linux_details")
                 .map(LinuxDetailsConfig::from_json)
+                .unwrap_or_default(),
+            widgets: obj
+                .get("widgets")
+                .map(DesktopWidgetsConfig::from_json)
                 .unwrap_or_default(),
             system: obj
                 .get("system")
@@ -1087,6 +1277,7 @@ pub fn all_presets() -> Vec<PresetMeta> {
                     window_corners: "default".to_string(),
                     ..Default::default()
                 },
+                widgets: DesktopWidgetsConfig::default(),
                 system: SystemConfig {
                     accent_color: "#3b82f6".to_string(),
                     ..Default::default()
@@ -1141,6 +1332,7 @@ pub fn all_presets() -> Vec<PresetMeta> {
                     winuxfetch_enabled: false,
                     ..Default::default()
                 },
+                widgets: DesktopWidgetsConfig::default(),
                 system: SystemConfig {
                     accent_color: "#f59e0b".to_string(),
                     ..Default::default()
@@ -1205,6 +1397,7 @@ pub fn all_presets() -> Vec<PresetMeta> {
                     winuxfetch_opacity: 200,
                     ..Default::default()
                 },
+                widgets: DesktopWidgetsConfig::default(),
                 system: SystemConfig {
                     accent_color: "#00d4ff".to_string(),
                     ..Default::default()
@@ -1268,6 +1461,7 @@ pub fn all_presets() -> Vec<PresetMeta> {
                     winuxfetch_opacity: 205,
                     ..Default::default()
                 },
+                widgets: DesktopWidgetsConfig::default(),
                 system: SystemConfig {
                     accent_color: "#7c5cff".to_string(),
                     ..Default::default()
@@ -1326,6 +1520,7 @@ pub fn all_presets() -> Vec<PresetMeta> {
                     winuxfetch_logo_style: "arch".to_string(),
                     ..Default::default()
                 },
+                widgets: DesktopWidgetsConfig::default(),
                 system: SystemConfig {
                     accent_color: "#1793d1".to_string(),
                     ..Default::default()
@@ -1379,6 +1574,7 @@ pub fn all_presets() -> Vec<PresetMeta> {
                     winuxfetch_opacity: 215,
                     ..Default::default()
                 },
+                widgets: DesktopWidgetsConfig::default(),
                 system: SystemConfig {
                     accent_color: "#22c55e".to_string(),
                     ..Default::default()
@@ -1435,6 +1631,7 @@ pub fn all_presets() -> Vec<PresetMeta> {
                     winuxfetch_logo_style: "minimal".to_string(),
                     ..Default::default()
                 },
+                widgets: DesktopWidgetsConfig::default(),
                 system: SystemConfig {
                     accent_color: "#0a84ff".to_string(),
                     ..Default::default()
@@ -1491,6 +1688,7 @@ pub fn all_presets() -> Vec<PresetMeta> {
                     winuxfetch_logo_style: "winux".to_string(),
                     ..Default::default()
                 },
+                widgets: DesktopWidgetsConfig::default(),
                 system: SystemConfig {
                     accent_color: "#22d3ee".to_string(),
                     ..Default::default()

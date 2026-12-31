@@ -180,6 +180,12 @@ pub trait PlatformBackend: Send + Sync {
     fn get_monitors(&self) -> Vec<MonitorRect>;
     fn get_cursor_pos(&self) -> Option<(i32, i32)>;
     fn find_window_by_title(&self, title: &str) -> Option<isize>;
+    fn find_own_window_by_title(&self, title: &str) -> Option<isize> {
+        self.find_window_by_title(title)
+    }
+    fn strip_frameless_window_chrome(&self, _hwnd: isize) -> bool {
+        false
+    }
     fn capture_primary_screen_rgba(&self) -> Option<(u32, u32, Vec<u8>)>;
 }
 

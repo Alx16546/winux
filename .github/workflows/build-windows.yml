@@ -89,8 +89,8 @@ jobs:
           Copy-Item "target\release\Winux.exe" -Destination "$pkgDir\Winux.exe" -Force
 
           $leeme = @"
-          Winux $displayVer — Graficos Vectoriales Redondeados, 9 Animaciones y Apagado Continuo
-          ====================================================================================
+          Winux $displayVer — Widgets Esteticos de Escritorio y Correcciones de Barra Linux
+          =================================================================================
 
           Como instalar y abrir (NO requiere Python ni instalaciones extra):
           1. Extrae TODO el contenido de este archivo ZIP en una carpeta con permisos de escritura.
@@ -99,15 +99,14 @@ jobs:
              pulsa "Mas informacion" -> "Ejecutar de todas formas".
 
           Novedades de ${displayVer}:
-          - 3 nuevas animaciones procedurales definidas (sin aspecto borroso / IA): Iris Minimalista (minimal_iris), Retro Arcade Vector (retro_arcade) y Osciloscopio Vectorial (retro_scope) con audio sintetizado
-          - Toda la interfaz renovada con bordes redondeados ultra definidos y graficos vectoriales (galeria 3x3, emblemas WinuxFetch, miniatura en Menu de Energia, capsulas de telemetria y ventanas redondeadas DWMWCP_ROUND)
-          - Apagado continuo en negro puro (#000000) en todos los monitores hasta que el equipo se apaga (sin parpadeo de 1 segundo al escritorio)
-          - 2 nuevos presets incluidos: minimal_studio y retro_arcade_80s (8 presets en total)
-          - Conserva menu de bandeja aislado (winux-tray-loop), inicio automatico con Windows, actualizaciones desde GitHub (Alx16546/winux) y barra superior AppBar fijada
+          - Correccion de Barra Linux duplicada: guarda de instancia unica Win32 (mutex/eventos) para que abrir Winux.exe o --power-menu no cree una segunda barra peleando con la primera
+          - Modo Islas flotantes limpio: se elimina la linea superior de 1 px y el marco DWM de las ventanas transparentes (sin efecto de "islas entre islas")
+          - 5 nuevos widgets esteticos Liquid Glass en la pestana Widgets (y comando Rofi :widgets): Reloj (Digital/Analogico), Calendario mensual, Anillos de sistema (CPU/RAM/Disco/Red), Saludo con nota y Visualizador ambiental (Aurora/Barras/Orbita)
+          - Conserva las 9 animaciones vectoriales definidas, apagado continuo en negro puro, menu de bandeja aislado (winux-tray-loop), inicio automatico con Windows y actualizaciones desde GitHub (Alx16546/winux)
 
           Atajos rapidos:
           - Ctrl+Alt+P       : Abrir Opciones de energia
-          - Alt+Space        : Abrir / cerrar Lanzador rapido (Rofi: :iris, :arcade, :osciloscopio)
+          - Alt+Space        : Abrir / cerrar Lanzador rapido (Rofi: :widgets, :barra, :iris, :arcade, :osciloscopio)
           - Ctrl+Alt+Flechas : Tiling respetando barra superior (y Ctrl+Alt+1..4 opcional para cuadrantes)
           - Esc              : Cancelar vista previa, confirmacion o cerrar menus flotantes
 
@@ -149,25 +148,28 @@ jobs:
           $zipPath = $env:ZIP_PATH
           $zipName = $env:ZIP_NAME
           $notes = @'
-          ## Winux __TAG__ — Gráficos vectoriales redondeados, 3 nuevas animaciones y apagado continuo
+          ## Winux __TAG__ — Widgets estéticos de escritorio y correcciones de Barra Linux
 
-          **Winux __TAG__** añade **3 nuevas animaciones vectoriales definidas** (retro y minimalistas, sin aspecto borroso/IA), renueva **toda la interfaz con bordes redondeados nítidos y gráficos procedurales**, y soluciona el parpadeo al escritorio tras finalizar la animación manteniendo **negro continuo** hasta que el sistema termina de apagarse.
+          **Winux __TAG__** corrige el bug de las **dos barras Linux que se trababan entre sí**, elimina la **línea y marco exterior en modo islas flotantes ("islas entre islas")**, y añade **5 widgets estéticos Liquid Glass** configurables desde la nueva pestaña **Widgets**.
 
           Descarga únicamente el archivo **__ZIP__** (no necesitas instalar Python ni Rust).
 
-          ### Novedades de __TAG__
-          - **3 nuevas animaciones procedurales con audio sintetizado**:
-            - **Iris Minimalista (`minimal_iris`)**: obturador geométrico de 6 hojas de precisión con líneas calibradas.
-            - **Retro Arcade (`retro_arcade`)**: sol vectorial segmentado y cuadrícula en perspectiva años 80.
-            - **Osciloscopio (`retro_scope`)**: trazo de fósforo vectorial amortiguado con retícula analógica.
-            - Todas las animaciones previas (*Agujero Negro*, *Supernova*, *TV CRT*, *Systemd TTY*, *Matrix*, *Glitch*) ahora usan primitivas SDF redondeadas y anti-aliasing analítico en WGSL y CPU Rayon.
-          - **Interfaz 100% redondeada y gráficos vectoriales definidos**:
-            - Galería interactiva **3×3** en *Efectos de energía* con miniatura vectorial, categoría y prueba directa.
-            - Emblemas vectoriales redondeados en *WinuxFetch HUD* (sin ASCII), vista previa vectorial en vivo en el *Menú de Energía*, cápsulas de telemetría redondeadas en la barra superior y `DWMWCP_ROUND` en Windows 11.
-            - Nuevos perfiles **`minimal_studio`** y **`retro_arcade_80s`** (8 presets en total).
-          - **Apagado continuo en negro puro**:
-            - Nuevo estado `HoldingBlackout` que mantiene negro sólido `#000000` en todos los monitores hasta que Windows apaga el proceso (sin volver 1 segundo al escritorio).
-            - Comando `shutdown` con `CREATE_NO_WINDOW`, sin restaurar barra/AppBar durante apagado y permitiendo `WM_CLOSE` del SO sin bloqueos.
+          ### Correcciones clave en __TAG__
+          - **Sin barras Linux duplicadas ni bloqueos**:
+            - Guarda de instancia única Win32 con mutex/eventos nombrados: abrir `Winux.exe` o el acceso directo `--power-menu` enfoca la instancia en ejecución en lugar de crear una segunda barra.
+            - Los modos standalone (`--preview`, `--power-menu`) ya no muestran barra superior ni widgets, y el backend omite todos los títulos propios de Winux incluso entre procesos distintos.
+            - `sync_appbar` y los helpers de ventana usan `find_own_window_by_title` y el ajuste de deriva de la barra superior se limita para evitar oscilaciones.
+          - **Modo islas flotantes limpio (sin línea superior ni "islas entre islas")**:
+            - Se quitan los estilos de borde/caption y la franja `WM_NCCALCSIZE` de 1 px de Windows (`strip_frameless_window_chrome` + `DWMNCRP_DISABLED` + `DWMWCP_DONOTROUND`) en todas las ventanas flotantes transparentes de Winux.
+            - Las islas izquierda, central y derecha ahora comparten altura uniforme, margen vertical sin recortes y telemetría inline con punto de color (sin píldoras ni bordes anidados).
+
+          ### Nuevos widgets estéticos (pestaña **Widgets** / Rofi `:widgets`)
+          - **Reloj estético**: modo **Digital** editorial con barra de minutos o **Analógico** vectorial minimalista.
+          - **Calendario minimalista**: cuadrícula mensual en español con el día actual resaltado.
+          - **Anillos de sistema**: CPU, RAM y disco animados con tira opcional de red y batería.
+          - **Saludo y nota**: saludo dinámico según hora con emblema solar/atardecer/lunar, nombre, nota personalizada y uptime.
+          - **Visualizador ambiental**: 3 estilos procedurales (*Aurora*, *Barras* y *Órbita*) modulados suavemente por la carga de CPU.
+          - Apilamiento automático cuando dos widgets (o WinuxFetch) comparten esquina y respeto automático a la Barra Linux y la barra de tareas.
 
           ### Cómo usarlo
           1. Descarga **__ZIP__**.
@@ -178,9 +180,8 @@ jobs:
 
           ### Atajos y comandos principales
           - `Ctrl+Alt+P`: Opciones de energía
-          - `Alt+Space`: Lanzador rápido (Rofi: `:iris`, `:arcade`, `:osciloscopio`)
+          - `Alt+Space`: Lanzador rápido (Rofi: `:widgets`, `:barra`, `:iris`, `:arcade`, `:osciloscopio`)
           - `Ctrl+Alt+Flechas` / `Ctrl+Alt+1..4`: Tiling con huecos y cuadrantes
-          - `Winux.exe --preview minimal_iris` / `retro_arcade` / `retro_scope`: Probar nuevas animaciones
           - `Winux.exe --check-update`: Verificar actualizaciones en GitHub
           - `Winux.exe --restore`: Restaurar barra de tareas y bordes originales
           - `Winux.exe --benchmark`: Ejecutar benchmark de UI (Modo Oscuro/Claro + fuentes) y motor multicore
@@ -190,5 +191,5 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag $zipPath --clobber
           } else {
-            gh release create $tag $zipPath --title "Winux $displayVer (Vector Graphics UI + 3 New Animations + Continuous Shutdown)" --notes $notes
+            gh release create $tag $zipPath --title "Winux $displayVer (Aesthetic Desktop Widgets + Linux Bar Fixes)" --notes $notes
           }

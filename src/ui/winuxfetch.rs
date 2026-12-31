@@ -81,6 +81,23 @@ fn gauge_bar(
     );
 }
 
+/// Logical size (w, h) of the WinuxFetch HUD for the given config and screen.
+pub fn winuxfetch_size(cfg: &LinuxDetailsConfig, screen_size: (f32, f32)) -> (f32, f32) {
+    let (sw, sh) = (screen_size.0.max(400.0), screen_size.1.max(260.0));
+    let show_logo = cfg.winuxfetch_logo_style != "none";
+    let line_count = usize::from(cfg.winuxfetch_show_os)
+        + usize::from(cfg.winuxfetch_show_uptime)
+        + usize::from(cfg.winuxfetch_show_preset)
+        + usize::from(cfg.winuxfetch_show_disk);
+    let gauge_count = usize::from(cfg.winuxfetch_show_cpu) + usize::from(cfg.winuxfetch_show_ram);
+    let base_w = if show_logo { 376.0f32 } else { 256.0f32 };
+    let content_h = 28.0 + 22.0 + line_count as f32 * 18.0 + gauge_count as f32 * 20.0 + 24.0;
+    let min_logo_h = if show_logo { 130.0 } else { 86.0 };
+    let w = base_w.min((sw - 24.0).max(220.0));
+    let h = content_h.max(min_logo_h).clamp(88.0, (sh - 40.0).max(120.0));
+    (w, h)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn show_winuxfetch(
     ctx: &egui::Context,
@@ -105,18 +122,8 @@ pub fn show_winuxfetch(
 
     let (sw, sh) = (screen_size.0.max(400.0), screen_size.1.max(260.0));
     let show_logo = cfg.winuxfetch_logo_style != "none";
-
-    let line_count = usize::from(cfg.winuxfetch_show_os)
-        + usize::from(cfg.winuxfetch_show_uptime)
-        + usize::from(cfg.winuxfetch_show_preset)
-        + usize::from(cfg.winuxfetch_show_disk);
     let gauge_count = usize::from(cfg.winuxfetch_show_cpu) + usize::from(cfg.winuxfetch_show_ram);
-    let base_w = if show_logo { 376.0f32 } else { 256.0f32 };
-    let content_h = 28.0 + 22.0 + line_count as f32 * 18.0 + gauge_count as f32 * 20.0 + 24.0;
-    let min_logo_h = if show_logo { 130.0 } else { 86.0 };
-
-    let w = base_w.min((sw - 24.0).max(220.0));
-    let h = content_h.max(min_logo_h).clamp(88.0, (sh - 40.0).max(120.0));
+    let (w, h) = winuxfetch_size(cfg, screen_size);
     let pad = cfg.winuxfetch_margin.clamp(8, 64) as f32;
 
     let bar_clearance = if top_bar_cfg.enabled {

@@ -441,3 +441,72 @@ fn shell_skip_and_active_overlay_class_filters() {
     }
 }
 
+#[test]
+fn winux_window_title_filter_and_frameless_chrome_simulated() {
+    use winux::platform::win32_types::is_winux_window_title;
+
+    for t in [
+        "Winux Top Bar",
+        "WinuxFetch HUD",
+        "Winux Rofi",
+        "Winux Power Menu",
+        "Winux Shutdown FX",
+        "Winux Widget: Clock",
+        "Winux Widget: Visualizer",
+        "Winux alpha 2.5.0 — Centro de Control",
+    ] {
+        assert!(is_winux_window_title(t), "expected Winux title match for {t}");
+    }
+    for other in ["Notepad", "Visual Studio Code", "Winux Helper Ext", ""] {
+        assert!(
+            !is_winux_window_title(other),
+            "non-Winux title {other:?} must not be filtered"
+        );
+    }
+
+    let backend = SimulatedBackend::new();
+    assert!(!backend.strip_frameless_window_chrome(0));
+    assert!(backend.strip_frameless_window_chrome(101));
+    assert!(backend.strip_frameless_window_chrome(101));
+    assert!(backend.strip_frameless_window_chrome(202));
+    assert_eq!(backend.snapshot().stripped_chrome_hwnds, vec![101, 202]);
+}
+
+#[test]
+fn desktop_widget_layout_all_anchors_clearance_and_stacking() {
+    use winux::config::VALID_WIDGET_POSITIONS;
+    use winux::ui::desktop_widgets::compute_widget_rect;
+
+    let screen = (1280.0, 720.0);
+    let size = (240.0, 110.0);
+    for &pos in VALID_WIDGET_POSITIONS {
+        let (x, y, w, h) = compute_widget_rect(pos, size, screen, 18.0, 48.0, 54.0, 0.0);
+        assert_eq!((w, h), size);
+        assert!(x >= 8.0 && x + w <= screen.0 - 7.9, "x out of bounds for {pos}: {x}");
+        assert!(y >= 8.0 && y + h <= screen.1 - 7.9, "y out of bounds for {pos}: {y}");
+        if pos.starts_with("top_") {
+            assert!(y >= 48.0, "{pos} must respect top bar clearance, got {y}");
+        }
+        if pos.starts_with("bottom_") {
+            assert!(
+                y + h <= screen.1 - 54.0 + 0.5,
+                "{pos} must respect bottom clearance, got {}",
+                y + h
+            );
+        }
+    }
+
+    // Stacking at top_right pushes second widget downward without overlap.
+    let first_tr = compute_widget_rect("top_right", size, screen, 18.0, 48.0, 54.0, 0.0);
+    let second_tr =
+        compute_widget_rect("top_right", size, screen, 18.0, 48.0, 54.0, first_tr.3 + 12.0);
+    assert!(second_tr.1 >= first_tr.1 + first_tr.3 + 11.9);
+
+    // Stacking at bottom_right pushes second widget upward without overlap.
+    let first_br = compute_widget_rect("bottom_right", size, screen, 18.0, 48.0, 54.0, 0.0);
+    let second_br =
+        compute_widget_rect("bottom_right", size, screen, 18.0, 48.0, 54.0, first_br.3 + 12.0);
+    assert!(second_br.1 + second_br.3 <= first_br.1 - 11.9);
+}
+
+
