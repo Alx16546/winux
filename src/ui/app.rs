@@ -290,18 +290,26 @@ impl Drop for EnforcementWorker {
     }
 }
 
-pub const CONTROL_CENTER_TITLE: &str = "Winux alpha 1.3.6 — Centro de Control";
+pub const CONTROL_CENTER_TITLE: &str = "Winux alpha 1.3.7 — Centro de Control";
 
 #[cfg(target_os = "windows")]
 fn apply_titlebar_theme_if_windows(backend: &dyn PlatformBackend, is_dark: bool) {
     const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
     if let Some(hwnd) = backend.find_window_by_title(CONTROL_CENTER_TITLE) {
         let dark: u32 = u32::from(is_dark);
+        // COLORREF (0x00BBGGRR) matching BG_ROOT: #101217 (dark) / #f5f6f8 (light).
+        let caption_color: u32 = if is_dark { 0x0017_1210 } else { 0x00F8_F6F5 };
         unsafe {
             windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(
                 hwnd as windows_sys::Win32::Foundation::HWND,
                 DWMWA_USE_IMMERSIVE_DARK_MODE,
                 (&dark as *const u32).cast::<std::ffi::c_void>(),
+                std::mem::size_of::<u32>() as u32,
+            );
+            windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(
+                hwnd as windows_sys::Win32::Foundation::HWND,
+                crate::platform::win32_types::DWMWA_CAPTION_COLOR,
+                (&caption_color as *const u32).cast::<std::ffi::c_void>(),
                 std::mem::size_of::<u32>() as u32,
             );
         }
@@ -312,84 +320,168 @@ fn apply_titlebar_theme_if_windows(backend: &dyn PlatformBackend, is_dark: bool)
 fn apply_titlebar_theme_if_windows(_backend: &dyn PlatformBackend, _is_dark: bool) {}
 
 #[cfg(target_os = "windows")]
+fn restore_and_focus_window_if_windows(backend: &dyn PlatformBackend, title: &str) {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
+    };
+    if let Some(raw) = backend.find_window_by_title(title) {
+        let hwnd = raw as HWND;
+        unsafe {
+            ShowWindow(hwnd, SW_SHOW);
+            if IsIconic(hwnd) != 0 {
+                ShowWindow(hwnd, SW_RESTORE);
+            }
+            SetForegroundWindow(hwnd);
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn restore_and_focus_window_if_windows(_backend: &dyn PlatformBackend, _title: &str) {}
+
+#[cfg(target_os = "windows")]
 mod tray_mod {
     use super::AppEvent;
     use crate::core::icon::generate_winux_icon_rgba;
+    use std::ptr;
     use std::sync::mpsc::Sender;
+    use std::thread::{self, JoinHandle};
     use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
-    use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+    use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        DispatchMessageW, GetMessageW, PeekMessageW, PostThreadMessageW, TranslateMessage, MSG,
+        PM_NOREMOVE, WM_QUIT,
+    };
 
     pub struct TrayHolder {
-        _tray: TrayIcon,
+        thread_id: u32,
+        handle: Option<JoinHandle<()>>,
+    }
+
+    impl Drop for TrayHolder {
+        fn drop(&mut self) {
+            if self.thread_id != 0 {
+                unsafe {
+                    PostThreadMessageW(self.thread_id, WM_QUIT, 0, 0);
+                }
+            }
+            if let Some(handle) = self.handle.take() {
+                let _ = handle.join();
+            }
+        }
     }
 
     pub fn create_tray(tx: Sender<AppEvent>, ctx: eframe::egui::Context) -> Option<TrayHolder> {
-        let rgba = generate_winux_icon_rgba(32);
-        let icon = Icon::from_rgba(rgba, 32, 32).ok()?;
+        let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel::<Option<u32>>(1);
+        let handle = thread::Builder::new()
+            .name("winux-tray-loop".to_string())
+            .spawn(move || {
+                let rgba = generate_winux_icon_rgba(32);
+                let Ok(icon) = Icon::from_rgba(rgba, 32, 32) else {
+                    let _ = ready_tx.send(None);
+                    return;
+                };
 
-        let menu = Menu::new();
-        let m_open = MenuItem::with_id("open", "Abrir Centro de Control", true, None);
-        let m_power = MenuItem::with_id("power", "Menú de Energía Winux", true, None);
-        let m_bh = MenuItem::with_id("bh", "Probar Agujero Negro", true, None);
-        let m_sn = MenuItem::with_id("sn", "Probar Supernova", true, None);
-        let m_rofi = MenuItem::with_id("rofi", "Lanzador rápido (Rofi)", true, None);
-        let m_top = MenuItem::with_id("topbar", "Alternar Barra Linux", true, None);
-        let m_updates = MenuItem::with_id("updates", "Buscar actualizaciones (GitHub)", true, None);
-        let m_restore = MenuItem::with_id("restore", "Restaurar barra original", true, None);
-        let m_quit = MenuItem::with_id("quit", "Salir de Winux", true, None);
+                let menu = Menu::new();
+                let m_open = MenuItem::with_id("open", "Abrir Centro de Control", true, None);
+                let m_power = MenuItem::with_id("power", "Menú de energía", true, None);
+                let m_bh = MenuItem::with_id("bh", "Vista previa: Agujero Negro", true, None);
+                let m_sn = MenuItem::with_id("sn", "Vista previa: Supernova", true, None);
+                let m_rofi = MenuItem::with_id("rofi", "Lanzador rápido", true, None);
+                let m_top = MenuItem::with_id("topbar", "Alternar barra superior", true, None);
+                let m_updates = MenuItem::with_id("updates", "Buscar actualizaciones", true, None);
+                let m_restore =
+                    MenuItem::with_id("restore", "Restaurar barra de tareas", true, None);
+                let m_quit = MenuItem::with_id("quit", "Salir de Winux", true, None);
 
-        let _ = menu.append(&m_open);
-        let _ = menu.append(&m_power);
-        let _ = menu.append(&m_bh);
-        let _ = menu.append(&m_sn);
-        let _ = menu.append(&m_rofi);
-        let _ = menu.append(&m_top);
-        let _ = menu.append(&m_updates);
-        let _ = menu.append(&PredefinedMenuItem::separator());
-        let _ = menu.append(&m_restore);
-        let _ = menu.append(&m_quit);
+                let _ = menu.append(&m_open);
+                let _ = menu.append(&PredefinedMenuItem::separator());
+                let _ = menu.append(&m_power);
+                let _ = menu.append(&m_bh);
+                let _ = menu.append(&m_sn);
+                let _ = menu.append(&m_rofi);
+                let _ = menu.append(&m_top);
+                let _ = menu.append(&PredefinedMenuItem::separator());
+                let _ = menu.append(&m_updates);
+                let _ = menu.append(&m_restore);
+                let _ = menu.append(&PredefinedMenuItem::separator());
+                let _ = menu.append(&m_quit);
 
-        let tx_menu = tx.clone();
-        let ctx_menu = ctx.clone();
-        MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |ev: MenuEvent| {
-            let mapped = match ev.id().0.as_str() {
-                "open" => Some(AppEvent::ShowControlCenter),
-                "power" => Some(AppEvent::OpenPowerMenu),
-                "bh" => Some(AppEvent::PreviewAnimation("black_hole".to_string())),
-                "sn" => Some(AppEvent::PreviewAnimation("supernova".to_string())),
-                "rofi" => Some(AppEvent::ToggleRofi),
-                "topbar" => Some(AppEvent::ToggleTopBar),
-                "updates" => Some(AppEvent::CheckUpdates),
-                "restore" => Some(AppEvent::RestoreTaskbar),
-                "quit" => Some(AppEvent::Quit),
-                _ => None,
-            };
-            if let Some(aev) = mapped {
-                let _ = tx_menu.send(aev);
-                ctx_menu.request_repaint();
-            }
-        })));
+                let tx_menu = tx.clone();
+                let ctx_menu = ctx.clone();
+                MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |ev: MenuEvent| {
+                    let mapped = match ev.id().0.as_str() {
+                        "open" => Some(AppEvent::ShowControlCenter),
+                        "power" => Some(AppEvent::OpenPowerMenu),
+                        "bh" => Some(AppEvent::PreviewAnimation("black_hole".to_string())),
+                        "sn" => Some(AppEvent::PreviewAnimation("supernova".to_string())),
+                        "rofi" => Some(AppEvent::ToggleRofi),
+                        "topbar" => Some(AppEvent::ToggleTopBar),
+                        "updates" => Some(AppEvent::CheckUpdates),
+                        "restore" => Some(AppEvent::RestoreTaskbar),
+                        "quit" => Some(AppEvent::Quit),
+                        _ => None,
+                    };
+                    if let Some(aev) = mapped {
+                        let _ = tx_menu.send(aev);
+                        ctx_menu.request_repaint();
+                    }
+                })));
 
-        TrayIconEvent::set_event_handler(Some(move |ev: TrayIconEvent| {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = ev
-            {
-                let _ = tx.send(AppEvent::ShowControlCenter);
-                ctx.request_repaint();
-            }
-        }));
+                TrayIconEvent::set_event_handler(Some(move |ev: TrayIconEvent| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = ev
+                    {
+                        let _ = tx.send(AppEvent::ShowControlCenter);
+                        ctx.request_repaint();
+                    }
+                }));
 
-        let tray = TrayIconBuilder::new()
-            .with_tooltip("Winux alpha 1.3.6 — Liquid Glass & Auto-Update")
-            .with_menu(Box::new(menu))
-            .with_icon(icon)
-            .build()
+                // Disable menu_on_left_click so left click solely opens Control Center
+                // instead of opening the popup menu and immediately cancelling it by stealing focus.
+                let Ok(tray) = TrayIconBuilder::new()
+                    .with_tooltip("Winux alpha 1.3.7")
+                    .with_menu(Box::new(menu))
+                    .with_menu_on_left_click(false)
+                    .with_menu_on_right_click(true)
+                    .with_icon(icon)
+                    .build()
+                else {
+                    let _ = ready_tx.send(None);
+                    return;
+                };
+
+                unsafe {
+                    let mut peek_msg: MSG = std::mem::zeroed();
+                    PeekMessageW(&mut peek_msg, ptr::null_mut(), 0, 0, PM_NOREMOVE);
+                    let tid = GetCurrentThreadId();
+                    let _ = ready_tx.send(Some(tid));
+
+                    let mut msg: MSG = std::mem::zeroed();
+                    while GetMessageW(&mut msg, ptr::null_mut(), 0, 0) > 0 {
+                        TranslateMessage(&msg);
+                        DispatchMessageW(&msg);
+                    }
+                }
+                drop(tray);
+            })
             .ok()?;
 
-        Some(TrayHolder { _tray: tray })
+        match ready_rx.recv().ok().flatten() {
+            Some(thread_id) => Some(TrayHolder {
+                thread_id,
+                handle: Some(handle),
+            }),
+            None => {
+                let _ = handle.join();
+                None
+            }
+        }
     }
 }
 
@@ -900,6 +992,16 @@ impl WinuxApp {
         self.start_power_overlay(action, anim_key, quit_after, false);
     }
 
+    fn reveal_control_center(&mut self, ctx: &egui::Context) {
+        self.control_center_visible = true;
+        self.visibility_dirty = false;
+        self.hidden_paint_requested = false;
+        ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(ViewportCommand::Focus);
+        restore_and_focus_window_if_windows(self.backend.as_ref(), CONTROL_CENTER_TITLE);
+    }
+
     fn handle_rofi_command(&mut self, ctx: &egui::Context, payload: &str) {
         if let Some(anim) = payload.strip_prefix("preview:") {
             self.run_power_sequence(PowerAction::Preview, anim, false);
@@ -915,8 +1017,7 @@ impl WinuxApp {
             let anim = self.config.shutdown_fx.animation.clone();
             self.run_power_sequence(PowerAction::Lock, &anim, false);
         } else if payload == "open_config" {
-            self.control_center_visible = true;
-            self.visibility_dirty = true;
+            self.reveal_control_center(ctx);
         } else if payload == "toggle_topbar" {
             self.config.top_bar.enabled = !self.config.top_bar.enabled;
             self.on_config_changed(ctx, true);
@@ -989,9 +1090,7 @@ impl WinuxApp {
                     }
                 },
                 AppEvent::ShowControlCenter => {
-                    self.control_center_visible = true;
-                    self.visibility_dirty = true;
-                    ctx.send_viewport_cmd(ViewportCommand::Focus);
+                    self.reveal_control_center(ctx);
                 }
                 AppEvent::OpenPowerMenu => {
                     let _ = self.primary_screen_size(true);
@@ -1026,9 +1125,7 @@ impl WinuxApp {
                             let ver = info.display_version.clone();
                             self.control_center.set_update_status(status);
                             if !self.control_center_visible {
-                                self.control_center_visible = true;
-                                self.visibility_dirty = true;
-                                ctx.send_viewport_cmd(ViewportCommand::Focus);
+                                self.reveal_control_center(ctx);
                             }
                             self.control_center.show_toast(format!(
                                 "Actualización disponible: Winux {ver} (instalada: {CURRENT_DISPLAY_VERSION})."
@@ -1104,6 +1201,7 @@ impl WinuxApp {
         if let Some(overlay) = self.active_overlay.as_mut() {
             overlay.cancel_and_cleanup();
         }
+        self._tray = None;
         self.flush_pending_config_save();
         self.clear_appbar_state();
         self.enforcer = None;
@@ -1152,7 +1250,8 @@ impl eframe::App for WinuxApp {
             self.applied_titlebar_dark = Some(is_dark);
         }
 
-        let need_hidden_paint = !self.control_center_visible && self.has_active_child_viewport();
+        let need_hidden_paint =
+            !self.control_center_visible && (self.has_tray || self.has_active_child_viewport());
         if need_hidden_paint && !self.hidden_paint_requested {
             ctx.send_viewport_cmd(ViewportCommand::RequestPaintWhileHidden);
             self.hidden_paint_requested = true;

@@ -1,8 +1,8 @@
 [package]
 name = "winux"
-version = "1.3.6"
+version = "1.3.7"
 edition = "2024"
-description = "Personalización nativa en Rust para Windows 10/11 con inicio automático, verificación de actualizaciones en GitHub (Alx16546/winux), Barra Linux exacta y Liquid Glass."
+description = "Utilidad nativa en Rust para Windows 10/11 con diseño Flat Glass formal, menú de bandeja aislado en hilo Win32 dedicado, inicio automático y actualizaciones desde GitHub (Alx16546/winux)."
 
 [[bin]]
 name = "Winux"

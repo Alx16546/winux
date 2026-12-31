@@ -3,7 +3,8 @@ use crate::core::system_stats::{StaticSystemInfo, SystemSnapshot};
 use crate::platform::win32_types::compute_appbar_reserved_height;
 use crate::ui::motion::{ease_out_expo, MotionEngine, PerfTier, SpringSpec};
 use crate::ui::theme::{
-    hex_to_color32, is_light_color, multiply_alpha, with_alpha, ThemeMode, ThemePalette,
+    contrast_text_on, hex_to_color32, is_light_color, multiply_alpha, with_alpha, ThemeMode,
+    ThemePalette,
 };
 use crate::ui::widgets::{build_themed_glass_shapes, GlassSurfaceSpec};
 use eframe::egui::epaint::Shape;
@@ -66,9 +67,9 @@ fn gauge_bar(
         rect,
         CornerRadius::same(5),
         if light_bg {
-            Color32::from_rgba_unmultiplied(15, 23, 42, 24)
+            Color32::from_rgba_unmultiplied(15, 23, 42, 20)
         } else {
-            Color32::from_rgba_unmultiplied(255, 255, 255, 24)
+            Color32::from_rgba_unmultiplied(255, 255, 255, 20)
         },
     );
     let fill_rect =
@@ -79,8 +80,8 @@ fn gauge_bar(
         egui::Align2::CENTER_CENTER,
         format!("{prefix}{percent:.0}%"),
         egui::FontId::monospace(9.5),
-        if light_bg && pct > 0.45 {
-            Color32::WHITE
+        if pct > 0.45 {
+            contrast_text_on(accent)
         } else {
             text_color
         },
@@ -233,9 +234,9 @@ pub fn show_winuxfetch(
                         border: multiply_alpha(pal.border_hover, enter_t),
                         border_width: 1.0,
                         radius,
-                        specular_alpha: (185.0 * enter_t).round() as u8,
-                        glow_color: Some(accent),
-                        glow_alpha: (26.0 * enter_t).round() as u8,
+                        specular_alpha: (120.0 * enter_t).round() as u8,
+                        glow_color: None,
+                        glow_alpha: (12.0 * enter_t).round() as u8,
                         glow_blur: 0.0,
                     },
                     eff_theme,

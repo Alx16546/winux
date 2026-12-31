@@ -21,12 +21,12 @@ use eframe::egui::{
 use std::time::Instant;
 
 const QUICK_ACCENTS: [(&str, &str); 6] = [
-    ("#7c5cff", "Violeta"),
     ("#0a84ff", "Azul"),
-    ("#00d4ff", "Cian"),
+    ("#5e5ce6", "Índigo"),
+    ("#32ade6", "Celeste"),
     ("#30d158", "Verde"),
     ("#ff9f0a", "Ámbar"),
-    ("#ff375f", "Rosa"),
+    ("#ff375f", "Carmín"),
 ];
 
 const SB_PAD_X: i8 = 14;
@@ -67,12 +67,12 @@ pub enum Page {
 
 impl Page {
     pub const ALL: &'static [(Page, Icon, &'static str)] = &[
-        (Page::Home, Icon::Home, "Inicio y Perfiles"),
-        (Page::ShutdownFx, Icon::Effects, "Apagado FX"),
-        (Page::Taskbar, Icon::Taskbar, "Barra de Tareas"),
-        (Page::TopBar, Icon::TopBar, "Barra Linux"),
-        (Page::LinuxDetails, Icon::Terminal, "Detalles Linux"),
-        (Page::System, Icon::Settings, "Sistema y Atajos"),
+        (Page::Home, Icon::Home, "Resumen"),
+        (Page::ShutdownFx, Icon::Effects, "Efectos de energía"),
+        (Page::Taskbar, Icon::Taskbar, "Barra de tareas"),
+        (Page::TopBar, Icon::TopBar, "Barra superior"),
+        (Page::LinuxDetails, Icon::Terminal, "Entorno de escritorio"),
+        (Page::System, Icon::Settings, "Sistema"),
     ];
 
     pub fn index(self) -> usize {
@@ -227,19 +227,19 @@ impl ControlCenterUi {
                 // Minimalist Brand header
                 ui.horizontal(|ui| {
                     let (emblem_rect, _) =
-                        ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
+                        ui.allocate_exact_size(Vec2::splat(32.0), Sense::hover());
                     paint_themed_glass_surface(
                         ui.painter(),
                         emblem_rect,
                         GlassSurfaceSpec {
-                            fill: with_alpha(accent, if is_light { 34 } else { 46 }),
-                            border: with_alpha(accent, 130),
+                            fill: with_alpha(accent, if is_light { 24 } else { 32 }),
+                            border: with_alpha(accent, 96),
                             border_width: 1.0,
-                            radius: 11,
-                            specular_alpha: 195,
-                            glow_color: Some(accent),
-                            glow_alpha: 34,
-                            glow_blur: 8.0,
+                            radius: 9,
+                            specular_alpha: 100,
+                            glow_color: None,
+                            glow_alpha: 0,
+                            glow_blur: 0.0,
                         },
                         theme_mode,
                         self.motion.perf_tier(),
@@ -248,21 +248,21 @@ impl ControlCenterUi {
                         ui.painter(),
                         Icon::Brand,
                         emblem_rect.center(),
-                        18.0,
+                        17.0,
                         if is_light { accent } else { Color32::WHITE },
                     );
-                    ui.add_space(4.0);
+                    ui.add_space(6.0);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         ui.label(
                             RichText::new("Winux")
-                                .size(19.0)
+                                .size(17.5)
                                 .strong()
                                 .color(pal.text_primary),
                         );
                         ui.label(
-                            RichText::new(format!("alpha 1.3.6 • {}", theme_mode.label()))
-                                .size(10.1)
+                            RichText::new("alpha 1.3.7")
+                                .size(10.2)
                                 .color(pal.text_muted),
                         );
                     });
@@ -273,10 +273,10 @@ impl ControlCenterUi {
                 let mut clicked_page: Option<Page> = None;
                 let mut row_rects = [Rect::NOTHING; 6];
                 let list_w = ui.available_width();
-                let nav_h = 36.0;
+                let nav_h = 34.0;
 
                 ui.scope(|ui| {
-                    ui.spacing_mut().item_spacing.y = 4.0;
+                    ui.spacing_mut().item_spacing.y = 3.0;
                     let pill_slot = ui.painter().add(Shape::Noop);
 
                     for (idx, &(p, icon, label)) in Page::ALL.iter().enumerate() {
@@ -301,7 +301,7 @@ impl ControlCenterUi {
                         if !active && anim.hover > 0.01 {
                             ui.painter().rect_filled(
                                 draw_rect,
-                                CornerRadius::same(11),
+                                CornerRadius::same(9),
                                 multiply_alpha(pal.hover_tint, anim.hover),
                             );
                         }
@@ -317,19 +317,19 @@ impl ControlCenterUi {
                             lerp_color(pal.text_nav_inactive, pal.text_primary, anim.hover)
                         };
 
-                        let icon_sz = 15.0 * (1.0 + 0.12 * icon_pop.clamp(0.0, 1.15));
+                        let icon_sz = 14.5 * (1.0 + 0.08 * icon_pop.clamp(0.0, 1.15));
                         paint_icon(
                             ui.painter(),
                             icon,
-                            egui::pos2(draw_rect.left() + 19.0, draw_rect.center().y),
+                            egui::pos2(draw_rect.left() + 18.0, draw_rect.center().y),
                             icon_sz,
                             icon_col,
                         );
                         ui.painter().text(
-                            egui::pos2(draw_rect.left() + 38.0, draw_rect.center().y),
+                            egui::pos2(draw_rect.left() + 36.0, draw_rect.center().y),
                             Align2::LEFT_CENTER,
                             label,
-                            FontId::proportional(12.8),
+                            FontId::proportional(12.6),
                             txt_col,
                         );
 
@@ -337,11 +337,11 @@ impl ControlCenterUi {
                             && matches!(self.update_status, UpdateStatus::UpdateAvailable(_))
                         {
                             let dot_c = egui::pos2(draw_rect.right() - 14.0, draw_rect.center().y);
-                            ui.painter().circle_filled(dot_c, 4.0, SUCCESS_GREEN);
+                            ui.painter().circle_filled(dot_c, 3.8, SUCCESS_GREEN);
                             ui.painter().circle_stroke(
                                 dot_c,
-                                5.5,
-                                Stroke::new(1.0, with_alpha(SUCCESS_GREEN, 120)),
+                                5.2,
+                                Stroke::new(1.0, with_alpha(SUCCESS_GREEN, 100)),
                             );
                         }
 
@@ -359,7 +359,7 @@ impl ControlCenterUi {
                         .spring_from(pill_id, target_y, target_y, SpringSpec::FLUID)
                         .clamp(first_top, last_top);
                     let pill_vel = self.motion.spring_velocity(pill_id).abs();
-                    let stretch_y = (pill_vel * 0.022).clamp(0.0, 14.0);
+                    let stretch_y = (pill_vel * 0.018).clamp(0.0, 11.0);
 
                     let pill_rect = Rect::from_min_size(
                         egui::pos2(row_rects[0].left(), smooth_y - stretch_y * 0.5),
@@ -375,25 +375,21 @@ impl ControlCenterUi {
                     );
 
                     let pill_fill = if is_light {
-                        tint_glass(Color32::from_rgba_unmultiplied(255, 255, 255, 232), accent, 0.14)
+                        Color32::from_rgba_unmultiplied(255, 255, 255, 236)
                     } else {
-                        tint_glass(Color32::from_rgba_unmultiplied(255, 255, 255, 30), accent, 0.20)
+                        Color32::from_rgba_unmultiplied(255, 255, 255, 22)
                     };
                     let mut pill_shapes = build_themed_glass_shapes(
                         pill_rect,
                         GlassSurfaceSpec {
                             fill: pill_fill,
-                            border: if is_light {
-                                with_alpha(accent, 96)
-                            } else {
-                                pal.border_hover
-                            },
+                            border: pal.border_hover,
                             border_width: 1.0,
-                            radius: 11,
-                            specular_alpha: 195,
-                            glow_color: Some(accent),
-                            glow_alpha: 30,
-                            glow_blur: 4.0,
+                            radius: 9,
+                            specular_alpha: 95,
+                            glow_color: None,
+                            glow_alpha: 0,
+                            glow_blur: 0.0,
                         },
                         theme_mode,
                         self.motion.perf_tier(),
@@ -410,7 +406,7 @@ impl ControlCenterUi {
                     self.set_page(next);
                 }
 
-                // Bottom quick-toggle dock: ONLY Modo Oscuro / Modo Claro.
+                // Bottom utility dock: Theme switcher + Power menu.
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
                     let (status_rect, status_resp) = ui.allocate_exact_size(
                         Vec2::new(ui.available_width(), 32.0),
@@ -435,10 +431,10 @@ impl ControlCenterUi {
                             fill: lerp_color(pal.control_fill, pal.control_hover, pill_anim.hover),
                             border: lerp_color(pal.border, pal.border_hover, pill_anim.hover),
                             border_width: 1.0,
-                            radius: 10,
-                            specular_alpha: (145.0 + 50.0 * pill_anim.hover).round() as u8,
-                            glow_color: Some(mode_col),
-                            glow_alpha: (20.0 + 12.0 * pill_anim.hover).round() as u8,
+                            radius: 9,
+                            specular_alpha: (80.0 + 30.0 * pill_anim.hover).round() as u8,
+                            glow_color: None,
+                            glow_alpha: 0,
                             glow_blur: 0.0,
                         },
                         theme_mode,
@@ -449,7 +445,7 @@ impl ControlCenterUi {
                         ui.painter(),
                         mode_icon,
                         egui::pos2(draw_status.left() + 15.0, draw_status.center().y),
-                        13.0 * (1.0 + 0.08 * pill_anim.hover),
+                        13.0 * (1.0 + 0.06 * pill_anim.hover),
                         mode_col,
                     );
                     let status_clip =
@@ -459,22 +455,12 @@ impl ControlCenterUi {
                         egui::pos2(draw_status.left() + 28.0, draw_status.center().y),
                         Align2::LEFT_CENTER,
                         theme_mode.label(),
-                        FontId::proportional(11.0),
-                        lerp_color(pal.text_muted, pal.text_primary, 0.45 + 0.55 * pill_anim.hover),
+                        FontId::proportional(11.4),
+                        lerp_color(pal.text_muted, pal.text_primary, 0.55 + 0.45 * pill_anim.hover),
                     );
-                    if self.motion.has_active_animations() {
-                        let fps_lbl = format!("{:.0}", self.motion.fps_estimate());
-                        ui.painter().text(
-                            egui::pos2(draw_status.right() - 10.0, draw_status.center().y),
-                            Align2::RIGHT_CENTER,
-                            fps_lbl,
-                            FontId::monospace(9.8),
-                            mode_col,
-                        );
-                    }
                     if status_resp
                         .on_hover_text(format!(
-                            "Clic para cambiar entre Modo Oscuro y Modo Claro\n{platform_summary}"
+                            "Cambiar apariencia entre Modo Oscuro y Modo Claro\n{platform_summary}"
                         ))
                         .clicked()
                     {
@@ -489,31 +475,18 @@ impl ControlCenterUi {
                         actions.config_changed = true;
                     }
 
-                    ui.add_space(8.0);
+                    ui.add_space(6.0);
                     if glass_button_icon(
                         ui,
                         &mut self.motion,
                         Icon::Power,
-                        "Menú de Energía",
+                        "Menú de energía",
                         accent,
                         true,
                     )
                     .clicked()
                     {
                         actions.open_power_menu = true;
-                    }
-                    ui.add_space(6.0);
-                    if primary_button_icon(
-                        ui,
-                        &mut self.motion,
-                        Icon::Play,
-                        "Probar Agujero Negro",
-                        accent,
-                        true,
-                    )
-                    .clicked()
-                    {
-                        actions.preview_animation = Some("black_hole".to_string());
                     }
                 });
             });
@@ -625,11 +598,11 @@ impl ControlCenterUi {
                     fill: multiply_alpha(lerp_color(pal.card_fill, pal.card_hover, anim.hover), entrance.alpha),
                     border: multiply_alpha(lerp_color(pal.border, pal.border_hover, anim.hover), entrance.alpha),
                     border_width: 1.0,
-                    radius: 14,
-                    specular_alpha: ((145.0 + 60.0 * anim.hover) * entrance.alpha).round() as u8,
-                    glow_color: Some(dot_color),
-                    glow_alpha: (22.0 * entrance.alpha).round() as u8,
-                    glow_blur: (6.0 + 3.0 * anim.hover) * entrance.alpha,
+                    radius: 12,
+                    specular_alpha: ((72.0 + 36.0 * anim.hover) * entrance.alpha).round() as u8,
+                    glow_color: None,
+                    glow_alpha: (10.0 * entrance.alpha).round() as u8,
+                    glow_blur: (3.0 + 2.0 * anim.hover) * entrance.alpha,
                 },
                 theme,
                 motion.perf_tier(),
@@ -680,8 +653,8 @@ impl ControlCenterUi {
         let e0 = self.card_entrance(0);
         page_header(
             ui,
-            "Bienvenido a Winux alpha 1.3.6",
-            "Inicio automático con Windows, verificación en GitHub (Alx16546/winux) y Liquid Glass en Modo Oscuro/Claro.",
+            "Resumen",
+            "Panel de administración del entorno de escritorio, perfiles y estado del sistema.",
             e0,
         );
 
@@ -744,7 +717,7 @@ impl ControlCenterUi {
                                         "Actualización disponible: Winux {}",
                                         info.display_version
                                     ))
-                                    .size(13.8)
+                                    .size(13.6)
                                     .strong()
                                     .color(pal.text_primary),
                                 );
@@ -768,7 +741,7 @@ impl ControlCenterUi {
                                             "Actualización disponible: Winux {}",
                                             info.display_version
                                         ))
-                                        .size(13.8)
+                                        .size(13.6)
                                         .strong()
                                         .color(pal.text_primary),
                                     );
@@ -824,14 +797,14 @@ impl ControlCenterUi {
             let banner_shapes = build_themed_glass_shapes(
                 banner_resp.response.rect,
                 GlassSurfaceSpec {
-                    fill: tint_glass(pal.card_active, banner_accent, if is_light { 0.14 } else { 0.18 }),
-                    border: with_alpha(banner_accent, if is_light { 155 } else { 170 }),
+                    fill: tint_glass(pal.card_active, banner_accent, if is_light { 0.08 } else { 0.11 }),
+                    border: with_alpha(banner_accent, if is_light { 120 } else { 130 }),
                     border_width: 1.0,
-                    radius: 14,
-                    specular_alpha: 185,
-                    glow_color: Some(banner_accent),
-                    glow_alpha: 26,
-                    glow_blur: 8.0,
+                    radius: 12,
+                    specular_alpha: 95,
+                    glow_color: None,
+                    glow_alpha: 12,
+                    glow_blur: 4.0,
                 },
                 theme,
                 self.motion.perf_tier(),
@@ -844,6 +817,7 @@ impl ControlCenterUi {
         let e1 = self.card_entrance(1);
         let hero_slot = ui.painter().add(Shape::Noop);
         let hero_frame = Frame::NONE.inner_margin(Margin::symmetric(20, 18));
+        let active_anim = cfg.shutdown_fx.animation.clone();
 
         let hero_resp = hero_frame.show(ui, |ui| {
             ui.set_min_width(ui.available_width());
@@ -852,16 +826,15 @@ impl ControlCenterUi {
             if stacked {
                 ui.vertical(|ui| {
                     ui.label(
-                        RichText::new("Liquid Glass • Modo Oscuro y Claro")
-                            .size(16.5)
+                        RichText::new("Entorno de escritorio Winux")
+                            .size(16.0)
                             .strong()
                             .color(pal.text_primary),
                     );
                     ui.add_space(5.0);
                     ui.label(
                         RichText::new(
-                            "Cambia al instante entre Modo Oscuro y Claro, elige tipografía Apple (Inter/SF) \
-                             o Google (Roboto), y disfruta animaciones fluidas a 30+ FPS con escala 0.97.",
+                            "Administra la apariencia, barra de tareas, barra superior y transiciones de energía desde un panel unificado con restauración segura.",
                         )
                         .size(12.3)
                         .color(pal.text_muted),
@@ -873,31 +846,19 @@ impl ControlCenterUi {
                             ui,
                             &mut self.motion,
                             Icon::Play,
-                            "Agujero Negro",
+                            "Vista previa de apagado",
                             accent,
                             false,
                         )
                         .clicked()
                         {
-                            actions.preview_animation = Some("black_hole".to_string());
-                        }
-                        if glass_button_icon(
-                            ui,
-                            &mut self.motion,
-                            Icon::Effects,
-                            "Supernova",
-                            accent,
-                            false,
-                        )
-                        .clicked()
-                        {
-                            actions.preview_animation = Some("supernova".to_string());
+                            actions.preview_animation = Some(active_anim.clone());
                         }
                         if glass_button_icon(
                             ui,
                             &mut self.motion,
                             Icon::Power,
-                            "Energía",
+                            "Menú de energía",
                             accent,
                             false,
                         )
@@ -910,18 +871,17 @@ impl ControlCenterUi {
             } else {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
-                        ui.set_max_width((ui.available_width() - 224.0).max(190.0));
+                        ui.set_max_width((ui.available_width() - 228.0).max(190.0));
                         ui.label(
-                            RichText::new("Liquid Glass • Modo Oscuro y Claro")
-                                .size(16.5)
+                            RichText::new("Entorno de escritorio Winux")
+                                .size(16.0)
                                 .strong()
                                 .color(pal.text_primary),
                         );
                         ui.add_space(5.0);
                         ui.label(
                             RichText::new(
-                                "Cristal refractivo adaptado a Modo Oscuro y Modo Claro, tipografía Apple (SF/Inter) \
-                                 o Google (Roboto), Barra Linux anclada al espacio reservado y animaciones fluidas.",
+                                "Administra la apariencia, barra de tareas, barra superior y transiciones de energía desde un panel unificado. Todos los ajustes de Windows son reversibles en un clic.",
                             )
                             .size(12.3)
                             .color(pal.text_muted),
@@ -930,40 +890,26 @@ impl ControlCenterUi {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 7.0;
-                            ui.allocate_ui(Vec2::new(206.0, 35.0), |ui| {
+                            ui.allocate_ui(Vec2::new(210.0, 34.0), |ui| {
                                 if primary_button_icon(
                                     ui,
                                     &mut self.motion,
                                     Icon::Play,
-                                    "Probar Agujero Negro",
+                                    "Vista previa de apagado",
                                     accent,
                                     true,
                                 )
                                 .clicked()
                                 {
-                                    actions.preview_animation = Some("black_hole".to_string());
+                                    actions.preview_animation = Some(active_anim.clone());
                                 }
                             });
-                            ui.allocate_ui(Vec2::new(206.0, 32.0), |ui| {
-                                if glass_button_icon(
-                                    ui,
-                                    &mut self.motion,
-                                    Icon::Effects,
-                                    "Probar Supernova",
-                                    accent,
-                                    true,
-                                )
-                                .clicked()
-                                {
-                                    actions.preview_animation = Some("supernova".to_string());
-                                }
-                            });
-                            ui.allocate_ui(Vec2::new(206.0, 32.0), |ui| {
+                            ui.allocate_ui(Vec2::new(210.0, 32.0), |ui| {
                                 if glass_button_icon(
                                     ui,
                                     &mut self.motion,
                                     Icon::Power,
-                                    "Menú de Energía",
+                                    "Menú de energía",
                                     accent,
                                     true,
                                 )
@@ -980,17 +926,14 @@ impl ControlCenterUi {
         let hero_shapes = build_themed_glass_shapes(
             hero_resp.response.rect,
             GlassSurfaceSpec {
-                fill: multiply_alpha(
-                    tint_glass(pal.card_fill, accent, if is_light { 0.08 } else { 0.16 }),
-                    e1.alpha,
-                ),
+                fill: multiply_alpha(pal.card_active, e1.alpha),
                 border: multiply_alpha(pal.border_hover, e1.alpha),
                 border_width: 1.0,
-                radius: 18,
-                specular_alpha: (215.0 * e1.alpha).round() as u8,
-                glow_color: Some(accent),
-                glow_alpha: (34.0 * e1.alpha).round() as u8,
-                glow_blur: 16.0 * e1.alpha,
+                radius: 14,
+                specular_alpha: (110.0 * e1.alpha).round() as u8,
+                glow_color: None,
+                glow_alpha: (14.0 * e1.alpha).round() as u8,
+                glow_blur: 8.0 * e1.alpha,
             },
             theme,
             self.motion.perf_tier(),
@@ -1035,7 +978,7 @@ impl ControlCenterUi {
                 ui,
                 &mut self.motion,
                 "chip_fx",
-                "Animación activa",
+                "Transición activa",
                 cur_anim_lbl,
                 accent,
                 e2,
@@ -1059,7 +1002,7 @@ impl ControlCenterUi {
                 ui,
                 &mut self.motion,
                 "chip_top",
-                "Barra Linux",
+                "Barra superior",
                 top_lbl,
                 top_dot,
                 e2,
@@ -1072,7 +1015,7 @@ impl ControlCenterUi {
                     &mut cols[0],
                     &mut self.motion,
                     "chip_fx",
-                    "Animación activa",
+                    "Transición activa",
                     cur_anim_lbl,
                     accent,
                     e2,
@@ -1094,7 +1037,7 @@ impl ControlCenterUi {
                     &mut cols[2],
                     &mut self.motion,
                     "chip_top",
-                    "Barra Linux",
+                    "Barra superior",
                     top_lbl,
                     top_dot,
                     e2,
@@ -1107,7 +1050,7 @@ impl ControlCenterUi {
             self.set_page(p);
         }
 
-        section_label(ui, "PERFILES LISTOS EN 1 CLIC");
+        section_label(ui, "PERFILES PRECONFIGURADOS");
         let presets = cached_presets();
         if avail_w < 540.0 {
             for (idx, meta) in presets.iter().enumerate() {
@@ -1142,13 +1085,13 @@ impl ControlCenterUi {
             }
         }
 
-        section_label(ui, "ACCIONES RÁPIDAS");
+        section_label(ui, "HERRAMIENTAS Y RESTAURACIÓN");
         if avail_w < 560.0 {
             if glass_button_icon(
                 ui,
                 &mut self.motion,
                 Icon::Launcher,
-                "Lanzador Rofi",
+                "Lanzador rápido",
                 accent,
                 true,
             )
@@ -1161,7 +1104,7 @@ impl ControlCenterUi {
                 ui,
                 &mut self.motion,
                 Icon::Shortcut,
-                "Acceso directo",
+                "Acceso directo de energía",
                 accent,
                 true,
             )
@@ -1174,7 +1117,7 @@ impl ControlCenterUi {
                 ui,
                 &mut self.motion,
                 Icon::Restore,
-                "Restaurar Windows",
+                "Restaurar configuración original",
                 true,
             )
             .clicked()
@@ -1187,7 +1130,7 @@ impl ControlCenterUi {
                     &mut cols[0],
                     &mut self.motion,
                     Icon::Launcher,
-                    "Lanzador Rofi",
+                    "Lanzador rápido",
                     accent,
                     true,
                 )
@@ -1199,7 +1142,7 @@ impl ControlCenterUi {
                     &mut cols[1],
                     &mut self.motion,
                     Icon::Shortcut,
-                    "Acceso directo",
+                    "Acceso directo de energía",
                     accent,
                     true,
                 )
@@ -1211,7 +1154,7 @@ impl ControlCenterUi {
                     &mut cols[2],
                     &mut self.motion,
                     Icon::Restore,
-                    "Restaurar Windows",
+                    "Restaurar configuración original",
                     true,
                 )
                 .clicked()
@@ -1232,8 +1175,8 @@ impl ControlCenterUi {
         let e0 = self.card_entrance(0);
         page_header(
             ui,
-            "Animaciones de Apagado",
-            "Motor nativo GPU (WGSL) y fallback multicore (Rayon) para 60–240+ FPS fluidos.",
+            "Efectos de energía",
+            "Configura la transición visual y el motor de renderizado para apagado, reinicio y vista previa.",
             e0,
         );
 
@@ -1517,8 +1460,8 @@ impl ControlCenterUi {
         let e0 = self.card_entrance(0);
         page_header(
             ui,
-            "Barra de Tareas de Windows",
-            "Modifica transparencia, color, dock flotante, alineación y visibilidad con vista previa animada.",
+            "Barra de tareas",
+            "Configura transparencia, material DWM, modo dock flotante, alineación y visibilidad de iconos.",
             e0,
         );
         if let Some(tex) = wall_tex {
@@ -1932,8 +1875,8 @@ impl ControlCenterUi {
         let e0 = self.card_entrance(0);
         page_header(
             ui,
-            "Barra Linux (Waybar / Polybar)",
-            "Personaliza geometría, colores, reloj, espacios de trabajo, adaptación de ventanas y energía prearmada.",
+            "Barra superior",
+            "Configura geometría, transparencia, reloj, espacios de trabajo, reserva de pantalla y telemetría.",
             e0,
         );
 
@@ -2353,8 +2296,8 @@ impl ControlCenterUi {
         let e0 = self.card_entrance(0);
         page_header(
             ui,
-            "Detalles Opcionales de Linux",
-            "Personaliza por completo Rofi, Hyprland, Picom, Tiling con huecos y WinuxFetch — 100% reversible.",
+            "Entorno de escritorio",
+            "Configura lanzador rápido, bordes y esquinas de ventana, opacidad, tiling y monitor de sistema.",
             e0,
         );
 
@@ -3190,8 +3133,8 @@ impl ControlCenterUi {
         let e0 = self.card_entrance(0);
         page_header(
             ui,
-            "Sistema, Atajos y Perfiles",
-            "Configura el modo visual, el acento del cristal, atajos globales e inicio automático.",
+            "Sistema",
+            "Ajustes de apariencia, tipografía, color de acento, atajos globales, inicio automático y actualizaciones.",
             e0,
         );
 
@@ -3200,7 +3143,7 @@ impl ControlCenterUi {
             ui,
             &mut self.motion,
             "Tema de la aplicación",
-            "Alterna entre Modo Oscuro y Modo Claro con cristal refractivo Liquid Glass.",
+            "Alterna entre Modo Oscuro y Modo Claro.",
             accent,
             e1,
             |ui, m| {
@@ -3246,7 +3189,7 @@ impl ControlCenterUi {
             ui,
             &mut self.motion,
             "Color de acento global",
-            "Actualiza el fondo ambiental de cristal, los controles, la Barra Linux y Rofi.",
+            "Aplica el acento a los controles, navegación, barra superior y lanzador rápido.",
             accent,
             e3,
             |ui, m| {
@@ -3262,7 +3205,7 @@ impl ControlCenterUi {
             ui,
             &mut self.motion,
             "Paletas rápidas de acento",
-            "Cambia al instante el tinte del cristal de Winux alpha 1.3.6.",
+            "Selecciona un color de acento predefinido para toda la interfaz.",
             accent,
             e4,
             |ui, m| {
@@ -3626,27 +3569,25 @@ impl ControlCenterUi {
             ui.set_min_width(ui.available_width());
             let theme_lbl = theme.label();
             let font_lbl = font_style.label();
-            let ms_lbl = format!("{:.1} ms/frame", self.motion.frame_ms());
             let draw_badge = |ui: &mut Ui| {
                 Frame::new()
-                    .fill(with_alpha(accent, if theme.is_light() { 26 } else { 34 }))
-                    .stroke(Stroke::new(1.0, with_alpha(accent, 118)))
-                    .corner_radius(CornerRadius::same(10))
+                    .fill(pal.control_fill)
+                    .stroke(Stroke::new(1.0, pal.border))
+                    .corner_radius(CornerRadius::same(9))
                     .inner_margin(Margin::symmetric(12, 6))
                     .show(ui, |ui| {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 1.0;
                             ui.label(
-                                RichText::new(format!("{theme_lbl} • {font_lbl}"))
-                                    .size(10.5)
+                                RichText::new("Winux alpha 1.3.7")
+                                    .size(11.0)
                                     .strong()
                                     .color(pal.text_primary),
                             );
                             ui.label(
-                                RichText::new(&ms_lbl)
-                                    .monospace()
-                                    .size(10.0)
-                                    .color(accent),
+                                RichText::new(format!("{theme_lbl} • {font_lbl}"))
+                                    .size(10.2)
+                                    .color(pal.text_muted),
                             );
                         });
                     });
@@ -3655,16 +3596,15 @@ impl ControlCenterUi {
             if stacked_info {
                 ui.vertical(|ui| {
                     ui.label(
-                        RichText::new("Winux alpha 1.3.6 — Auto-Update & Liquid Glass")
+                        RichText::new("Acerca de Winux")
                             .strong()
-                            .size(14.0)
+                            .size(13.8)
                             .color(pal.text_primary),
                     );
                     ui.add_space(3.0);
                     ui.label(
                         RichText::new(
-                            "Motor Nativo Rust + egui + wgpu. Compatible con perfiles de alpha 1.0–alpha 1.3.5. \
-                             Ejecuta `Winux.exe --benchmark` o `--check-update`.",
+                            "Utilidad nativa de personalización para Windows 10 y Windows 11 con perfiles reversibles, inicio automático y actualizaciones desde GitHub.",
                         )
                         .size(12.0)
                         .color(pal.text_muted),
@@ -3677,16 +3617,15 @@ impl ControlCenterUi {
                     ui.vertical(|ui| {
                         ui.set_max_width((ui.available_width() - 250.0).max(180.0));
                         ui.label(
-                            RichText::new("Winux alpha 1.3.6 — Auto-Update & Liquid Glass")
+                            RichText::new("Acerca de Winux")
                                 .strong()
-                                .size(14.0)
+                                .size(13.8)
                                 .color(pal.text_primary),
                         );
                         ui.add_space(2.0);
                         ui.label(
                             RichText::new(
-                                "Motor Nativo Rust + egui + wgpu. Compatible con perfiles de alpha 1.0–alpha 1.3.5. \
-                                 Ejecuta `Winux.exe --benchmark` para medir el rendimiento o `--check-update`.",
+                                "Utilidad nativa de personalización para Windows 10 y Windows 11 con perfiles reversibles, inicio automático y actualizaciones desde GitHub.",
                             )
                             .size(12.0)
                             .color(pal.text_muted),
@@ -3704,11 +3643,11 @@ impl ControlCenterUi {
                 fill: pal.card_fill,
                 border: pal.border,
                 border_width: 1.0,
-                radius: 15,
-                specular_alpha: 150,
-                glow_color: Some(accent),
-                glow_alpha: 20,
-                glow_blur: 6.0,
+                radius: 12,
+                specular_alpha: 75,
+                glow_color: None,
+                glow_alpha: 10,
+                glow_blur: 3.0,
             },
             theme,
             self.motion.perf_tier(),

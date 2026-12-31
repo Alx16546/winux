@@ -4,8 +4,8 @@ use crate::platform::win32_types::{compute_top_bar_rect_in_appbar, WinRect};
 use crate::ui::icons::{paint_icon, Icon};
 use crate::ui::motion::{MotionEngine, PerfTier, SpringSpec};
 use crate::ui::theme::{
-    hex_to_color32, is_light_color, lerp_color, with_alpha, DANGER_RED, ThemeMode, ThemePalette,
-    WARNING_AMBER,
+    contrast_text_on, hex_to_color32, is_light_color, lerp_color, with_alpha, DANGER_RED,
+    ThemeMode, ThemePalette, WARNING_AMBER,
 };
 use crate::ui::widgets::{build_themed_glass_shapes, GlassSurfaceSpec};
 use chrono::{Datelike, Local, Timelike};
@@ -175,7 +175,7 @@ pub fn show_top_bar(
                 || (prev.3 - geom.3).abs() > 0.5
         });
         let drifted = ui.input(|i| i.viewport().outer_rect).is_some_and(|r| {
-            (r.min.x - x).abs() > 2.0 || (r.min.y - y).abs() > 2.0
+            (r.min.x - x).abs() > 3.0 || (r.min.y - y).abs() > 3.0
         });
         if geom_changed || drifted {
             ui.ctx()
@@ -215,9 +215,9 @@ pub fn show_top_bar(
                         border: bar_border,
                         border_width: 1.0,
                         radius: bar_rad,
-                        specular_alpha: 180,
-                        glow_color: Some(accent),
-                        glow_alpha: 24,
+                        specular_alpha: 115,
+                        glow_color: None,
+                        glow_alpha: 12,
                         glow_blur: 0.0,
                     },
                     bar_theme,
@@ -244,9 +244,9 @@ pub fn show_top_bar(
                             border: bar_border,
                             border_width: 1.0,
                             radius: bar_rad,
-                            specular_alpha: 180,
-                            glow_color: Some(accent),
-                            glow_alpha: 24,
+                            specular_alpha: 115,
+                            glow_color: None,
+                            glow_alpha: 12,
                             glow_blur: 0.0,
                         },
                         bar_theme,
@@ -413,7 +413,7 @@ pub fn show_top_bar(
                                             egui::Align2::CENTER_CENTER,
                                             idx.to_string(),
                                             egui::FontId::proportional(10.8),
-                                            lerp_color(text_muted, Color32::WHITE, act_t),
+                                            lerp_color(text_muted, contrast_text_on(accent), act_t),
                                         );
                                         if ws_resp.clicked() {
                                             *workspace = idx;
@@ -560,11 +560,11 @@ pub fn show_top_bar(
                                         icon_col,
                                     );
                                     let tip = if preparing_power {
-                                        "Precargando animación de apagado..."
+                                        "Preparando transición de energía..."
                                     } else if cfg.confirm_power_action {
-                                        "Apagar equipo (animación precargada + confirmación)"
+                                        "Apagar equipo (confirmación previa)"
                                     } else {
-                                        "Abrir Menú de Energía Winux"
+                                        "Opciones de energía"
                                     };
                                     if pwr_resp.on_hover_text(tip).clicked() {
                                         actions.power_clicked = true;

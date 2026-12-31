@@ -1,33 +1,36 @@
-# Winux alpha 1.3.6 (Windows Autostart + GitHub Auto-Update + Liquid Glass)
+# Winux alpha 1.3.7 (Flat Glass UI + Tray Menu Fix + Auto-Update)
 
-Programa de personalización nativo en **Rust** para **Windows 10/11** con **inicio automático al arrancar Windows**, **verificación y actualización desde GitHub (`Alx16546/winux`)**, **Barra Linux fijada exactamente al espacio reservado**, **solo Modo Oscuro / Modo Claro** en **Liquid Glassmorphism**, **tipografía Apple (SF Pro / Inter) y Google (Roboto / Google Sans)** y animaciones fluidas estilo **Apple** (escala `0.97` al pulsar).
+Utilidad de personalización nativa en **Rust** para **Windows 10/11** con estética **Flat UI + Glassmorphism sobrio** inspirada en **macOS System Settings / Google Material 3**, **menú de bandeja aislado en un hilo Win32 dedicado**, **inicio automático al arrancar Windows** y **verificación y actualización desde GitHub (`Alx16546/winux`)**.
 
-> **Novedad en alpha 1.3.6**: Winux ahora se inicia automáticamente con Windows (`HKCU\...\Run` con migración única desde versiones anteriores) y verifica en segundo plano si hay una versión más reciente en **GitHub (`Alx16546/winux`)**, con banner **Liquid Glass**, instalación en 1 clic para Windows y enlace directo al release.
+> **Novedad en alpha 1.3.7**: Se corrige de raíz el cierre del menú contextual al mover el mouse desde el menú de aplicaciones en segundo plano (`^`), se mejoran la restauración desde ventana minimizada y el foco de los menús flotantes, y la interfaz adopta un diseño formal, serio y profesional estilo Apple / Google.
 
 ---
 
-## Novedades principales de Winux alpha 1.3.6
+## Novedades principales de Winux alpha 1.3.7
 
-- **Inicio automático con Windows (activado por defecto)**:
-  - Registra `Winux.exe --autostart` (o `--autostart --minimized`) en `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
-  - Limpia automáticamente cualquier entrada deshabilitada antigua en `Explorer\StartupApproved\Run`.
-  - Migración única (`system.autostart_migrated`) para activar el arranque automático en configuraciones previas (`alpha 1.0–1.3.5`) sin sobreescribir si luego lo desactivas manualmente.
-- **Verificación de actualizaciones en GitHub (`Alx16546/winux`)**:
-  - Consulta en segundo plano `releases/latest` (con respaldo a `releases?per_page=5` y reintentos automáticos tras arrancar Windows para esperar a la red).
-  - Banner **Liquid Glass** en *Inicio y Perfiles*, punto indicador en *Sistema y Atajos*, tarjeta de estado con botón **Buscar ahora** / **Instalar** / **GitHub**, opción en el icono de bandeja y comando `--check-update`.
-  - En Windows, descarga y valida el `.zip` (`Winux.exe` ≥ 500 KB con cabecera `MZ`) desde hosts oficiales de GitHub, y lo reemplaza reiniciando automáticamente (o abre la carpeta extraída si la ruta está protegida).
-- **Funciones heredadas y mejoradas**:
-  - **Barra Linux fijada al espacio reservado** (`register_appbar_ex` + `compute_top_bar_rect_in_appbar` + `pin_window_rect`).
-  - **Solo Modo Oscuro / Modo Claro** con fondos seda Liquid Glass adaptativos y `DWMWA_USE_IMMERSIVE_DARK_MODE`.
-  - **Tipografía Apple (SF Pro / Inter) y Google (Google Sans / Roboto)** integrada sin conexión.
-  - **Animaciones fluidas** (`SpringSpec::FLUID`, `SpringSpec::ELASTIC`, `0.97` press, `Dynamic Island`, Rofi Spotlight, Menú de Energía radial, `ArmedConfirm`) y **27 iconos vectoriales**.
+- **Corrección definitiva del menú de bandeja en Windows 10/11**:
+  - El icono de bandeja y su menú contextual ahora se ejecutan en un **hilo Win32 dedicado (`winux-tray-loop`)**, completamente aislado del hilo principal de `eframe`/`winit`.
+  - Se desactiva `menu_on_left_click` para evitar que clic izquierdo abra simultáneamente el menú y robe el foco cerrándolo al instante.
+  - Los trabajadores en segundo plano pausan automáticamente sus ajustes (`Shell_TrayWnd`, `SetWindowRgn`, DWM, `HWND_TOPMOST`) mientras un menú contextual (`#32768`) o el flyout de iconos ocultos (`NotifyIconOverflowWindow` / `TopLevelWindowForOverflowXamlIsland`) está abierto.
+  - El despertar desde bandeja funciona aunque la barra superior y el HUD estén desactivados, y restaurar desde la ventana minimizada (`-`) ejecuta `Minimized(false)` + `SW_RESTORE` + `SetForegroundWindow`.
+- **Correcciones adicionales**:
+  - Foco inicial garantizado en **Opciones de energía** y **Lanzador rápido (Rofi)**, con cierre automático de Rofi al perder el foco.
+  - Contraste automático (`contrast_text_on`) en botones primarios, indicador de espacio de trabajo, Rofi y barras de WinuxFetch sobre colores de acento claros.
+  - Color nativo de barra de título DWM (`DWMWA_CAPTION_COLOR`) alineado con Modo Oscuro y Modo Claro en Windows 11, y limpieza inmediata del icono de bandeja al salir.
+- **Rediseño formal Flat UI + Glassmorphism (macOS / Apple / Google)**:
+  - Paletas neutras grafito (Oscuro) y porcelana (Claro), fondo ambiental arquitectónico, bordes `1px` nítidos y reflejos ópticos neutros sin halos neón ni dispersión prismática.
+  - Barra lateral simplificada, sección **Acerca de Winux** limpia y copy ejecutivo en español.
+- **Funciones heredadas**:
+  - Inicio automático con Windows (`HKCU\...\Run` con migración única desde `alpha 1.0–1.3.5`).
+  - Verificación y actualización en 1 clic desde GitHub (`Alx16546/winux`).
+  - Barra superior fijada al espacio reservado (`ABM_QUERYPOS` → `ABM_SETPOS` + `pin_window_rect`), fuentes Apple/Google y animaciones fluidas (`0.97` press, `30+ FPS`).
 
 ---
 
 ## Instalación y ejecución en Windows
 
 ### Opción recomendada (Release ZIP)
-1. Descarga **`Winux-v1.3.6-Windows-x64.zip`** desde GitHub Releases.
+1. Descarga **`Winux-v1.3.7-Windows-x64.zip`** desde GitHub Releases.
 2. Descomprime el ZIP en una carpeta con permisos de escritura (para permitir actualizaciones automáticas en 1 clic).
 3. Haz doble clic en **`Winux.exe`** (no requiere Python ni dependencias).
 
@@ -72,4 +75,4 @@ Winux.exe --simulate             # Modo simulación (sin tocar Win32)
 cargo clippy --all-targets -- -D warnings
 cargo test --all-targets
 ```
-Incluye validación semántica del shader WGSL con `naga`, pruebas del ciclo asíncrono/prearmado de apagado, geometría AppBar/pinning/workarea/tiling (`top`/`bottom` y cuadrantes), compatibilidad retroactiva y migración única de `config.json` (`alpha 1.0–1.3.6`), parser/comparador SemVer/validador de URLs y script de actualización en `updater_tests.rs`, temas Oscuro/Claro y fuentes Apple/Google, 27 iconos vectoriales, estabilidad de resortes `FLUID`/`ELASTIC`, banner de actualización y presupuesto 30+ FPS en todas las páginas.
+Incluye validación semántica del shader WGSL con `naga`, pruebas del ciclo asíncrono/prearmado de apagado, geometría AppBar/pinning/workarea/tiling (`top`/`bottom` y cuadrantes), filtros de clases de Shell/menús/flyouts en `win32_tests.rs`, compatibilidad retroactiva y migración única de `config.json` (`alpha 1.0–1.3.7`), parser/comparador SemVer/validador de URLs y script de actualización en `updater_tests.rs`, temas Oscuro/Claro y fuentes Apple/Google, 27 iconos vectoriales, estabilidad de resortes `FLUID`/`ELASTIC`, banner de actualización y presupuesto 30+ FPS en todas las páginas.

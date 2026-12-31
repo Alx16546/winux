@@ -116,7 +116,7 @@ fn control_center_all_pages_render_within_30fps_budget_and_settle() {
     apply_winux_theme(&ctx, &cfg.system.accent_color);
 
     let mut ui_state = ControlCenterUi::default();
-    ui_state.show_toast("Toast de prueba alpha 1.3.6");
+    ui_state.show_toast("Toast de prueba alpha 1.3.7");
     ui_state.confirm_restore_modal = false;
 
     let make_input = |time: f64| RawInput {
@@ -536,13 +536,13 @@ fn update_available_banner_and_system_card_render_within_budget_and_settle() {
     apply_winux_theme(&ctx, &cfg.system.accent_color);
     let mut ui_state = ControlCenterUi::default();
     ui_state.set_update_status(UpdateStatus::UpdateAvailable(ReleaseInfo {
-        tag_name: "v1.3.7".to_string(),
-        display_version: "alpha 1.3.7".to_string(),
-        release_name: "Winux alpha 1.3.7".to_string(),
-        html_url: "https://github.com/Alx16546/winux/releases/tag/v1.3.7".to_string(),
-        asset_name: Some("Winux-v1.3.7-Windows-x64.zip".to_string()),
+        tag_name: "v1.3.8".to_string(),
+        display_version: "alpha 1.3.8".to_string(),
+        release_name: "Winux alpha 1.3.8".to_string(),
+        html_url: "https://github.com/Alx16546/winux/releases/tag/v1.3.8".to_string(),
+        asset_name: Some("Winux-v1.3.8-Windows-x64.zip".to_string()),
         download_url: Some(
-            "https://github.com/Alx16546/winux/releases/download/v1.3.7/Winux-v1.3.7-Windows-x64.zip"
+            "https://github.com/Alx16546/winux/releases/download/v1.3.8/Winux-v1.3.8-Windows-x64.zip"
                 .to_string(),
         ),
         asset_size_bytes: Some(8_000_000),

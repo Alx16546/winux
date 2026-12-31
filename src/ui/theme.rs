@@ -10,39 +10,39 @@ const EMBEDDED_INTER_REGULAR: &[u8] = include_bytes!("../../assets/fonts/Inter-R
 const EMBEDDED_ROBOTO_REGULAR: &[u8] = include_bytes!("../../assets/fonts/Roboto-Regular.ttf");
 
 // Existing public constants preserved for compatibility with top_bar, winuxfetch, rofi_launcher.
-pub const BG_ROOT: Color32 = Color32::from_rgb(0x0c, 0x13, 0x24);
-pub const BG_SIDEBAR: Color32 = Color32::from_rgb(0x0d, 0x0f, 0x16);
-pub const BG_CARD: Color32 = Color32::from_rgb(0x16, 0x19, 0x22);
-pub const BG_CARD_HOVER: Color32 = Color32::from_rgb(0x1d, 0x21, 0x2d);
-pub const BG_CONTROL: Color32 = Color32::from_rgb(0x1c, 0x20, 0x2b);
-pub const BORDER_SUBTLE: Color32 = Color32::from_rgb(0x26, 0x2b, 0x38);
-pub const BORDER_CONTROL: Color32 = Color32::from_rgb(0x30, 0x36, 0x46);
-pub const TEXT_PRIMARY: Color32 = Color32::from_rgb(0xf5, 0xf7, 0xfa);
-pub const TEXT_BODY: Color32 = Color32::from_rgb(0xdd, 0xe3, 0xee);
-pub const TEXT_MUTED: Color32 = Color32::from_rgb(0x9a, 0xa8, 0xc2);
+pub const BG_ROOT: Color32 = Color32::from_rgb(0x10, 0x12, 0x17);
+pub const BG_SIDEBAR: Color32 = Color32::from_rgb(0x15, 0x18, 0x20);
+pub const BG_CARD: Color32 = Color32::from_rgb(0x18, 0x1b, 0x23);
+pub const BG_CARD_HOVER: Color32 = Color32::from_rgb(0x1f, 0x23, 0x2d);
+pub const BG_CONTROL: Color32 = Color32::from_rgb(0x1c, 0x20, 0x29);
+pub const BORDER_SUBTLE: Color32 = Color32::from_rgb(0x28, 0x2c, 0x36);
+pub const BORDER_CONTROL: Color32 = Color32::from_rgb(0x34, 0x39, 0x45);
+pub const TEXT_PRIMARY: Color32 = Color32::from_rgb(0xf5, 0xf5, 0xf7);
+pub const TEXT_BODY: Color32 = Color32::from_rgb(0xd8, 0xdc, 0xe3);
+pub const TEXT_MUTED: Color32 = Color32::from_rgb(0x8e, 0x95, 0xa3);
 pub const DANGER_RED: Color32 = Color32::from_rgb(0xff, 0x45, 0x3a);
 
-// Liquid Glassmorphism tokens (Winux alpha 1.3.6 App UI — Modo Oscuro).
-pub const GLASS_SIDEBAR_FILL: Color32 = Color32::from_rgba_unmultiplied_const(13, 15, 22, 222);
-pub const GLASS_SIDEBAR_QUALITY: Color32 = Color32::from_rgba_unmultiplied_const(16, 22, 36, 152);
-pub const GLASS_CARD_FILL: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 18);
-pub const GLASS_CARD_HOVER: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 28);
-pub const GLASS_CARD_ACTIVE: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 36);
-pub const GLASS_CONTROL_FILL: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 20);
-pub const GLASS_CONTROL_HOVER: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 34);
-pub const GLASS_BORDER: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 28);
-pub const GLASS_BORDER_HOVER: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 62);
-pub const GLASS_SPECULAR_TOP: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 190);
-pub const GLASS_MODAL_FILL: Color32 = Color32::from_rgba_unmultiplied_const(16, 21, 34, 218);
-pub const GLASS_TOAST_FILL: Color32 = Color32::from_rgba_unmultiplied_const(18, 24, 38, 216);
+// Liquid Glassmorphism tokens (Winux alpha 1.3.7 App UI — Modo Oscuro).
+pub const GLASS_SIDEBAR_FILL: Color32 = Color32::from_rgba_unmultiplied_const(21, 24, 32, 224);
+pub const GLASS_SIDEBAR_QUALITY: Color32 = Color32::from_rgba_unmultiplied_const(21, 24, 32, 218);
+pub const GLASS_CARD_FILL: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 11);
+pub const GLASS_CARD_HOVER: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 17);
+pub const GLASS_CARD_ACTIVE: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 24);
+pub const GLASS_CONTROL_FILL: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 14);
+pub const GLASS_CONTROL_HOVER: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 23);
+pub const GLASS_BORDER: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 20);
+pub const GLASS_BORDER_HOVER: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 44);
+pub const GLASS_SPECULAR_TOP: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 150);
+pub const GLASS_MODAL_FILL: Color32 = Color32::from_rgba_unmultiplied_const(22, 25, 32, 238);
+pub const GLASS_TOAST_FILL: Color32 = Color32::from_rgba_unmultiplied_const(24, 27, 35, 236);
 
 // Legacy flat tokens preserved for compatibility.
-pub const BG_ROOT_PERF: Color32 = Color32::from_rgb(0x0d, 0x10, 0x17);
-pub const PERF_SIDEBAR_FILL: Color32 = Color32::from_rgb(0x11, 0x14, 0x1d);
-pub const PERF_CARD_FILL: Color32 = Color32::from_rgb(0x17, 0x1b, 0x26);
-pub const PERF_CARD_HOVER: Color32 = Color32::from_rgb(0x1e, 0x23, 0x31);
-pub const PERF_CONTROL_FILL: Color32 = Color32::from_rgb(0x1d, 0x22, 0x30);
-pub const PERF_CONTROL_HOVER: Color32 = Color32::from_rgb(0x26, 0x2c, 0x3d);
+pub const BG_ROOT_PERF: Color32 = Color32::from_rgb(0x10, 0x12, 0x17);
+pub const PERF_SIDEBAR_FILL: Color32 = Color32::from_rgb(0x14, 0x17, 0x1f);
+pub const PERF_CARD_FILL: Color32 = Color32::from_rgb(0x19, 0x1c, 0x24);
+pub const PERF_CARD_HOVER: Color32 = Color32::from_rgb(0x20, 0x24, 0x2e);
+pub const PERF_CONTROL_FILL: Color32 = Color32::from_rgb(0x1f, 0x23, 0x2d);
+pub const PERF_CONTROL_HOVER: Color32 = Color32::from_rgb(0x28, 0x2d, 0x3a);
 
 pub const SUCCESS_GREEN: Color32 = Color32::from_rgb(0x30, 0xd1, 0x58);
 pub const WARNING_AMBER: Color32 = Color32::from_rgb(0xff, 0x9f, 0x0a);
@@ -174,52 +174,52 @@ impl ThemePalette {
                 text_primary: TEXT_PRIMARY,
                 text_body: TEXT_BODY,
                 text_muted: TEXT_MUTED,
-                text_nav_inactive: Color32::from_rgb(0xb2, 0xbc, 0xd0),
+                text_nav_inactive: Color32::from_rgb(0xa6, 0xad, 0xb9),
                 modal_fill: GLASS_MODAL_FILL,
                 toast_fill: GLASS_TOAST_FILL,
-                popup_fill: Color32::from_rgba_unmultiplied(18, 24, 38, 232),
-                open_fill: Color32::from_rgba_unmultiplied(24, 32, 50, 232),
-                trough_fill: Color32::from_rgba_unmultiplied(8, 13, 24, 96),
+                popup_fill: Color32::from_rgba_unmultiplied(24, 27, 35, 244),
+                open_fill: Color32::from_rgba_unmultiplied(32, 36, 46, 246),
+                trough_fill: Color32::from_rgba_unmultiplied(0, 0, 0, 82),
                 toggle_off_track: Color32::from_rgba_unmultiplied(255, 255, 255, 34),
-                slider_track: Color32::from_rgba_unmultiplied(255, 255, 255, 36),
-                scrim_color: Color32::from_rgb(4, 8, 18),
-                scrim_alpha: 162,
-                hover_tint: Color32::from_rgba_unmultiplied(255, 255, 255, 20),
-                shadow_color: Color32::from_rgba_unmultiplied(3, 7, 18, 108),
-                extreme_bg: Color32::from_rgb(0x09, 0x0b, 0x10),
+                slider_track: Color32::from_rgba_unmultiplied(255, 255, 255, 32),
+                scrim_color: Color32::from_rgb(8, 10, 14),
+                scrim_alpha: 152,
+                hover_tint: Color32::from_rgba_unmultiplied(255, 255, 255, 14),
+                shadow_color: Color32::from_rgba_unmultiplied(0, 0, 0, 86),
+                extreme_bg: Color32::from_rgb(0x0b, 0x0d, 0x11),
                 danger_text: Color32::from_rgb(0xff, 0xc2, 0xbc),
-                subtle_ring: Color32::from_rgba_unmultiplied(255, 255, 255, 205),
-                theme_veil: Color32::from_rgb(0x0c, 0x13, 0x24),
+                subtle_ring: Color32::from_rgba_unmultiplied(255, 255, 255, 185),
+                theme_veil: Color32::from_rgb(0x10, 0x12, 0x17),
             },
             ThemeMode::Light => Self {
-                bg_root: Color32::from_rgb(0xf2, 0xf6, 0xfc),
-                sidebar_fill: Color32::from_rgba_unmultiplied(255, 255, 255, 198),
-                card_fill: Color32::from_rgba_unmultiplied(255, 255, 255, 178),
-                card_hover: Color32::from_rgba_unmultiplied(255, 255, 255, 224),
-                card_active: Color32::from_rgba_unmultiplied(255, 255, 255, 244),
-                control_fill: Color32::from_rgba_unmultiplied(255, 255, 255, 188),
-                control_hover: Color32::from_rgba_unmultiplied(255, 255, 255, 236),
-                border: Color32::from_rgba_unmultiplied(15, 23, 42, 26),
-                border_hover: Color32::from_rgba_unmultiplied(15, 23, 42, 54),
-                text_primary: Color32::from_rgb(0x0f, 0x17, 0x2a),
-                text_body: Color32::from_rgb(0x1e, 0x29, 0x3b),
-                text_muted: Color32::from_rgb(0x47, 0x55, 0x69),
-                text_nav_inactive: Color32::from_rgb(0x33, 0x41, 0x55),
-                modal_fill: Color32::from_rgba_unmultiplied(250, 252, 255, 240),
-                toast_fill: Color32::from_rgba_unmultiplied(255, 255, 255, 238),
-                popup_fill: Color32::from_rgba_unmultiplied(252, 253, 255, 246),
-                open_fill: Color32::from_rgba_unmultiplied(239, 244, 252, 248),
-                trough_fill: Color32::from_rgba_unmultiplied(15, 23, 42, 20),
-                toggle_off_track: Color32::from_rgba_unmultiplied(15, 23, 42, 42),
-                slider_track: Color32::from_rgba_unmultiplied(15, 23, 42, 34),
+                bg_root: Color32::from_rgb(0xf5, 0xf6, 0xf8),
+                sidebar_fill: Color32::from_rgba_unmultiplied(248, 249, 251, 224),
+                card_fill: Color32::from_rgba_unmultiplied(255, 255, 255, 214),
+                card_hover: Color32::from_rgba_unmultiplied(255, 255, 255, 244),
+                card_active: Color32::from_rgba_unmultiplied(255, 255, 255, 252),
+                control_fill: Color32::from_rgba_unmultiplied(255, 255, 255, 218),
+                control_hover: Color32::from_rgba_unmultiplied(255, 255, 255, 248),
+                border: Color32::from_rgba_unmultiplied(15, 23, 42, 20),
+                border_hover: Color32::from_rgba_unmultiplied(15, 23, 42, 42),
+                text_primary: Color32::from_rgb(0x11, 0x18, 0x27),
+                text_body: Color32::from_rgb(0x1f, 0x29, 0x37),
+                text_muted: Color32::from_rgb(0x6b, 0x72, 0x80),
+                text_nav_inactive: Color32::from_rgb(0x4b, 0x55, 0x63),
+                modal_fill: Color32::from_rgba_unmultiplied(255, 255, 255, 246),
+                toast_fill: Color32::from_rgba_unmultiplied(255, 255, 255, 244),
+                popup_fill: Color32::from_rgba_unmultiplied(255, 255, 255, 250),
+                open_fill: Color32::from_rgba_unmultiplied(243, 244, 246, 252),
+                trough_fill: Color32::from_rgba_unmultiplied(15, 23, 42, 16),
+                toggle_off_track: Color32::from_rgba_unmultiplied(15, 23, 42, 38),
+                slider_track: Color32::from_rgba_unmultiplied(15, 23, 42, 30),
                 scrim_color: Color32::from_rgb(15, 23, 42),
-                scrim_alpha: 92,
-                hover_tint: Color32::from_rgba_unmultiplied(15, 23, 42, 14),
-                shadow_color: Color32::from_rgba_unmultiplied(15, 23, 42, 38),
-                extreme_bg: Color32::from_rgb(0xe8, 0xee, 0xf7),
+                scrim_alpha: 76,
+                hover_tint: Color32::from_rgba_unmultiplied(15, 23, 42, 10),
+                shadow_color: Color32::from_rgba_unmultiplied(15, 23, 42, 26),
+                extreme_bg: Color32::from_rgb(0xeb, 0xed, 0xf0),
                 danger_text: Color32::from_rgb(0xb9, 0x1c, 0x1c),
-                subtle_ring: Color32::from_rgba_unmultiplied(15, 23, 42, 165),
-                theme_veil: Color32::from_rgb(0xf4, 0xf7, 0xfd),
+                subtle_ring: Color32::from_rgba_unmultiplied(15, 23, 42, 145),
+                theme_veil: Color32::from_rgb(0xf5, 0xf6, 0xf8),
             },
         }
     }
@@ -229,6 +229,15 @@ impl ThemePalette {
 pub fn is_light_color(c: Color32) -> bool {
     let luma = 0.2126 * c.r() as f32 + 0.7152 * c.g() as f32 + 0.0722 * c.b() as f32;
     luma > 145.0
+}
+
+#[inline]
+pub fn contrast_text_on(bg: Color32) -> Color32 {
+    if is_light_color(bg) {
+        Color32::from_rgb(0x0f, 0x17, 0x2a)
+    } else {
+        Color32::WHITE
+    }
 }
 
 pub fn hex_to_color32(hex: &str) -> Color32 {
@@ -344,7 +353,7 @@ pub fn apply_winux_fonts(ctx: &egui::Context, style: FontStyle) {
     ctx.set_fonts(fonts);
 }
 
-/// Generates a silky flowing-wave 192x128 Liquid Glass backdrop tuned for Dark or Light mode.
+/// Generates a calm architectural 192x128 ambient backdrop tuned for Dark or Light mode.
 pub fn generate_ambient_backdrop_image_for_theme(
     accent: Color32,
     theme: ThemeMode,
@@ -354,136 +363,75 @@ pub fn generate_ambient_backdrop_image_for_theme(
     let ag = accent.g() as f32;
     let ab = accent.b() as f32;
 
-    let cr = 56.0 * 0.72 + ar * 0.28;
-    let cg = 189.0 * 0.72 + ag * 0.28;
-    let cb = 248.0 * 0.72 + ab * 0.28;
-
-    let pr = 220.0f32;
-    let pg = 236.0f32;
-    let pb = 255.0f32;
-
     for y in 0..BACKDROP_H {
         let v = y as f32 / (BACKDROP_H - 1) as f32;
         for x in 0..BACKDROP_W {
             let u = x as f32 / (BACKDROP_W - 1) as f32;
-            let base_t = (v * 0.65 + u * 0.35).clamp(0.0, 1.0);
+            let diag = (v * 0.62 + u * 0.38).clamp(0.0, 1.0);
 
             let (r, g, b) = if theme.is_light() {
-                // Pearl-alabaster luminous base (#f4f7fd -> #e4ecf9)
-                let mut lr = 244.0 - 16.0 * base_t;
-                let mut lg = 247.0 - 11.0 * base_t;
-                let mut lb = 253.0 - 4.0 * base_t;
+                // Clean porcelain alabaster base (#f6f7fa -> #edf0f5)
+                let mut lr = 246.0 - 9.0 * diag;
+                let mut lg = 247.0 - 7.0 * diag;
+                let mut lb = 250.0 - 5.0 * diag;
 
-                // Soft sunlit upper-left sheen
-                let mx = (u - 0.14) / 0.64;
-                let my = (v - 0.12) / 0.68;
-                let mist = (-(mx * mx + my * my) * 1.45).exp() * 0.30;
-                lr += (255.0 - lr) * mist;
-                lg += (255.0 - lg) * mist;
-                lb += (255.0 - lb) * mist;
+                // Soft studio key-light upper-left
+                let lx = (u - 0.12) / 0.72;
+                let ly = (v - 0.10) / 0.68;
+                let key_light = (-(lx * lx + ly * ly) * 1.45).exp() * 0.24;
+                lr += (255.0 - lr) * key_light;
+                lg += (255.0 - lg) * key_light;
+                lb += (255.0 - lb) * key_light;
 
-                // Pastel diagonal primary ribbon tinted by accent
-                let curve1 = 0.42 + 0.22 * (u * 2.55 - 0.35).sin() - 0.26 * (u - 0.5);
-                let d1 = v - curve1;
-                let ribbon1 = (-(d1 / 0.23).powi(2) * 1.8).exp() * 0.26;
-                let par = ar * 0.58 + 255.0 * 0.42;
-                let pag = ag * 0.58 + 255.0 * 0.42;
-                let pab = ab * 0.58 + 255.0 * 0.42;
-                lr += (par - lr) * ribbon1;
-                lg += (pag - lg) * ribbon1;
-                lb += (pab - lb) * ribbon1;
+                // Restrained accent mist across top-left / upper diagonal (8–11%)
+                let ax = (u - 0.16) / 0.78;
+                let ay = (v - 0.14) / 0.72;
+                let wash = (-(ax * ax + ay * ay) * 1.35).exp() * 0.10;
+                lr += (ar * 0.55 + 245.0 * 0.45 - lr) * wash;
+                lg += (ag * 0.55 + 247.0 * 0.45 - lg) * wash;
+                lb += (ab * 0.55 + 250.0 * 0.45 - lb) * wash;
 
-                // Pearlescent ridge highlight
-                let crest1 = (-((d1 + 0.055) / 0.08).powi(2) * 2.1).exp() * 0.32;
-                lr += (255.0 - lr) * crest1;
-                lg += (255.0 - lg) * crest1;
-                lb += (255.0 - lb) * crest1;
+                // Subtle cool fill wash lower-right
+                let rx = (u - 0.86) / 0.76;
+                let ry = (v - 0.84) / 0.74;
+                let fill = (-(rx * rx + ry * ry) * 1.5).exp() * 0.08;
+                lr += (220.0 - lr) * fill;
+                lg += (226.0 - lg) * fill;
+                lb += (236.0 - lb) * fill;
 
-                // Secondary cool sky-ice fold across lower-right
-                let curve2 = 0.78 - 0.24 * (u * 3.1 + 0.5).cos() + 0.14 * (0.5 - u);
-                let d2 = v - curve2;
-                let r2_mask = (0.35 + 0.65 * u).clamp(0.0, 1.0);
-                let w2 = (-(d2 / 0.26).powi(2) * 1.75).exp() * 0.22 * r2_mask;
-                let scr = cr * 0.55 + 235.0 * 0.45;
-                let scg = cg * 0.55 + 245.0 * 0.45;
-                let scb = cb * 0.55 + 255.0 * 0.45;
-                lr += (scr - lr) * w2;
-                lg += (scg - lg) * w2;
-                lb += (scb - lb) * w2;
-
-                // Subtle lower-left accent swell
-                let lx = (u - 0.18) / 0.52;
-                let ly = (v - 0.84) / 0.48;
-                let swell = (-(lx * lx + ly * ly) * 1.6).exp() * 0.14;
-                lr += (par - lr) * swell;
-                lg += (pag - lg) * swell;
-                lb += (pab - lb) * swell;
-
-                // Gentle cool border softness for crisp white glass cards
-                let vx = (u - 0.5) * 1.62;
-                let vy = (v - 0.5) * 1.62;
-                let vig = (1.0 - (vx * vx + vy * vy) * 0.04).clamp(0.92, 1.0);
-                (lr * vig, lg * vig, lb * vig)
+                (lr, lg, lb)
             } else {
-                // Deep luminous midnight-indigo base (#0c1324 -> #14223c)
-                let mut dr = 12.0 + 8.0 * base_t;
-                let mut dg = 19.0 + 15.0 * base_t;
-                let mut db = 36.0 + 24.0 * base_t;
+                // Restrained graphite-slate base (#101218 -> #161922)
+                let mut dr = 16.0 + 6.0 * diag;
+                let mut dg = 18.0 + 7.0 * diag;
+                let mut db = 24.0 + 10.0 * diag;
 
-                let mx = (u - 0.14) / 0.62;
-                let my = (v - 0.12) / 0.68;
-                let mist = (-(mx * mx + my * my) * 1.45).exp() * 0.22;
-                dr += (188.0 * 0.78 + ar * 0.22 - dr) * mist;
-                dg += (208.0 * 0.78 + ag * 0.22 - dg) * mist;
-                db += (238.0 * 0.78 + ab * 0.22 - db) * mist;
+                // Calm studio accent veil in upper-left (keeps pixels[0] distinct per accent)
+                let ax = (u - 0.14) / 0.78;
+                let ay = (v - 0.12) / 0.74;
+                let wash = (-(ax * ax + ay * ay) * 1.25).exp() * 0.15;
+                dr += (ar - dr) * wash;
+                dg += (ag - dg) * wash;
+                db += (ab - db) * wash;
 
-                let curve1 = 0.42 + 0.22 * (u * 2.55 - 0.35).sin() - 0.26 * (u - 0.5);
-                let d1 = v - curve1;
-                let trough1 = (-((d1 + 0.10) / 0.18).powi(2) * 2.1).exp() * 0.22;
-                dr *= 1.0 - trough1;
-                dg *= 1.0 - trough1;
-                db *= 1.0 - trough1;
+                // Subtle secondary slate-cool depth lower-right
+                let rx = (u - 0.84) / 0.72;
+                let ry = (v - 0.82) / 0.68;
+                let fill = (-(rx * rx + ry * ry) * 1.45).exp() * 0.09;
+                dr += (ar * 0.35 + 48.0 * 0.65 - dr) * fill;
+                dg += (ag * 0.35 + 58.0 * 0.65 - dg) * fill;
+                db += (ab * 0.35 + 78.0 * 0.65 - db) * fill;
 
-                let ribbon1 = (-(d1 / 0.21).powi(2) * 1.85).exp() * 0.46;
-                dr += (ar - dr) * ribbon1;
-                dg += (ag - dg) * ribbon1;
-                db += (ab - db) * ribbon1;
-
-                let crest1 = (-((d1 + 0.055) / 0.075).powi(2) * 2.2).exp() * 0.26;
-                dr += (pr - dr) * crest1;
-                dg += (pg - dg) * crest1;
-                db += (pb - db) * crest1;
-
-                let curve2 = 0.78 - 0.24 * (u * 3.1 + 0.5).cos() + 0.14 * (0.5 - u);
-                let d2 = v - curve2;
-                let ribbon2 = (-(d2 / 0.24).powi(2) * 1.75).exp() * 0.38;
-                let r2_mask = (0.35 + 0.65 * u).clamp(0.0, 1.0);
-                let w2 = ribbon2 * r2_mask;
-                dr += (cr - dr) * w2;
-                dg += (cg - dg) * w2;
-                db += (cb - db) * w2;
-
-                let crest2 = (-((d2 - 0.03) / 0.06).powi(2) * 2.4).exp() * 0.16 * r2_mask;
-                dr += (pr - dr) * crest2;
-                dg += (pg - dg) * crest2;
-                db += (pb - db) * crest2;
-
-                let lx = (u - 0.18) / 0.52;
-                let ly = (v - 0.84) / 0.48;
-                let swell = (-(lx * lx + ly * ly) * 1.6).exp() * 0.22;
-                dr += (ar * 0.65 + cr * 0.35 - dr) * swell;
-                dg += (ag * 0.65 + cg * 0.35 - dg) * swell;
-                db += (ab * 0.65 + cb * 0.35 - db) * swell;
-
-                let vx = (u - 0.5) * 1.68;
-                let vy = (v - 0.5) * 1.68;
-                let vig = (1.0 - (vx * vx + vy * vy) * 0.14).clamp(0.76, 1.0);
-                (dr * vig * 0.88, dg * vig * 0.88, db * vig * 0.90)
+                // Very soft edge vignette for architectural depth
+                let vx = (u - 0.5) * 1.65;
+                let vy = (v - 0.5) * 1.65;
+                let vig = (1.0 - (vx * vx + vy * vy) * 0.08).clamp(0.86, 1.0);
+                (dr * vig, dg * vig, db * vig)
             };
 
             let hash = ((x as u32).wrapping_mul(374_761_393))
                 .wrapping_add((y as u32).wrapping_mul(668_265_263));
-            let dither = (((hash ^ (hash >> 13)) & 0xff) as f32 / 255.0 - 0.5) * 0.9;
+            let dither = (((hash ^ (hash >> 13)) & 0xff) as f32 / 255.0 - 0.5) * 0.8;
 
             let idx = (y * BACKDROP_W + x) * 4;
             pixels[idx] = (r + dither).clamp(0.0, 255.0) as u8;
@@ -700,44 +648,44 @@ pub fn apply_winux_theme_for_theme(ctx: &egui::Context, accent_hex: &str, theme:
     visuals.widgets.noninteractive.weak_bg_fill = pal.popup_fill;
     visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, pal.border);
     visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, pal.text_body);
-    visuals.widgets.noninteractive.corner_radius = CornerRadius::same(11);
+    visuals.widgets.noninteractive.corner_radius = CornerRadius::same(10);
 
     visuals.widgets.inactive.bg_fill = pal.control_fill;
     visuals.widgets.inactive.weak_bg_fill = pal.control_fill;
     visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, pal.border);
     visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, pal.text_body);
-    visuals.widgets.inactive.corner_radius = CornerRadius::same(10);
+    visuals.widgets.inactive.corner_radius = CornerRadius::same(9);
 
     visuals.widgets.hovered.bg_fill = pal.control_hover;
     visuals.widgets.hovered.weak_bg_fill = pal.control_hover;
     visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, pal.border_hover);
     visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, pal.text_primary);
-    visuals.widgets.hovered.corner_radius = CornerRadius::same(10);
+    visuals.widgets.hovered.corner_radius = CornerRadius::same(9);
 
     visuals.widgets.active.bg_fill = with_alpha(accent, 215);
     visuals.widgets.active.weak_bg_fill = accent;
     visuals.widgets.active.bg_stroke = Stroke::NONE;
-    visuals.widgets.active.fg_stroke = Stroke::new(1.0, Color32::WHITE);
-    visuals.widgets.active.corner_radius = CornerRadius::same(10);
+    visuals.widgets.active.fg_stroke = Stroke::new(1.0, contrast_text_on(accent));
+    visuals.widgets.active.corner_radius = CornerRadius::same(9);
 
     visuals.widgets.open.bg_fill = pal.open_fill;
     visuals.widgets.open.weak_bg_fill = pal.open_fill;
-    visuals.widgets.open.bg_stroke = Stroke::new(1.0, with_alpha(accent, 160));
+    visuals.widgets.open.bg_stroke = Stroke::new(1.0, with_alpha(accent, 145));
     visuals.widgets.open.fg_stroke = Stroke::new(1.0, pal.text_primary);
-    visuals.widgets.open.corner_radius = CornerRadius::same(10);
+    visuals.widgets.open.corner_radius = CornerRadius::same(9);
 
     visuals.window_stroke = Stroke::new(1.0, pal.border_hover);
-    visuals.window_corner_radius = CornerRadius::same(14);
-    visuals.menu_corner_radius = CornerRadius::same(12);
+    visuals.window_corner_radius = CornerRadius::same(12);
+    visuals.menu_corner_radius = CornerRadius::same(10);
     visuals.window_shadow = Shadow {
-        offset: [0, 12],
-        blur: if theme.is_light() { 26 } else { 28 },
+        offset: [0, 8],
+        blur: if theme.is_light() { 18 } else { 20 },
         spread: 0,
         color: pal.shadow_color,
     };
     visuals.popup_shadow = Shadow {
-        offset: [0, 8],
-        blur: if theme.is_light() { 20 } else { 22 },
+        offset: [0, 6],
+        blur: if theme.is_light() { 14 } else { 16 },
         spread: 0,
         color: pal.shadow_color,
     };

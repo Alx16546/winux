@@ -89,8 +89,8 @@ jobs:
           Copy-Item "target\release\Winux.exe" -Destination "$pkgDir\Winux.exe" -Force
 
           $leeme = @"
-          Winux $displayVer — Inicio Automatico con Windows, Auto-Update GitHub y Liquid Glass
-          ====================================================================================
+          Winux $displayVer — Flat Glass UI, Tray Menu Fix y Auto-Update GitHub
+          =====================================================================
 
           Como instalar y abrir (NO requiere Python ni instalaciones extra):
           1. Extrae TODO el contenido de este archivo ZIP en una carpeta con permisos de escritura.
@@ -99,16 +99,16 @@ jobs:
              pulsa "Mas informacion" -> "Ejecutar de todas formas".
 
           Novedades de ${displayVer}:
-          - Inicio automatico con Windows activado por defecto (HKCU\...\Run con --autostart y limpieza de StartupApproved)
-          - Verificacion automatica de actualizaciones en GitHub (Alx16546/winux) al arrancar Windows y en vivo desde la app
-          - Banner Liquid Glass, tarjeta de estado en Sistema y Atajos, opcion en bandeja y actualizador en 1 clic para Windows
-          - Incluye comando Winux.exe --check-update para verificar nuevas versiones desde terminal
-          - Conserva Barra Linux exacta, solo Modo Oscuro/Claro Liquid Glass, fuentes Apple/Google y animaciones fluidas
+          - Correccion definitiva del menu contextual de la bandeja del sistema (hilo Win32 aislado + menu_on_left_click(false) + pausa durante flyouts/menus)
+          - Restauracion fiable desde ventana minimizada y despertar en bandeja incluso sin barra superior ni HUD
+          - Cierre automatico de Rofi al perder foco, foco inicial en Opciones de energia y contraste adaptativo sobre colores claros
+          - Diseno formal Flat UI + Glassmorphism sobrio estilo macOS / Apple / Google (grafito y porcelana, bordes 1px, sin halos neon)
+          - Conserva inicio automatico con Windows, actualizaciones desde GitHub (Alx16546/winux), Barra superior fijada al espacio reservado y animaciones fluidas
 
           Atajos rapidos:
-          - Ctrl+Alt+P       : Abrir Menu de Energia Winux
-          - Alt+Space        : Abrir / cerrar lanzador rapido estilo Rofi (:supernova, :agujero, etc.)
-          - Ctrl+Alt+Flechas : Tiling respetando Barra Linux (y Ctrl+Alt+1..4 opcional para cuadrantes)
+          - Ctrl+Alt+P       : Abrir Opciones de energia
+          - Alt+Space        : Abrir / cerrar Lanzador rapido (Rofi)
+          - Ctrl+Alt+Flechas : Tiling respetando barra superior (y Ctrl+Alt+1..4 opcional para cuadrantes)
           - Esc              : Cancelar vista previa, confirmacion o cerrar menus flotantes
 
           Comandos utiles:
@@ -116,7 +116,7 @@ jobs:
           - Winux.exe --autostart    : Arrancar en modo inicio de Windows (reintenta conexion)
           - Winux.exe --restore      : Restaurar barra y bordes originales de Windows
           - Winux.exe --benchmark    : Medir rendimiento de la UI ($displayVer) y motor multicore
-          - Winux.exe --power-menu   : Abrir directamente el Menu de Energia
+          - Winux.exe --power-menu   : Abrir directamente Opciones de energia
           "@
           Set-Content -Path "$pkgDir\LEEME.txt" -Value $leeme -Encoding UTF8
 
@@ -146,26 +146,25 @@ jobs:
           $zipPath = $env:ZIP_PATH
           $zipName = $env:ZIP_NAME
           $notes = @'
-          ## Winux __TAG__ — Inicio Automático con Windows y Actualizaciones desde GitHub
+          ## Winux __TAG__ — Menú de bandeja corregido y diseño formal Flat Glass
 
-          **Winux __TAG__** activa por defecto el **inicio automático al arrancar Windows** y añade un **verificador de actualizaciones en GitHub (`Alx16546/winux`)** con banner Liquid Glass, aviso desde la bandeja del sistema, comando `--check-update` e **instalación en 1 clic** para Windows.
+          **Winux __TAG__** corrige definitivamente el cierre prematuro del menú contextual al mover el mouse desde el menú de aplicaciones en segundo plano (`^`), soluciona bugs de restauración y foco en menús flotantes, y renueva toda la interfaz hacia una estética formal **Flat UI + Glassmorphism sobrio** inspirada en **macOS System Settings / Apple / Google**.
 
           Descarga únicamente el archivo **__ZIP__** (no necesitas instalar Python ni Rust).
 
           ### Novedades de __TAG__
-          - **Inicio automático con Windows (por defecto + migración única)**:
-            - Registra `Winux.exe --autostart` (y `--minimized` si está activo) en `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
-            - Limpia bloqueos previos en `Explorer\StartupApproved\Run` para que el Administrador de tareas no impida el arranque.
-            - Migra una sola vez las configuraciones `alpha 1.0–1.3.5` (`autostart_migrated`) y respeta siempre tu elección si luego lo desactivas.
-            - Cambiar entre perfiles visuales conserva intactas tus preferencias de inicio y actualización.
-          - **Verificación y actualización desde GitHub (`Alx16546/winux`)**:
-            - Comprueba en segundo plano `releases/latest` (con respaldo a `releases?per_page=5` y reintentos automáticos tras iniciar sesión en Windows).
-            - Banner **Liquid Glass** en *Inicio y Perfiles* y punto verde en *Sistema y Atajos* cuando existe una versión nueva (incluso si Winux inició minimizado).
-            - Instalador automático en 1 clic en Windows: descarga y verifica `Winux.exe` (tamaño y cabecera PE `MZ`), reemplaza el ejecutable de forma segura y reinicia Winux.
-            - Nuevo botón en la bandeja (**Buscar actualizaciones (GitHub)**) y bandera CLI **`Winux.exe --check-update`**.
-          - **Mantiene todo lo de `alpha 1.3.5`**:
-            - Barra Linux fijada exactamente al espacio reservado (`ABM_QUERYPOS` → `ABM_SETPOS` + `pin_window_rect`).
-            - Solo Modo Oscuro / Modo Claro con Liquid Glassmorphism, tipografía Apple (`SF Pro` / `Inter`) y Google (`Google Sans` / `Roboto`), 27 iconos vectoriales y resortes `FLUID`/`ELASTIC`.
+          - **Menú contextual de la bandeja corregido de raíz**:
+            - Ejecución aislada en un hilo Win32 dedicado (`winux-tray-loop`), separado del hilo principal de `eframe`/`winit`.
+            - Desactivación de `menu_on_left_click` para evitar conflicto entre clic izquierdo (abrir Centro de Control) y el menú emergente.
+            - Pausa automática del refuerzo en segundo plano (`Shell_TrayWnd`, `SetWindowRgn`, DWM y `HWND_TOPMOST`) mientras haya un menú contextual (`#32768`) o el flyout de iconos ocultos (`NotifyIconOverflowWindow` / `TopLevelWindowForOverflowXamlIsland`) activo.
+          - **Correcciones adicionales**:
+            - Despertar garantizado desde bandeja incluso sin barra superior ni WinuxFetch activos (`RequestPaintWhileHidden`).
+            - Restauración correcta desde ventana minimizada (`Minimized(false)` + `SW_RESTORE` + `SetForegroundWindow`).
+            - Foco inicial garantizado en *Opciones de energía* y *Lanzador rápido (Rofi)*, con cierre automático de Rofi al perder foco.
+            - Contraste adaptativo (`contrast_text_on`) sobre acentos claros, `DWMWA_CAPTION_COLOR` en Windows 11 y retiro inmediato del icono de bandeja al salir.
+          - **Estética formal Flat UI + Glassmorphism (macOS / Apple / Google)**:
+            - Paletas neutras grafito (Modo Oscuro) y porcelana (Modo Claro), fondo arquitectónico suave, bordes `1px` nítidos y reflejos ópticos neutros sin halos neón ni tinte prismático.
+            - Navegación lateral limpia, eliminación del contador FPS en vivo en la barra lateral, copy formal en español y tarjeta **Acerca de Winux**.
 
           ### Cómo usarlo
           1. Descarga **__ZIP__**.
@@ -175,8 +174,8 @@ jobs:
           > Si Windows SmartScreen muestra un aviso por falta de firma digital, pulsa **Más información -> Ejecutar de todas formas**.
 
           ### Atajos y comandos principales
-          - `Ctrl+Alt+P`: Menú de Energía Winux
-          - `Alt+Space`: Lanzador rápido estilo Rofi
+          - `Ctrl+Alt+P`: Opciones de energía
+          - `Alt+Space`: Lanzador rápido (Rofi)
           - `Ctrl+Alt+Flechas` / `Ctrl+Alt+1..4`: Tiling con huecos y cuadrantes
           - `Winux.exe --check-update`: Verificar actualizaciones en GitHub
           - `Winux.exe --restore`: Restaurar barra de tareas y bordes originales
@@ -187,5 +186,5 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag $zipPath --clobber
           } else {
-            gh release create $tag $zipPath --title "Winux $displayVer (Windows Autostart + GitHub Auto-Update + Liquid Glass)" --notes $notes
+            gh release create $tag $zipPath --title "Winux $displayVer (Flat Glass UI + Tray Menu Fix + Auto-Update)" --notes $notes
           }

@@ -47,8 +47,8 @@ impl PreviewChoice {
 #[derive(Debug, Parser)]
 #[command(
     name = "Winux",
-    version = "alpha 1.3.6",
-    about = "Winux alpha 1.3.6 (Windows Autostart + GitHub Auto-Update + Liquid Glass)"
+    version = "alpha 1.3.7",
+    about = "Winux alpha 1.3.7 (Flat Glass UI + Tray aislado + Auto-Update GitHub)"
 )]
 struct Cli {
     /// Reproduce directamente una animación de apagado en modo vista previa segura.
@@ -79,13 +79,13 @@ struct Cli {
     #[arg(long)]
     simulate: bool,
 
-    /// Ejecuta un benchmark de la UI alpha 1.3.6 (Modo Oscuro y Modo Claro) y del motor multicore Rust.
+    /// Ejecuta un benchmark de la UI alpha 1.3.7 (Modo Oscuro y Modo Claro) y del motor multicore Rust.
     #[arg(long)]
     benchmark: bool,
 }
 
 fn run_ui_benchmark_mode(theme_key: &str, font_key: &str, mode_title: &str) {
-    println!("Winux alpha 1.3.6 — Benchmark UI ({mode_title}) @ 1040x680");
+    println!("Winux alpha 1.3.7 — Benchmark UI ({mode_title}) @ 1040x680");
     let ctx = egui::Context::default();
     let mut cfg = WinuxConfig::default();
     cfg.system.theme_mode = theme_key.to_string();
@@ -128,7 +128,7 @@ fn run_ui_benchmark_mode(theme_key: &str, font_key: &str, mode_title: &str) {
         let avg_ms = elapsed_ms / frames as f64;
         let fps = 1000.0 / avg_ms.max(0.001);
         println!(
-            "  UI {:<18} : {:>6.2} ms/frame  ({:>7.1} FPS, {:>3} prims)",
+            "  UI {:<22} : {:>6.2} ms/frame  ({:>7.1} FPS, {:>3} prims)",
             label, avg_ms, fps, last_prims
         );
     }
@@ -136,14 +136,14 @@ fn run_ui_benchmark_mode(theme_key: &str, font_key: &str, mode_title: &str) {
 }
 
 fn run_ui_benchmark() {
-    run_ui_benchmark_mode("dark", "apple", "Modo Oscuro — Liquid Glass + Apple (Inter)");
-    run_ui_benchmark_mode("light", "google", "Modo Claro — Liquid Glass + Google (Roboto)");
+    run_ui_benchmark_mode("dark", "apple", "Modo Oscuro — Flat Glass + Apple (Inter)");
+    run_ui_benchmark_mode("light", "google", "Modo Claro — Flat Glass + Google (Roboto)");
 }
 
 fn run_benchmark() {
     run_ui_benchmark();
 
-    println!("Winux alpha 1.3.6 — Benchmark CPU Multicore (Rayon) @ 640x360");
+    println!("Winux alpha 1.3.7 — Benchmark CPU Multicore (Rayon) @ 640x360");
     println!("(Nota: En modo GPU WGSL nativo los efectos corren en la GPU a 60–240+ FPS)");
     let desktop = build_simulated_desktop(1280, 720);
     let mut renderer = CpuEffectRenderer::new(

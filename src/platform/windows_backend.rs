@@ -1,16 +1,17 @@
 use crate::config::{get_backup_state_path, TaskbarConfig};
 use crate::platform::win32_types::{
     adapt_window_rect_for_workarea, clamp_appbar_rect_after_query, compute_tile_rect,
-    corner_preference_code, hex_to_colorref, rgba_to_abgr_u32, should_apply_floating_dock,
-    AccentPolicy, RegistryBackupEntry, WinRect, WindowCompositionAttribData, ACCENT_DISABLED,
-    ACCENT_ENABLE_ACRYLICBLURBEHIND, ACCENT_ENABLE_BLURBEHIND, ACCENT_ENABLE_GRADIENT,
-    ACCENT_ENABLE_TRANSPARENTGRADIENT, DWMNCRP_DISABLED, DWMNCRP_USEWINDOWSTYLE,
-    DWMWCP_DEFAULT, DWMWCP_DONOTROUND, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR,
-    DWMWA_COLOR_DEFAULT, DWMWA_COLOR_NONE, DWMWA_EXTENDED_FRAME_BOUNDS,
-    DWMWA_NCRENDERING_POLICY, DWMWA_WINDOW_CORNER_PREFERENCE, EWX_LOGOFF, GWL_EXSTYLE, LWA_ALPHA,
-    SPI_GETWORKAREA, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    SWP_SHOWWINDOW, SW_HIDE, SW_MAXIMIZE, SW_RESTORE, SW_SHOW, TASKBAR_REGISTRY_SPEC,
-    WCA_ACCENT_POLICY, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
+    corner_preference_code, hex_to_colorref, is_active_shell_overlay_class, is_shell_skip_class,
+    rgba_to_abgr_u32, should_apply_floating_dock, AccentPolicy, RegistryBackupEntry, WinRect,
+    WindowCompositionAttribData, ACCENT_DISABLED, ACCENT_ENABLE_ACRYLICBLURBEHIND,
+    ACCENT_ENABLE_BLURBEHIND, ACCENT_ENABLE_GRADIENT, ACCENT_ENABLE_TRANSPARENTGRADIENT,
+    DWMNCRP_DISABLED, DWMNCRP_USEWINDOWSTYLE, DWMWCP_DEFAULT, DWMWCP_DONOTROUND,
+    DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_COLOR_DEFAULT, DWMWA_COLOR_NONE,
+    DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_NCRENDERING_POLICY, DWMWA_WINDOW_CORNER_PREFERENCE,
+    EWX_LOGOFF, GWL_EXSTYLE, LWA_ALPHA, SPI_GETWORKAREA, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_MAXIMIZE, SW_RESTORE,
+    SW_SHOW, TASKBAR_REGISTRY_SPEC, WCA_ACCENT_POLICY, WS_EX_APPWINDOW, WS_EX_LAYERED,
+    WS_EX_TOOLWINDOW,
 };
 use crate::platform::{
     AppEntry, HyprlandStyleOptions, MonitorRect, PicomStyleOptions, PlatformBackend, PowerAction,
@@ -57,17 +58,6 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowLongW, SetWindowLongW
 
 type SetWindowCompositionAttributeFn =
     unsafe extern "system" fn(HWND, *mut WindowCompositionAttribData) -> i32;
-
-const SKIP_CLASSES: &[&str] = &[
-    "Progman",
-    "WorkerW",
-    "Shell_TrayWnd",
-    "Shell_SecondaryTrayWnd",
-    "Windows.UI.Core.CoreWindow",
-    "DV2ControlHost",
-    "TopLevelWindowForOverflowXamlIsland",
-    "MultitaskingViewFrame",
-];
 
 fn to_wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -172,6 +162,36 @@ fn window_visible_rect(hwnd: HWND) -> Option<(RECT, RECT)> {
     Some((outer, extended))
 }
 
+fn is_system_menu_or_flyout_active() -> bool {
+    unsafe {
+        // Active classic Win32 context menu (#32768).
+        let menu_cls = to_wide("#32768");
+        let menu_hwnd = FindWindowW(menu_cls.as_ptr(), ptr::null());
+        if !menu_hwnd.is_null() && IsWindowVisible(menu_hwnd) != 0 {
+            return true;
+        }
+        // Windows 10/11 hidden tray icons overflow flyout.
+        for cls_name in [
+            "NotifyIconOverflowWindow",
+            "TopLevelWindowForOverflowXamlIsland",
+        ] {
+            let wide = to_wide(cls_name);
+            let h = FindWindowW(wide.as_ptr(), ptr::null());
+            if !h.is_null() && IsWindowVisible(h) != 0 {
+                return true;
+            }
+        }
+        let fg = GetForegroundWindow();
+        if !fg.is_null() {
+            let cls = window_class(fg);
+            if is_active_shell_overlay_class(&cls) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn is_candidate_window(hwnd: HWND, own_pid: u32) -> bool {
     if hwnd.is_null() {
         return false;
@@ -188,7 +208,7 @@ fn is_candidate_window(hwnd: HWND, own_pid: u32) -> bool {
             return false;
         }
         let cls = window_class(hwnd);
-        if SKIP_CLASSES.iter().any(|c| *c == cls) {
+        if is_shell_skip_class(&cls) {
             return false;
         }
         if window_title(hwnd).is_empty() {
@@ -766,6 +786,9 @@ impl PlatformBackend for WindowsBackend {
             self.restore_taskbar_windows(&hwnds, &mut state);
             return;
         }
+        if is_system_menu_or_flyout_active() {
+            return;
+        }
 
         let mut effective = config.style.as_str();
         if config.dynamic_on_maximize
@@ -987,6 +1010,9 @@ impl PlatformBackend for WindowsBackend {
             }
             return;
         }
+        if is_system_menu_or_flyout_active() {
+            return;
+        }
         let fg = unsafe { GetForegroundWindow() } as isize;
         let active_ref = hex_to_colorref(opts.active_color).unwrap_or(0x00FF_5C7C);
         let inactive_ref = if opts.hide_inactive_border {
@@ -1061,6 +1087,9 @@ impl PlatformBackend for WindowsBackend {
             if !state.applied_opacity.is_empty() || !state.picom_added_layered.is_empty() {
                 self.restore_opacity_locked(&mut state);
             }
+            return;
+        }
+        if is_system_menu_or_flyout_active() {
             return;
         }
         let fg = unsafe { GetForegroundWindow() } as isize;
@@ -1188,6 +1217,9 @@ impl PlatformBackend for WindowsBackend {
 
     fn adapt_windows_to_workarea(&self, edge: &str, reserved_px: i32) {
         if reserved_px <= 0 {
+            return;
+        }
+        if is_system_menu_or_flyout_active() {
             return;
         }
         // Avoid fighting the user while dragging/resizing with the left mouse button.
@@ -1530,6 +1562,9 @@ impl PlatformBackend for WindowsBackend {
     fn pin_window_rect(&self, hwnd: isize, rect: WinRect) -> bool {
         if hwnd == 0 || unsafe { IsWindow(hwnd as HWND) == 0 } {
             return false;
+        }
+        if is_system_menu_or_flyout_active() {
+            return true;
         }
         let mut cur = RECT {
             left: 0,

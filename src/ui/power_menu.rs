@@ -7,7 +7,8 @@ use crate::ui::theme::{
 };
 use crate::ui::widgets::{paint_themed_glass_surface, GlassSurfaceSpec};
 use eframe::egui::{
-    self, Color32, Frame, Key, Rect, Sense, Vec2, ViewportBuilder, ViewportId, WindowLevel,
+    self, Color32, Frame, Key, Rect, Sense, Vec2, ViewportBuilder, ViewportCommand, ViewportId,
+    WindowLevel,
 };
 use std::time::Instant;
 
@@ -18,6 +19,7 @@ pub fn viewport_id() -> ViewportId {
 pub struct PowerMenuState {
     pub visible: bool,
     pub selected_anim: String,
+    request_focus: bool,
     opened_at: Option<Instant>,
     motion: MotionEngine,
 }
@@ -27,6 +29,7 @@ impl Default for PowerMenuState {
         Self {
             visible: false,
             selected_anim: "black_hole".to_string(),
+            request_focus: false,
             opened_at: None,
             motion: MotionEngine::new(),
         }
@@ -37,12 +40,14 @@ impl PowerMenuState {
     pub fn open(&mut self, anim: impl Into<String>) {
         self.selected_anim = anim.into();
         self.visible = true;
+        self.request_focus = true;
         self.opened_at = Some(Instant::now());
         self.motion.mark_active();
     }
 
     pub fn close(&mut self) {
         self.visible = false;
+        self.request_focus = false;
         self.opened_at = None;
     }
 }
@@ -80,6 +85,10 @@ pub fn show_power_menu(
         .unwrap_or(1.0);
 
     ctx.show_viewport_immediate(viewport_id(), builder, |ui, _class| {
+        if state.request_focus {
+            ui.ctx().send_viewport_cmd(ViewportCommand::Focus);
+            state.request_focus = false;
+        }
         if ui.input(|i| i.key_pressed(Key::Escape)) {
             close_now = true;
             return;
@@ -95,9 +104,9 @@ pub fn show_power_menu(
         }
 
         let scrim = if is_light {
-            Color32::from_rgba_unmultiplied(238, 243, 252, (206.0 * bg_t) as u8)
+            Color32::from_rgba_unmultiplied(245, 246, 248, (216.0 * bg_t) as u8)
         } else {
-            Color32::from_rgba_unmultiplied(6, 10, 20, (202.0 * bg_t) as u8)
+            Color32::from_rgba_unmultiplied(10, 12, 16, (206.0 * bg_t) as u8)
         };
         let frame = Frame::new().fill(scrim);
         egui::CentralPanel::default()
@@ -125,35 +134,35 @@ pub fn show_power_menu(
                     (
                         Icon::Power,
                         "Apagar",
-                        "Animación + Apagar",
+                        "Efecto y apagado",
                         "#ff453a",
                         PowerAction::Shutdown,
                     ),
                     (
                         Icon::Restart,
                         "Reiniciar",
-                        "Animación + Reinicio",
+                        "Efecto y reinicio",
                         "#ff9f0a",
                         PowerAction::Restart,
                     ),
                     (
                         Icon::Moon,
                         "Suspender",
-                        "Bajo consumo",
-                        "#64d2ff",
+                        "Modo de bajo consumo",
+                        "#32ade6",
                         PowerAction::Sleep,
                     ),
                     (
                         Icon::Lock,
                         "Bloquear",
-                        "Bloquea tu sesión",
-                        "#bf5af2",
+                        "Bloquear sesión actual",
+                        "#5e5ce6",
                         PowerAction::Lock,
                     ),
                     (
                         Icon::Preview,
-                        "Vista Previa",
-                        "Sin apagar el PC",
+                        "Vista previa",
+                        "Sin afectar el equipo",
                         "#30d158",
                         PowerAction::Preview,
                     ),
@@ -197,7 +206,7 @@ pub fn show_power_menu(
                         ent.alpha,
                     );
                     let border = multiply_alpha(
-                        lerp_color(pal.border, with_alpha(col, 175), anim.hover),
+                        lerp_color(pal.border, with_alpha(col, 130), anim.hover),
                         ent.alpha,
                     );
 
@@ -208,11 +217,11 @@ pub fn show_power_menu(
                             fill,
                             border,
                             border_width: 1.0,
-                            radius: 18,
-                            specular_alpha: ((175.0 + 60.0 * anim.hover) * ent.alpha).round() as u8,
-                            glow_color: Some(col),
-                            glow_alpha: ((28.0 + 18.0 * anim.hover) * ent.alpha).round() as u8,
-                            glow_blur: (14.0 + 8.0 * anim.hover) * ent.alpha,
+                            radius: 14,
+                            specular_alpha: ((95.0 + 35.0 * anim.hover) * ent.alpha).round() as u8,
+                            glow_color: None,
+                            glow_alpha: ((12.0 + 8.0 * anim.hover) * ent.alpha).round() as u8,
+                            glow_blur: (6.0 + 4.0 * anim.hover) * ent.alpha,
                         },
                         theme_mode,
                         motion.perf_tier(),
@@ -229,15 +238,15 @@ pub fn show_power_menu(
                         badge_rect,
                         GlassSurfaceSpec {
                             fill: multiply_alpha(
-                                with_alpha(col, if is_light { 34 } else { 40 }),
+                                with_alpha(col, if is_light { 24 } else { 30 }),
                                 ent.alpha,
                             ),
-                            border: multiply_alpha(with_alpha(col, 118), ent.alpha),
+                            border: multiply_alpha(with_alpha(col, 88), ent.alpha),
                             border_width: 1.0,
                             radius: badge_r.round() as u8,
-                            specular_alpha: (190.0 * ent.alpha).round() as u8,
-                            glow_color: Some(col),
-                            glow_alpha: (32.0 * ent.alpha).round() as u8,
+                            specular_alpha: (90.0 * ent.alpha).round() as u8,
+                            glow_color: None,
+                            glow_alpha: 0,
                             glow_blur: 0.0,
                         },
                         theme_mode,
@@ -280,14 +289,14 @@ pub fn show_power_menu(
                         ui.set_opacity(head_ent.alpha);
                         ui.add_space(head_ent.offset_y.max(0.0));
                         ui.label(
-                            egui::RichText::new("Menú de Energía Winux")
-                                .size((avail_w * 0.036).clamp(22.0, 30.0))
+                            egui::RichText::new("Opciones de energía")
+                                .size((avail_w * 0.036).clamp(22.0, 28.0))
                                 .strong()
                                 .color(pal.text_primary),
                         );
                         ui.add_space(4.0);
                         ui.label(
-                            egui::RichText::new("Elige una acción para lanzar tu animación GPU")
+                            egui::RichText::new("Selecciona la acción del sistema que deseas ejecutar.")
                                 .size((avail_w * 0.017).clamp(12.0, 14.0))
                                 .color(pal.text_muted),
                         );

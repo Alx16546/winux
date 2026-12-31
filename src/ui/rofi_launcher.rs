@@ -4,7 +4,8 @@ use crate::platform::{AppEntry, PlatformBackend};
 use crate::ui::icons::{paint_icon, Icon};
 use crate::ui::motion::{ease_out_expo, MotionEngine, PerfTier, SpringSpec};
 use crate::ui::theme::{
-    hex_to_color32, is_light_color, multiply_alpha, with_alpha, ThemeMode, ThemePalette,
+    contrast_text_on, hex_to_color32, is_light_color, multiply_alpha, with_alpha, ThemeMode,
+    ThemePalette,
 };
 use crate::ui::widgets::{build_themed_glass_shapes, GlassSurfaceSpec};
 use eframe::egui::epaint::Shape;
@@ -157,6 +158,7 @@ pub struct RofiState {
     pub query: String,
     pub selected: usize,
     pub request_focus: bool,
+    had_focus: bool,
     pub apps: Vec<AppEntry>,
     last_query: Option<String>,
     last_max_results: usize,
@@ -176,6 +178,7 @@ impl RofiState {
         self.selected = 0;
         self.visible = true;
         self.request_focus = true;
+        self.had_focus = false;
         self.keyboard_nav = false;
         self.opened_at = Some(Instant::now());
         self.motion.reset_spring(egui::Id::unique("winux_rofi_sel_y"), 0.0);
@@ -184,6 +187,7 @@ impl RofiState {
 
     pub fn close(&mut self) {
         self.visible = false;
+        self.had_focus = false;
         self.keyboard_nav = false;
         self.opened_at = None;
     }
@@ -286,6 +290,14 @@ pub fn show_rofi(
             return;
         }
 
+        let is_focused = ui.input(|i| i.viewport().focused);
+        if is_focused == Some(true) {
+            state.had_focus = true;
+        } else if state.had_focus && elapsed > 0.25 && is_focused == Some(false) {
+            close_now = true;
+            return;
+        }
+
         state.motion.set_theme_mode(eff_theme);
         state.motion.begin_frame(ui.ctx());
         if elapsed < 0.24 {
@@ -332,9 +344,9 @@ pub fn show_rofi(
                         border: multiply_alpha(pal.border_hover, pop_t),
                         border_width: 1.0,
                         radius,
-                        specular_alpha: (205.0 * pop_t).round() as u8,
-                        glow_color: Some(accent),
-                        glow_alpha: (28.0 * pop_t).round() as u8,
+                        specular_alpha: (125.0 * pop_t).round() as u8,
+                        glow_color: None,
+                        glow_alpha: (14.0 * pop_t).round() as u8,
                         glow_blur: 0.0,
                     },
                     eff_theme,
@@ -363,6 +375,7 @@ pub fn show_rofi(
                             .desired_width(f32::INFINITY);
                         let resp = ui.add(te);
                         if state.request_focus {
+                            ui.ctx().send_viewport_cmd(ViewportCommand::Focus);
                             resp.request_focus();
                             state.request_focus = false;
                         }
@@ -379,9 +392,9 @@ pub fn show_rofi(
                         border: pal.border,
                         border_width: 1.0,
                         radius: (radius.saturating_sub(6)).max(6),
-                        specular_alpha: 145,
+                        specular_alpha: 90,
                         glow_color: None,
-                        glow_alpha: 18,
+                        glow_alpha: 10,
                         glow_blur: 0.0,
                     },
                     eff_theme,
@@ -395,6 +408,8 @@ pub fn show_rofi(
                 let selected_idx = state.selected;
                 let scroll_selected = state.keyboard_nav;
                 let mut new_selected: Option<usize> = None;
+                let sel_fg = contrast_text_on(accent);
+                let sel_sub_fg = multiply_alpha(sel_fg, 0.80);
 
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
@@ -423,13 +438,13 @@ pub fn show_rofi(
                                         icon,
                                         icon_box.center(),
                                         14.0,
-                                        if selected { Color32::WHITE } else { accent },
+                                        if selected { sel_fg } else { accent },
                                     );
                                     ui.add(
                                         egui::Label::new(
                                             egui::RichText::new(&item.label).size(13.0).color(
                                                 if selected {
-                                                    Color32::WHITE
+                                                    sel_fg
                                                 } else {
                                                     pal.text_primary
                                                 },
@@ -441,7 +456,7 @@ pub fn show_rofi(
                                         egui::RichText::new(format!("({})", item.sub))
                                             .size(11.0)
                                             .color(if selected {
-                                                Color32::from_rgb(0xe2, 0xe8, 0xf0)
+                                                sel_sub_fg
                                             } else {
                                                 pal.text_muted
                                             }),
@@ -475,15 +490,15 @@ pub fn show_rofi(
                                 target.size(),
                             );
                             let sel_fill = if light_rofi {
-                                with_alpha(accent, 224)
+                                with_alpha(accent, 232)
                             } else {
-                                with_alpha(accent, 118)
+                                with_alpha(accent, 210)
                             };
                             ui.painter().set(
                                 sel_slot,
                                 Shape::rect_filled(
                                     glide_rect,
-                                    CornerRadius::same(9),
+                                    CornerRadius::same(8),
                                     sel_fill,
                                 ),
                             );

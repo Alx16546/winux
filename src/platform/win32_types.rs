@@ -121,6 +121,54 @@ pub fn corner_preference_code(corners: &str) -> u32 {
     }
 }
 
+/// Window classes belonging to the Windows shell, desktop, taskbar, tray menus, or XAML flyouts
+/// that must never be touched by border/opacity/tiling/workarea enforcement.
+pub fn is_shell_skip_class(cls: &str) -> bool {
+    matches!(
+        cls,
+        "Progman"
+            | "WorkerW"
+            | "Shell_TrayWnd"
+            | "Shell_SecondaryTrayWnd"
+            | "Windows.UI.Core.CoreWindow"
+            | "DV2ControlHost"
+            | "TopLevelWindowForOverflowXamlIsland"
+            | "NotifyIconOverflowWindow"
+            | "XamlExplorerHostIslandWindow_WASDK"
+            | "Xaml_WindowedPopupClass"
+            | "MultitaskingViewFrame"
+            | "#32768"
+            | "tray_icon_app"
+            | "Shell_InputSwitchTopLevelWindow"
+            | "TaskListThumbnailWnd"
+            | "ForegroundStaging"
+            | "ApplicationManager_DesktopShellWindow"
+            | "PopupHost"
+            | "MenuSite"
+    )
+}
+
+/// Window classes representing an active Win32 popup menu or Windows shell/tray flyout.
+/// Background enforcement pauses while any of these is active to prevent closing tray menus.
+pub fn is_active_shell_overlay_class(cls: &str) -> bool {
+    matches!(
+        cls,
+        "#32768"
+            | "tray_icon_app"
+            | "NotifyIconOverflowWindow"
+            | "TopLevelWindowForOverflowXamlIsland"
+            | "XamlExplorerHostIslandWindow_WASDK"
+            | "Xaml_WindowedPopupClass"
+            | "Shell_TrayWnd"
+            | "Shell_SecondaryTrayWnd"
+            | "Windows.UI.Core.CoreWindow"
+            | "ApplicationManager_DesktopShellWindow"
+            | "Shell_InputSwitchTopLevelWindow"
+            | "PopupHost"
+            | "MenuSite"
+    )
+}
+
 /// Returns true only when the taskbar should be clipped as a rounded floating dock.
 /// Expands cleanly back to full width when `dynamic_on_maximize && has_maximized_window`.
 pub fn should_apply_floating_dock(

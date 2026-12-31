@@ -376,3 +376,59 @@ fn top_bar_rect_stays_strictly_inside_appbar_and_pins_simulated() {
     assert_eq!(snap.pinned_window_rects, vec![(42, bar_rc)]);
 }
 
+#[test]
+fn shell_skip_and_active_overlay_class_filters() {
+    use winux::platform::win32_types::{is_active_shell_overlay_class, is_shell_skip_class};
+
+    for cls in [
+        "#32768",
+        "NotifyIconOverflowWindow",
+        "TopLevelWindowForOverflowXamlIsland",
+        "XamlExplorerHostIslandWindow_WASDK",
+        "Xaml_WindowedPopupClass",
+        "tray_icon_app",
+        "ApplicationManager_DesktopShellWindow",
+        "Shell_TrayWnd",
+        "Shell_SecondaryTrayWnd",
+        "Windows.UI.Core.CoreWindow",
+        "Shell_InputSwitchTopLevelWindow",
+        "PopupHost",
+        "MenuSite",
+    ] {
+        assert!(is_shell_skip_class(cls), "expected skip class for {cls}");
+        assert!(
+            is_active_shell_overlay_class(cls),
+            "expected active overlay class for {cls}"
+        );
+    }
+
+    for desktop_cls in [
+        "Progman",
+        "WorkerW",
+        "DV2ControlHost",
+        "MultitaskingViewFrame",
+        "TaskListThumbnailWnd",
+        "ForegroundStaging",
+    ] {
+        assert!(
+            is_shell_skip_class(desktop_cls),
+            "expected skip class for {desktop_cls}"
+        );
+        assert!(
+            !is_active_shell_overlay_class(desktop_cls),
+            "desktop/background class {desktop_cls} must not pause enforcement"
+        );
+    }
+
+    for app_cls in ["Chrome_WidgetWin_1", "Notepad", "CabinetWClass", ""] {
+        assert!(
+            !is_shell_skip_class(app_cls),
+            "normal app class {app_cls} must not be skipped"
+        );
+        assert!(
+            !is_active_shell_overlay_class(app_cls),
+            "normal app class {app_cls} must not pause enforcement"
+        );
+    }
+}
+

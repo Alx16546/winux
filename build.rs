@@ -185,13 +185,13 @@ fn main() {
         res.set("ProductName", "Winux");
         res.set(
             "FileDescription",
-            "Winux alpha 1.3.6 - Inicio automatico con Windows, Auto-Update GitHub y Liquid Glass",
+            "Winux alpha 1.3.7 - Personalizacion nativa Flat Glass para Windows 10/11",
         );
-        res.set("FileVersion", "1.3.6");
-        res.set("ProductVersion", "alpha 1.3.6");
+        res.set("FileVersion", "1.3.7");
+        res.set("ProductVersion", "alpha 1.3.7");
         res.set_manifest(
             r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0" xmlns:asmv3="urn:schemas-microsoft-com:asm.v3">
-  <assemblyIdentity version="1.3.6.0" processorArchitecture="*" name="Winux" type="win32"/>
+  <assemblyIdentity version="1.3.7.0" processorArchitecture="*" name="Winux" type="win32"/>
   <asmv3:application>
     <asmv3:windowsSettings>
       <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>
