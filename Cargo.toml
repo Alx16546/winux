@@ -1,8 +1,8 @@
 [package]
 name = "winux"
-version = "1.3.4"
+version = "1.3.5"
 edition = "2024"
-description = "Personalización nativa en Rust para Windows 10/11 con Barra Linux adaptable, personalización Linux total, apagado prearmado sin trabas y Liquid Glassmorphism."
+description = "Personalización nativa en Rust para Windows 10/11 con Barra Linux fijada al espacio reservado, Modo Oscuro/Claro Liquid Glass, tipografía Apple/Google y animaciones fluidas."
 
 [[bin]]
 name = "Winux"

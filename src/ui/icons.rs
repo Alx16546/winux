@@ -17,6 +17,7 @@ pub enum Icon {
     Power,
     Restart,
     Moon,
+    Sun,
     Lock,
     Preview,
     Launcher,
@@ -47,6 +48,7 @@ impl Icon {
         Icon::Power,
         Icon::Restart,
         Icon::Moon,
+        Icon::Sun,
         Icon::Lock,
         Icon::Preview,
         Icon::Launcher,
@@ -173,6 +175,17 @@ pub fn paint_icon(painter: &egui::Painter, icon: Icon, center: Pos2, size: f32, 
                 pt_ref.y = pt_ref.y.clamp(center.y - 0.46 * s, center.y + 0.46 * s);
             }
             painter.add(PathShape::closed_line(crescent, stroke));
+        }
+        Icon::Sun => {
+            painter.circle_stroke(center, 0.19 * s, stroke);
+            for i in 0..8 {
+                let a = i as f32 * (TAU / 8.0);
+                let (ca, sa) = (a.cos(), a.sin());
+                painter.line_segment(
+                    [p(ca * 0.30, sa * 0.30), p(ca * 0.42, sa * 0.42)],
+                    stroke,
+                );
+            }
         }
         Icon::Lock => {
             let body = Rect::from_min_max(p(-0.32, -0.04), p(0.32, 0.40));

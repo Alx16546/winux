@@ -1,70 +1,34 @@
-# Winux alpha 1.3.4 (Liquid Glass + Linux Total + Pre-Armed Power)
+# Winux alpha 1.3.5 (Dark/Light Liquid Glass + Google/Apple Fonts + Fluid Animations + Adaptive Bar)
 
-Programa de personalización nativo en **Rust** para **Windows 10/11** con **detalles opcionales de Linux completamente personalizables**, **Barra Linux adaptable** que evita que las ventanas la tapen, **confirmación prearmada con animación precargada en GPU** (sin trabas al apagar), estética **Liquid Glassmorphism** con **Modo Calidad / Modo Rendimiento**, 26 iconos vectoriales minimalistas y animaciones estilo **Apple** (escala `0.97` al pulsar).
+Programa de personalización nativo en **Rust** para **Windows 10/11** con **Barra Linux fijada exactamente al espacio reservado**, **solo Modo Oscuro / Modo Claro** en **Liquid Glassmorphism**, **tipografía Apple (SF Pro / Inter) y Google (Roboto / Google Sans)** intercambiable al instante, **27 iconos vectoriales minimalistas** y animaciones fluidas estilo **Apple** (escala `0.97` al pulsar).
 
-> **Novedad en alpha 1.3.4**: adaptación automática de ventanas bajo la **Barra Linux**, personalización completa de *Barra Linux*, *Rofi*, *Hyprland*, *Picom*, *Tiling* y *WinuxFetch*, y botón de **Apagar** en la Barra Linux con **confirmación prearmada y animación ya cargada en memoria** para arrancar sin tirones.
-
----
-
-## Novedades principales de Winux alpha 1.3.4
-
-- **Barra Linux adaptable a las ventanas (`src/platform/windows_backend.rs`, `src/platform/win32_types.rs`)**:
-  - Protocolo Win32 `ABM_QUERYPOS` → `ABM_SETPOS` corregido para re-fijar el grosor exacto del AppBar y usar coordenadas reales del monitor principal.
-  - `reserve_screen_space` y `adapt_open_windows` activados por defecto: desplaza/reajusta automáticamente ventanas normales y maximizadas que invadan la Barra Linux (evitando bucles y sin pelear con el arrastre del ratón).
-  - Detección y re-registro automático del HWND de la Barra Linux si el viewport se recrea tras cerrar el overlay de apagado.
-  - Tiling con conciencia de borde (`top`/`bottom`), monitor activo y separación de huecos interiores (`tiling_gap`) y exteriores (`tiling_outer_gap`).
-- **Detalles de Linux completamente personalizables (`config.json` 100% retrocompatible)**:
-  - **Barra Linux**: color de fondo, acento personalizado opcional, radio de esquinas, márgenes X/Y, cantidad de espacios de trabajo (`1–8`), botón lanzador configurable, reloj `24h/12h` con fecha/segundos opcionales y confirmación prearmada de energía.
-  - **Rofi**: ancho, límite de resultados, color de fondo, opacidad, acento personalizado, radio de esquinas, placeholder, validación de atajo en vivo, botón de prueba y navegación teclado/ratón sin conflictos con auto-scroll.
-  - **Hyprland (DWM Win11)**: ocultar borde en inactivas, excluir maximizadas y colorear la barra de título nativa (`DWMWA_CAPTION_COLOR`) con restauración completa.
-  - **Picom**: opacidad independiente para ventana activa e inactivas, exclusión de maximizadas y limpieza real de `WS_EX_LAYERED` al desactivar/restaurar.
-  - **Tiling**: hueco interior + margen exterior y **cuadrantes opcionales (`Ctrl+Alt+1..4`)**; la flecha arriba ahora ajusta a la mitad superior.
-  - **WinuxFetch**: 5 estilos ASCII (`Winux`, `Arch`, `Tux`, `Minimal`, `Sin logo`), título personalizado, color de fondo/acento, radio, margen, campos activables individualmente (OS, Uptime, Perfil, Disco, CPU, RAM) y separación automática de la Barra Linux.
-- **Apagado prearmado desde la Barra Linux (cero tirones)**:
-  - `ShutdownOverlayState::start_async` mueve la captura del escritorio, listado de procesos, LUTs CPU y síntesis WAV fuera del hilo de UI (`< 0.1 ms`).
-  - Precalienta el pipeline WGSL y sube la textura del escritorio a VRAM antes de mostrar la tarjeta Liquid Glass **«¿Estás seguro de que quieres apagar?»** con la animación lista en el fotograma inicial.
-  - Permite cambiar acción (`Apagar / Reiniciar / Suspender / Bloquear / Vista previa`), confirmar con clic/`Enter` o cancelar con `Esc`.
-- **Correcciones adicionales de auditoría**:
-  - Salida limpia en modo `--power-menu` al descartar el menú sin elegir acción.
-  - Culling de tarjetas fuera de pantalla en `setting_card` para mantener **30+ FPS** incluso en páginas con muchos controles.
-  - Validación de atajos globales en tiempo real antes de re-registrar y normalización de `-0.0` a `0.0` en la calculadora segura (`math_eval`).
+> **Novedad en alpha 1.3.5**: la **Barra Linux** se fija al rectángulo exacto aprobado por Windows (`register_appbar_ex` + `pin_window_rect`), eliminando el espacio vacío superior; la app usa únicamente **Modo Oscuro / Modo Claro** con fondos seda adaptativos; incorpora fuentes **Apple (Inter/SF Pro)** y **Google (Roboto/Google Sans)**; y mejora todas las animaciones con resortes `FLUID` y `ELASTIC`.
 
 ---
 
-## Características principales
+## Novedades principales de Winux alpha 1.3.5
 
-### 1. Animaciones de apagado a pantalla completa (60–240+ FPS)
-- **Agujero Negro (Interstellar / Violeta Cósmico / Estrella Azul / Carmesí)**
-- **Supernova Cósmica** *(v1.1)*
-- **Systemd Linux TTY** (*Arch Linux*, *Winux OS 1.1*, *Ubuntu*, *Fedora* o *Debian*)
-- **TV CRT Retro**
-- **Lluvia Matrix**
-- **Glitch Cyber RGB**
-- **Menú de Energía Winux** (`Ctrl+Alt+P`) y **Confirmación Prearmada** desde la Barra Linux.
-
-### 2. Barra de tareas al gusto
-- Estilos en vivo vía Win32 `SetWindowCompositionAttribute`: **Acrílico**, **Blur**, **Transparente**, **Sólido**, **Oculta** o **Por defecto**.
-- **Cambio dinámico** al maximizar y **Modo Dock Flotante** sin recuadro negro.
-- Opciones reversibles del Registro de Windows 11 con respaldo en `%APPDATA%\Winux\backup_state.json`.
-
-### 3. Modo Calidad (Liquid Glass) / Modo Rendimiento (Flat)
-- Cambio rápido en 1 clic desde la píldora inferior de la barra lateral o *Sistema y Atajos*, persistente en `config.json` (`system.ui_mode`).
-- 26 iconos vectoriales minimalistas (`src/ui/icons.rs`).
-
-### 4. Perfiles en 1 clic
-1. **Windows Clásico / Restaurar**
-2. **Agujero Negro Cósmico**
-3. **Supernova Ultra (GPU v1.1)**
-4. **Hyprland Neon (Linux Rice)**
-5. **Arch Minimal / TTY**
-6. **Retro CRT Cyber**
+- **Barra Linux fijada al espacio reservado (cero hueco vacío arriba)**:
+  - `register_appbar_ex` devuelve el rectángulo exacto aprobado por `ABM_QUERYPOS` → `ABM_SETPOS`.
+  - `compute_top_bar_rect_in_appbar` posiciona la barra estrictamente dentro de su franja reservada (con soporte DPI `PerMonitorV2` y guardia contra `outer_rect` drift).
+  - `pin_window_rect` mantiene `"Winux Top Bar"` anclada **antes** de adaptar otras ventanas en `EnforcementWorker`, evitando que Explorer la empuje hacia abajo.
+- **Solo Modo Oscuro / Modo Claro (`system.theme_mode`)**:
+  - Crossfade suave al alternar tema en 1 clic desde la píldora inferior de la barra lateral o *Sistema y Atajos*.
+  - Fondos de seda Liquid Glass independientes para Modo Oscuro y Modo Claro, barra de título nativa (`DWMWA_USE_IMMERSIVE_DARK_MODE`), Barra Linux, Rofi, WinuxFetch, Menú de Energía y modal prearmado.
+- **Tipografía Apple y Google (`system.font_style`)**:
+  - **Apple (`apple`)**: *SF Pro* si está instalada en Windows o **Inter** integrada (`assets/fonts/Inter-Regular.otf`, OFL-1.1).
+  - **Google (`google`)**: *Google Sans / Product Sans* si está instalada en Windows o **Roboto** integrada (`assets/fonts/Roboto-Regular.ttf`, Apache-2.0).
+- **Animaciones mejoradas en toda la app (`30+ FPS`, `0%` en reposo)**:
+  - Resortes `FLUID` y `ELASTIC` con estiramiento por velocidad en la píldora lateral, `glass_segmented` y workspaces de la Barra Linux.
+  - Ripple suave e icono animado en botones (`0.97` press), estiramiento de gota en toggles, pop en sliders, ola en `taskbar_preview`, `Dynamic Island` elástico en toasts, Spotlight pop-in + fila deslizante en Rofi, escalonado radial en Menú de Energía y `ArmedConfirm` fluido.
+  - 27 iconos vectoriales minimalistas (`src/ui/icons.rs`, incluye `Icon::Sun`).
 
 ---
 
 ## Instalación y ejecución en Windows
 
 ### Opción recomendada (Release ZIP)
-1. Descarga **`Winux-v1.3.4-Windows-x64.zip`** desde GitHub Releases.
+1. Descarga **`Winux-v1.3.5-Windows-x64.zip`** desde GitHub Releases.
 2. Descomprime el ZIP en una carpeta.
 3. Haz doble clic en **`Winux.exe`** (no requiere Python ni dependencias).
 
@@ -83,7 +47,7 @@ Winux.exe --preview systemd_linux
 Winux.exe --power-menu           # Abrir directamente el Menú de Energía
 Winux.exe --minimized            # Iniciar en la bandeja del sistema
 Winux.exe --restore              # Restaurar barra y bordes originales
-Winux.exe --benchmark            # Medir FPS/ms en Modo Calidad, Modo Rendimiento y motor multicore
+Winux.exe --benchmark            # Medir FPS/ms en Modo Oscuro/Claro y motor multicore
 Winux.exe --simulate             # Modo simulación (sin tocar Win32)
 ```
 
@@ -107,4 +71,4 @@ Winux.exe --simulate             # Modo simulación (sin tocar Win32)
 cargo clippy --all-targets -- -D warnings
 cargo test --all-targets
 ```
-Incluye validación semántica del shader WGSL con `naga`, pruebas del ciclo asíncrono/prearmado de apagado, geometría AppBar/workarea/tiling (`top`/`bottom` y cuadrantes), compatibilidad retroactiva de configuración `alpha 1.0–1.3.4`, límites de resultados en Rofi, normalización `-0` en `math_eval`, 26 iconos vectoriales, óptica Liquid Glass vs Modo Rendimiento, layout responsivo, culling y presupuesto 30+ FPS en todas las páginas.
+Incluye validación semántica del shader WGSL con `naga`, pruebas del ciclo asíncrono/prearmado de apagado, geometría AppBar/pinning/workarea/tiling (`top`/`bottom` y cuadrantes), compatibilidad retroactiva de `config.json` (`alpha 1.0–1.3.5`), temas Oscuro/Claro y fuentes Apple/Google, 27 iconos vectoriales, estabilidad de resortes `FLUID`/`ELASTIC`, layout responsivo, culling y presupuesto 30+ FPS en todas las páginas.

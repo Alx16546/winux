@@ -1,0 +1,11 @@
+Bundled Typography Licenses for Winux
+
+1. Inter-Regular.otf (Apple-style UI fallback when SF Pro is not installed)
+   - Font Family: Inter
+   - License: SIL Open Font License 1.1 (OFL-1.1)
+   - Copyright (c) The Inter Project Authors (https://rsms.me/inter/)
+
+2. Roboto-Regular.ttf (Google-style UI fallback when Google Sans is not installed)
+   - Font Family: Roboto
+   - License: Apache License, Version 2.0
+   - Copyright (c) Google LLC / Android Open Source Project

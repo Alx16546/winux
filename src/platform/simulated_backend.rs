@@ -31,6 +31,7 @@ pub struct SimulatedState {
     pub startup_enabled: bool,
     pub startup_command: String,
     pub registered_appbars: HashMap<isize, (String, i32)>,
+    pub pinned_window_rects: Vec<(isize, crate::platform::win32_types::WinRect)>,
     pub restored_taskbar_count: usize,
     pub restored_effects_count: usize,
 }
@@ -259,6 +260,35 @@ impl PlatformBackend for SimulatedBackend {
         if let Ok(mut s) = self.state.lock() {
             s.registered_appbars
                 .insert(hwnd, (edge.to_string(), height));
+        }
+        true
+    }
+
+    fn register_appbar_ex(
+        &self,
+        hwnd: isize,
+        edge: &str,
+        height: i32,
+    ) -> Option<crate::platform::win32_types::WinRect> {
+        if !self.register_appbar(hwnd, edge, height) {
+            return None;
+        }
+        let primary = self.get_monitors().into_iter().find(|m| m.is_primary)?;
+        Some(crate::platform::win32_types::clamp_appbar_rect_after_query(
+            crate::platform::win32_types::WinRect {
+                left: primary.x,
+                top: primary.y,
+                right: primary.x + primary.width,
+                bottom: primary.y + primary.height,
+            },
+            edge,
+            height,
+        ))
+    }
+
+    fn pin_window_rect(&self, hwnd: isize, rect: crate::platform::win32_types::WinRect) -> bool {
+        if let Ok(mut s) = self.state.lock() {
+            s.pinned_window_rects.push((hwnd, rect));
         }
         true
     }

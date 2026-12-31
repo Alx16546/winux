@@ -278,3 +278,41 @@ fn linux_and_topbar_full_customization_roundtrip_and_clamping() {
     save_config(&custom, Some(&path)).expect("save");
     assert_eq!(load_config(Some(&path)), custom);
 }
+
+#[test]
+fn theme_mode_and_font_style_validation_and_round_trip() {
+    // Legacy JSON without theme_mode / font_style falls back cleanly to dark + apple.
+    let legacy = json!({
+        "system": {
+            "ui_mode": "performance"
+        }
+    });
+    let parsed_legacy = WinuxConfig::from_json_value(&legacy);
+    assert_eq!(parsed_legacy.system.theme_mode, "dark");
+    assert_eq!(parsed_legacy.system.font_style, "apple");
+    assert_eq!(parsed_legacy.system.ui_mode, "performance");
+
+    // Invalid values fall back to defaults.
+    let invalid = json!({
+        "system": {
+            "theme_mode": "neon_sepia",
+            "font_style": "comic_sans"
+        }
+    });
+    let parsed_invalid = WinuxConfig::from_json_value(&invalid);
+    assert_eq!(parsed_invalid.system.theme_mode, "dark");
+    assert_eq!(parsed_invalid.system.font_style, "apple");
+
+    // Round-trip save/load preserves light + google selections.
+    let dir = tempdir().expect("tempdir");
+    let path = dir.path().join("theme_font.json");
+    let mut cfg = WinuxConfig::default();
+    cfg.system.theme_mode = "light".to_string();
+    cfg.system.font_style = "google".to_string();
+    save_config(&cfg, Some(&path)).expect("save");
+    let loaded = load_config(Some(&path));
+    assert_eq!(loaded.system.theme_mode, "light");
+    assert_eq!(loaded.system.font_style, "google");
+    assert_eq!(loaded, cfg);
+}
+

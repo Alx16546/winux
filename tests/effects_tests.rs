@@ -136,8 +136,8 @@ fn async_prearmed_shutdown_overlay_lifecycle() {
     use winux::config::ShutdownFxConfig;
     use winux::platform::simulated_backend::SimulatedBackend;
     use winux::platform::PowerAction;
-    use winux::ui::motion::UiQualityMode;
     use winux::ui::shutdown_overlay::{OverlayPhase, ShutdownOverlayState};
+    use winux::ui::theme::ThemeMode;
 
     let backend = Arc::new(SimulatedBackend::new());
     let fx = ShutdownFxConfig {
@@ -155,7 +155,7 @@ fn async_prearmed_shutdown_overlay_lifecycle() {
         backend,
         true,
         "#7c5cff".to_string(),
-        UiQualityMode::Quality,
+        ThemeMode::Dark,
     );
     let spawn_ms = t0.elapsed().as_secs_f64() * 1000.0;
     assert!(

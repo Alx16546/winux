@@ -40,6 +40,8 @@ pub const VALID_CORNERS: &[&str] = &["default", "round", "round_small", "square"
 pub const VALID_FETCH_POSITIONS: &[&str] = &["top_right", "top_left", "bottom_right", "bottom_left"];
 pub const VALID_FETCH_LOGOS: &[&str] = &["winux", "arch", "tux", "minimal", "none"];
 pub const VALID_UI_MODES: &[&str] = &["quality", "performance"];
+pub const VALID_THEME_MODES: &[&str] = &["dark", "light"];
+pub const VALID_FONT_STYLES: &[&str] = &["apple", "google"];
 
 pub fn is_valid_hex_color(s: &str) -> bool {
     let trimmed = s.trim();
@@ -832,6 +834,8 @@ impl LinuxDetailsConfig {
 pub struct SystemConfig {
     pub accent_color: String,
     pub ui_mode: String,
+    pub theme_mode: String,
+    pub font_style: String,
     pub start_with_windows: bool,
     pub start_minimized: bool,
     pub keep_changes_on_exit: bool,
@@ -842,6 +846,8 @@ impl Default for SystemConfig {
         Self {
             accent_color: "#7c5cff".to_string(),
             ui_mode: "quality".to_string(),
+            theme_mode: "dark".to_string(),
+            font_style: "apple".to_string(),
             start_with_windows: false,
             start_minimized: false,
             keep_changes_on_exit: false,
@@ -853,6 +859,8 @@ impl SystemConfig {
     pub fn normalize(&mut self) {
         self.accent_color = hex_color_str(&self.accent_color, "#7c5cff");
         self.ui_mode = choice_str(&self.ui_mode, VALID_UI_MODES, "quality");
+        self.theme_mode = choice_str(&self.theme_mode, VALID_THEME_MODES, "dark");
+        self.font_style = choice_str(&self.font_style, VALID_FONT_STYLES, "apple");
     }
 
     pub fn from_json(v: &Value) -> Self {
@@ -863,6 +871,8 @@ impl SystemConfig {
         Self {
             accent_color: hex_color(obj.get("accent_color"), &def.accent_color),
             ui_mode: choice(obj.get("ui_mode"), VALID_UI_MODES, &def.ui_mode),
+            theme_mode: choice(obj.get("theme_mode"), VALID_THEME_MODES, &def.theme_mode),
+            font_style: choice(obj.get("font_style"), VALID_FONT_STYLES, &def.font_style),
             start_with_windows: coerce_bool(obj.get("start_with_windows"), def.start_with_windows),
             start_minimized: coerce_bool(obj.get("start_minimized"), def.start_minimized),
             keep_changes_on_exit: coerce_bool(

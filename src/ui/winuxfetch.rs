@@ -1,27 +1,29 @@
 use crate::config::{LinuxDetailsConfig, TopBarConfig};
 use crate::core::system_stats::{StaticSystemInfo, SystemSnapshot};
 use crate::platform::win32_types::compute_appbar_reserved_height;
-use crate::ui::motion::{PerfTier, UiQualityMode};
+use crate::ui::motion::{ease_out_expo, MotionEngine, PerfTier, SpringSpec};
 use crate::ui::theme::{
-    hex_to_color32, surface_fill_for_mode, with_alpha, BORDER_SUBTLE, GLASS_BORDER_HOVER,
-    PERF_CARD_FILL, TEXT_PRIMARY,
+    hex_to_color32, is_light_color, multiply_alpha, with_alpha, ThemeMode, ThemePalette,
 };
-use crate::ui::widgets::{build_glass_surface_shapes, GlassSurfaceSpec};
+use crate::ui::widgets::{build_themed_glass_shapes, GlassSurfaceSpec};
 use eframe::egui::epaint::Shape;
 use eframe::egui::{
-    self, Color32, CornerRadius, Frame, Margin, Stroke, Vec2, ViewportBuilder, ViewportCommand,
-    ViewportId, WindowLevel,
+    self, Color32, CornerRadius, Frame, Margin, Vec2, ViewportBuilder, ViewportCommand, ViewportId,
+    WindowLevel,
 };
+use std::time::Instant;
 
 const WINUX_ASCII: &str = " ▄██▄  ▄██▄\n ▀██▀  ▀██▀\n ▄██▄  ▄██▄\n ▀██▀  ▀██▀\n  \\ WINUX /";
 const ARCH_ASCII: &str = "     /\\\n    /  \\\n   /\\   \\\n  /  __  \\\n /__/  \\__\\";
 const TUX_ASCII: &str = "   .--.\n  |o_o |\n  |:_/ |\n //   \\ \\\n(|     | )";
 const MINIMAL_ASCII: &str = " ┌───┐\n │ W │\n └───┘\n  WINUX";
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct WinuxFetchRuntimeState {
     last_geom: Option<(f32, f32, f32, f32)>,
     last_passthrough: Option<bool>,
+    opened_at: Option<Instant>,
+    motion: MotionEngine,
 }
 
 pub fn viewport_id() -> ViewportId {
@@ -38,15 +40,36 @@ fn logo_art(style: &str) -> Option<&'static str> {
     }
 }
 
-fn gauge_bar(ui: &mut egui::Ui, prefix: &str, percent: f32, accent: Color32) {
-    let pct = (percent / 100.0).clamp(0.0, 1.0);
+fn gauge_bar(
+    ui: &mut egui::Ui,
+    motion: &mut MotionEngine,
+    id_salt: &str,
+    prefix: &str,
+    percent: f32,
+    accent: Color32,
+    light_bg: bool,
+) {
+    let target = (percent / 100.0).clamp(0.0, 1.0);
+    let pct = motion
+        .spring_from(egui::Id::unique(id_salt), target, target, SpringSpec::SMOOTH)
+        .clamp(0.0, 1.0);
+    let text_color = ThemePalette::for_mode(if light_bg {
+        ThemeMode::Light
+    } else {
+        ThemeMode::Dark
+    })
+    .text_primary;
     let desired = Vec2::new(ui.available_width(), 14.0);
     let (rect, _) = ui.allocate_exact_size(desired, egui::Sense::hover());
     let p = ui.painter();
     p.rect_filled(
         rect,
         CornerRadius::same(5),
-        Color32::from_rgba_unmultiplied(255, 255, 255, 24),
+        if light_bg {
+            Color32::from_rgba_unmultiplied(15, 23, 42, 24)
+        } else {
+            Color32::from_rgba_unmultiplied(255, 255, 255, 24)
+        },
     );
     let fill_rect =
         egui::Rect::from_min_size(rect.min, Vec2::new(rect.width() * pct, rect.height()));
@@ -56,7 +79,11 @@ fn gauge_bar(ui: &mut egui::Ui, prefix: &str, percent: f32, accent: Color32) {
         egui::Align2::CENTER_CENTER,
         format!("{prefix}{percent:.0}%"),
         egui::FontId::monospace(9.5),
-        TEXT_PRIMARY,
+        if light_bg && pct > 0.45 {
+            Color32::WHITE
+        } else {
+            text_color
+        },
     );
 }
 
@@ -70,9 +97,18 @@ pub fn show_winuxfetch(
     static_info: &StaticSystemInfo,
     snap: &SystemSnapshot,
     screen_size: (f32, f32),
-    ui_mode: UiQualityMode,
+    theme_mode: ThemeMode,
     runtime: &mut WinuxFetchRuntimeState,
 ) {
+    if runtime.opened_at.is_none() {
+        runtime.opened_at = Some(Instant::now());
+    }
+    let elapsed = runtime
+        .opened_at
+        .map(|ts| ts.elapsed().as_secs_f32())
+        .unwrap_or(1.0);
+    let enter_t = ease_out_expo((elapsed / 0.34).clamp(0.0, 1.0));
+
     let (sw, sh) = (screen_size.0.max(400.0), screen_size.1.max(260.0));
     let ascii = logo_art(&cfg.winuxfetch_logo_style);
 
@@ -133,19 +169,22 @@ pub fn show_winuxfetch(
         global_accent_hex
     };
     let accent = hex_to_color32(accent_hex);
-    let bg_base = hex_to_color32(&cfg.winuxfetch_bg_color);
+    let bg_base = if theme_mode.is_light() && cfg.winuxfetch_bg_color.eq_ignore_ascii_case("#101624")
+    {
+        Color32::from_rgb(0xf4, 0xf7, 0xfc)
+    } else {
+        hex_to_color32(&cfg.winuxfetch_bg_color)
+    };
+    let light_bg = is_light_color(bg_base);
+    let eff_theme = if light_bg {
+        ThemeMode::Light
+    } else {
+        ThemeMode::Dark
+    };
+    let pal = ThemePalette::for_mode(eff_theme);
     let alpha = cfg.winuxfetch_opacity.clamp(80, 255) as u8;
-    let fill = with_alpha(bg_base, alpha);
-    let perf_fill = with_alpha(
-        if cfg.winuxfetch_bg_color.eq_ignore_ascii_case("#101624") {
-            PERF_CARD_FILL
-        } else {
-            bg_base
-        },
-        alpha.max(210),
-    );
+    let fill = multiply_alpha(with_alpha(bg_base, alpha), enter_t);
     let radius = cfg.winuxfetch_corner_radius.clamp(0, 24) as u8;
-    let is_quality = ui_mode.is_quality();
     let header_text = if cfg.winuxfetch_title.trim().is_empty() {
         format!("winux@{}", static_info.hostname)
     } else {
@@ -173,42 +212,37 @@ pub fn show_winuxfetch(
             runtime.last_passthrough = Some(cfg.winuxfetch_click_through);
         }
 
-        let frame = if is_quality {
-            Frame::NONE.inner_margin(Margin::symmetric(16, 14))
-        } else {
-            Frame::new()
-                .fill(perf_fill)
-                .stroke(Stroke::new(1.0, BORDER_SUBTLE))
-                .corner_radius(CornerRadius::same(radius))
-                .inner_margin(Margin::symmetric(16, 14))
-        };
+        runtime.motion.set_theme_mode(eff_theme);
+        runtime.motion.begin_frame(ui.ctx());
+        if elapsed < 0.36 {
+            runtime.motion.mark_active();
+        }
 
+        let frame = Frame::NONE.inner_margin(Margin::symmetric(16, 14));
         egui::CentralPanel::default()
             .frame(frame)
             .show(ui, |ui| {
-                if is_quality {
-                    let bg_slot = ui.painter().add(Shape::Noop);
-                    let shapes = build_glass_surface_shapes(
-                        ui.max_rect().expand2(Vec2::new(16.0, 14.0)),
-                        GlassSurfaceSpec {
-                            fill,
-                            border: surface_fill_for_mode(
-                                GLASS_BORDER_HOVER,
-                                BORDER_SUBTLE,
-                                ui_mode,
-                            ),
-                            border_width: 1.0,
-                            radius,
-                            specular_alpha: 185,
-                            glow_color: Some(accent),
-                            glow_alpha: 26,
-                            glow_blur: 0.0,
-                        },
-                        ui_mode,
-                        PerfTier::Full,
-                    );
-                    ui.painter().set(bg_slot, Shape::Vec(shapes));
-                }
+                ui.set_opacity(enter_t);
+                let bg_slot = ui.painter().add(Shape::Noop);
+                let shapes = build_themed_glass_shapes(
+                    ui.max_rect()
+                        .expand2(Vec2::new(16.0, 14.0))
+                        .translate(Vec2::new(0.0, (1.0 - enter_t) * 10.0)),
+                    GlassSurfaceSpec {
+                        fill,
+                        border: multiply_alpha(pal.border_hover, enter_t),
+                        border_width: 1.0,
+                        radius,
+                        specular_alpha: (185.0 * enter_t).round() as u8,
+                        glow_color: Some(accent),
+                        glow_alpha: (26.0 * enter_t).round() as u8,
+                        glow_blur: 0.0,
+                    },
+                    eff_theme,
+                    PerfTier::Full,
+                );
+                ui.painter().set(bg_slot, Shape::Vec(shapes));
+
                 ui.horizontal_centered(|ui| {
                     if let Some(art) = ascii {
                         ui.label(
@@ -234,7 +268,7 @@ pub fn show_winuxfetch(
                                 egui::RichText::new(format!("OS:     {}", static_info.os_name))
                                     .monospace()
                                     .size(10.0)
-                                    .color(Color32::from_rgb(0xcb, 0xd5, 0xe1)),
+                                    .color(pal.text_body),
                             );
                         }
                         if cfg.winuxfetch_show_uptime {
@@ -242,7 +276,7 @@ pub fn show_winuxfetch(
                                 egui::RichText::new(format!("Uptime: {}", snap.uptime_str))
                                     .monospace()
                                     .size(10.0)
-                                    .color(Color32::from_rgb(0xcb, 0xd5, 0xe1)),
+                                    .color(pal.text_body),
                             );
                         }
                         if cfg.winuxfetch_show_preset {
@@ -250,7 +284,7 @@ pub fn show_winuxfetch(
                                 egui::RichText::new(format!("Perfil: {active_preset}"))
                                     .monospace()
                                     .size(10.0)
-                                    .color(Color32::from_rgb(0xcb, 0xd5, 0xe1)),
+                                    .color(pal.text_body),
                             );
                         }
                         if cfg.winuxfetch_show_disk {
@@ -261,20 +295,38 @@ pub fn show_winuxfetch(
                                 ))
                                 .monospace()
                                 .size(10.0)
-                                .color(Color32::from_rgb(0xcb, 0xd5, 0xe1)),
+                                .color(pal.text_body),
                             );
                         }
                         if gauge_count > 0 {
                             ui.add_space(4.0);
                         }
                         if cfg.winuxfetch_show_cpu {
-                            gauge_bar(ui, "CPU ", snap.cpu_percent, accent);
+                            gauge_bar(
+                                ui,
+                                &mut runtime.motion,
+                                "winuxfetch_cpu_bar",
+                                "CPU ",
+                                snap.cpu_percent,
+                                accent,
+                                light_bg,
+                            );
                         }
                         if cfg.winuxfetch_show_ram {
-                            gauge_bar(ui, "RAM ", snap.ram_percent, accent);
+                            gauge_bar(
+                                ui,
+                                &mut runtime.motion,
+                                "winuxfetch_ram_bar",
+                                "RAM ",
+                                snap.ram_percent,
+                                accent,
+                                light_bg,
+                            );
                         }
                     });
                 });
             });
+
+        runtime.motion.end_frame(ui.ctx());
     });
 }

@@ -1,4 +1,4 @@
-use crate::config::parse_hex_rgb;
+use crate::config::{parse_hex_rgb, TopBarConfig};
 use serde::{Deserialize, Serialize};
 use std::ffi::c_void;
 
@@ -57,6 +57,7 @@ pub const SWP_NOMOVE: u32 = 0x0002;
 pub const SWP_NOZORDER: u32 = 0x0004;
 pub const SWP_NOACTIVATE: u32 = 0x0010;
 pub const SWP_FRAMECHANGED: u32 = 0x0020;
+pub const SWP_SHOWWINDOW: u32 = 0x0040;
 
 pub const SPI_GETWORKAREA: u32 = 0x0030;
 pub const EWX_LOGOFF: u32 = 0x0000_0000;
@@ -166,6 +167,44 @@ pub fn clamp_appbar_rect_after_query(queried: WinRect, edge: &str, height: i32) 
             right: queried.right,
             bottom: queried.top + h,
         }
+    }
+}
+
+/// Computes the exact physical rect of the Linux Bar strictly inside the shell-approved `appbar_rc`.
+pub fn compute_top_bar_rect_in_appbar(
+    appbar_rc: WinRect,
+    cfg: &TopBarConfig,
+    ppp: f32,
+) -> WinRect {
+    let scale = if ppp.is_finite() && ppp > 0.25 {
+        ppp
+    } else {
+        1.0
+    };
+    if cfg.style == "full_bar" {
+        return appbar_rc;
+    }
+    let appbar_w = (appbar_rc.right - appbar_rc.left).max(1);
+    let appbar_h = (appbar_rc.bottom - appbar_rc.top).max(1);
+    let h_px = ((cfg.height.clamp(28, 44) as f32) * scale)
+        .round()
+        .max(1.0) as i32;
+    let clamped_h = h_px.min(appbar_h);
+    let pad_x = (((cfg.margin_x.clamp(0, 64) as f32) * scale).round() as i32).min(appbar_w / 4);
+    let max_pad_y = (appbar_h - clamped_h).max(0);
+    let pad_y = (((cfg.margin_y.clamp(0, 24) as f32) * scale).round() as i32).min(max_pad_y);
+    let (top, bottom) = if cfg.position == "bottom" {
+        let b = appbar_rc.bottom - pad_y;
+        ((b - clamped_h).max(appbar_rc.top), b)
+    } else {
+        let t = appbar_rc.top + pad_y;
+        (t, (t + clamped_h).min(appbar_rc.bottom))
+    };
+    WinRect {
+        left: appbar_rc.left + pad_x,
+        top,
+        right: (appbar_rc.right - pad_x).max(appbar_rc.left + pad_x + 1),
+        bottom,
     }
 }
 

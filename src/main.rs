@@ -14,7 +14,6 @@ use winux::effects::{AnimationKind, BlackHolePalette};
 use winux::platform::create_backend;
 use winux::ui::app::{LaunchMode, WinuxApp};
 use winux::ui::control_center::{ControlCenterUi, Page};
-use winux::ui::theme::apply_winux_theme_for_mode;
 
 #[derive(Debug, Clone, ValueEnum)]
 enum PreviewChoice {
@@ -48,8 +47,8 @@ impl PreviewChoice {
 #[derive(Debug, Parser)]
 #[command(
     name = "Winux",
-    version = "alpha 1.3.4",
-    about = "Winux alpha 1.3.4 (Liquid Glass + Quality/Performance Modes): personalización para Windows con detalles de Linux."
+    version = "alpha 1.3.5",
+    about = "Winux alpha 1.3.5 (Dark/Light Liquid Glass + Google/Apple Fonts + Fluid Animations + Adaptive Bar)"
 )]
 struct Cli {
     /// Reproduce directamente una animación de apagado en modo vista previa segura.
@@ -72,20 +71,22 @@ struct Cli {
     #[arg(long)]
     simulate: bool,
 
-    /// Ejecuta un benchmark de la UI alpha 1.3.4 (Calidad y Rendimiento) y del motor multicore Rust.
+    /// Ejecuta un benchmark de la UI alpha 1.3.5 (Modo Oscuro y Modo Claro) y del motor multicore Rust.
     #[arg(long)]
     benchmark: bool,
 }
 
-fn run_ui_benchmark_mode(mode_key: &str, mode_title: &str) {
-    println!("Winux alpha 1.3.4 — Benchmark UI ({mode_title}) @ 1040x680");
+fn run_ui_benchmark_mode(theme_key: &str, font_key: &str, mode_title: &str) {
+    println!("Winux alpha 1.3.5 — Benchmark UI ({mode_title}) @ 1040x680");
     let ctx = egui::Context::default();
     let mut cfg = WinuxConfig::default();
-    cfg.system.ui_mode = mode_key.to_string();
-    apply_winux_theme_for_mode(
+    cfg.system.theme_mode = theme_key.to_string();
+    cfg.system.font_style = font_key.to_string();
+    winux::ui::theme::apply_winux_fonts(&ctx, winux::ui::theme::FontStyle::from_key(font_key));
+    winux::ui::theme::apply_winux_theme_for_theme(
         &ctx,
         &cfg.system.accent_color,
-        winux::ui::motion::UiQualityMode::from_key(mode_key),
+        winux::ui::theme::ThemeMode::from_key(theme_key),
     );
     let mut cc_ui = ControlCenterUi::default();
 
@@ -127,14 +128,14 @@ fn run_ui_benchmark_mode(mode_key: &str, mode_title: &str) {
 }
 
 fn run_ui_benchmark() {
-    run_ui_benchmark_mode("quality", "Modo Calidad — Liquid Glass");
-    run_ui_benchmark_mode("performance", "Modo Rendimiento — Flat");
+    run_ui_benchmark_mode("dark", "apple", "Modo Oscuro — Liquid Glass + Apple (Inter)");
+    run_ui_benchmark_mode("light", "google", "Modo Claro — Liquid Glass + Google (Roboto)");
 }
 
 fn run_benchmark() {
     run_ui_benchmark();
 
-    println!("Winux alpha 1.3.4 — Benchmark CPU Multicore (Rayon) @ 640x360");
+    println!("Winux alpha 1.3.5 — Benchmark CPU Multicore (Rayon) @ 640x360");
     println!("(Nota: En modo GPU WGSL nativo los efectos corren en la GPU a 60–240+ FPS)");
     let desktop = build_simulated_desktop(1280, 720);
     let mut renderer = CpuEffectRenderer::new(

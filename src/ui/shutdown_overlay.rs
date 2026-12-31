@@ -11,15 +11,13 @@ use crate::effects::systemd::{build_systemd_lines, SystemdLine, SystemdTag};
 use crate::effects::{AnimationKind, BlackHolePalette, DesktopFrame};
 use crate::platform::{MonitorRect, PlatformBackend, PowerAction};
 use crate::ui::icons::{paint_icon, Icon};
-use crate::ui::motion::{ease_out_expo, MotionEngine, UiQualityMode};
+use crate::ui::motion::{ease_out_expo, MotionEngine, SpringSpec};
 use crate::ui::theme::{
-    hex_to_color32, lerp_color, multiply_alpha, surface_fill_for_mode, with_alpha,
-    BORDER_CONTROL, BORDER_SUBTLE, DANGER_RED, GLASS_BORDER, GLASS_BORDER_HOVER,
-    GLASS_CONTROL_FILL, GLASS_CONTROL_HOVER, GLASS_MODAL_FILL, PERF_CARD_FILL, PERF_CONTROL_FILL,
-    PERF_CONTROL_HOVER, SUCCESS_GREEN, TEXT_MUTED, TEXT_PRIMARY, WARNING_AMBER,
+    hex_to_color32, lerp_color, multiply_alpha, with_alpha, DANGER_RED, SUCCESS_GREEN, ThemeMode,
+    ThemePalette, WARNING_AMBER,
 };
 use crate::ui::widgets::{
-    build_glass_surface_shapes, danger_button_icon, glass_button, paint_glass_surface,
+    build_themed_glass_shapes, danger_button_icon, glass_button, paint_themed_glass_surface,
     primary_button_icon, GlassSurfaceSpec,
 };
 use eframe::egui::epaint::Shape;
@@ -82,7 +80,7 @@ pub struct ShutdownOverlayState {
     pub completed: bool,
     pub require_confirm: bool,
     pub accent_hex: String,
-    pub ui_mode: UiQualityMode,
+    pub theme_mode: ThemeMode,
     motion: MotionEngine,
     prep_rx: Option<Receiver<PreparedAssets>>,
 }
@@ -96,7 +94,7 @@ impl ShutdownOverlayState {
         backend: Arc<dyn PlatformBackend>,
         require_confirm: bool,
         accent_hex: String,
-        ui_mode: UiQualityMode,
+        theme_mode: ThemeMode,
     ) -> Self {
         let kind = AnimationKind::from_key(&fx.animation);
         let palette = BlackHolePalette::from_key(&fx.black_hole_palette);
@@ -225,7 +223,7 @@ impl ShutdownOverlayState {
             completed: false,
             require_confirm,
             accent_hex,
-            ui_mode,
+            theme_mode,
             motion: MotionEngine::new(),
             prep_rx: Some(rx),
         }
@@ -579,8 +577,9 @@ pub fn show_shutdown_overlay(
                 );
 
                 if overlay.phase == OverlayPhase::ArmedConfirm {
-                    let mode = overlay.ui_mode;
-                    let is_quality = mode.is_quality();
+                    let theme = overlay.theme_mode;
+                    let pal = ThemePalette::for_mode(theme);
+                    let is_light = theme.is_light();
                     let accent = hex_to_color32(&overlay.accent_hex);
                     let act_col = action_color(overlay.action);
                     let ent = ease_out_expo((elapsed / 0.24).clamp(0.0, 1.0));
@@ -592,20 +591,29 @@ pub fn show_shutdown_overlay(
                         "CPU Rayon"
                     };
 
-                    // Soft dark scrim so the confirmation card pops crisply over the poised animation
+                    overlay.motion.set_theme_mode(theme);
+                    overlay.motion.begin_frame(ui.ctx());
+                    let pop = overlay
+                        .motion
+                        .spring_from(
+                            egui::Id::unique("winux_prearmed_pop"),
+                            1.0,
+                            0.90,
+                            SpringSpec::FLUID,
+                        )
+                        .clamp(0.88, 1.04);
+
+                    // Soft themed scrim so the confirmation card pops crisply over the poised animation.
                     ui.painter().rect_filled(
                         rect,
                         CornerRadius::ZERO,
                         Color32::from_rgba_unmultiplied(
-                            4,
-                            7,
-                            16,
-                            ((if is_quality { 132.0 } else { 158.0 }) * ent) as u8,
+                            pal.scrim_color.r(),
+                            pal.scrim_color.g(),
+                            pal.scrim_color.b(),
+                            (138.0 * ent) as u8,
                         ),
                     );
-
-                    overlay.motion.set_quality_mode(mode);
-                    overlay.motion.begin_frame(ui.ctx());
 
                     let card_w = (rect.width() - 48.0).clamp(320.0, 520.0);
                     egui::Area::new(egui::Id::unique("winux_prearmed_confirm_card"))
@@ -617,15 +625,19 @@ pub fn show_shutdown_overlay(
                             let inner = Frame::NONE.inner_margin(Margin::same(24)).show(ui, |ui| {
                                 ui.set_width((card_w - 48.0).max(260.0));
 
-                                // Preloaded ready status pill
                                 let pill_txt = format!(
                                     "Animación precargada y lista  •  {} ({engine_label})",
                                     overlay.kind.short_label()
                                 );
+                                let pill_fg = if is_light {
+                                    Color32::from_rgb(0x15, 0x80, 0x3d)
+                                } else {
+                                    Color32::from_rgb(0x86, 0xef, 0xac)
+                                };
                                 let pill_galley = ui.painter().layout_no_wrap(
                                     pill_txt,
                                     FontId::proportional(11.0),
-                                    Color32::from_rgb(0x86, 0xef, 0xac),
+                                    pill_fg,
                                 );
                                 let pill_w =
                                     (pill_galley.size().x + 30.0).min(ui.available_width());
@@ -634,7 +646,7 @@ pub fn show_shutdown_overlay(
                                 ui.painter().rect_filled(
                                     pill_r,
                                     CornerRadius::same(12),
-                                    with_alpha(SUCCESS_GREEN, 28),
+                                    with_alpha(SUCCESS_GREEN, if is_light { 24 } else { 28 }),
                                 );
                                 ui.painter().rect_stroke(
                                     pill_r,
@@ -655,7 +667,7 @@ pub fn show_shutdown_overlay(
                                         pill_r.center().y - pill_galley.size().y * 0.5,
                                     ),
                                     pill_galley,
-                                    Color32::from_rgb(0xbb, 0xf7, 0xd0),
+                                    pill_fg,
                                 );
 
                                 ui.add_space(14.0);
@@ -663,7 +675,7 @@ pub fn show_shutdown_overlay(
                                 ui.horizontal(|ui| {
                                     let (badge, _) =
                                         ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
-                                    paint_glass_surface(
+                                    paint_themed_glass_surface(
                                         ui.painter(),
                                         badge,
                                         GlassSurfaceSpec {
@@ -676,7 +688,7 @@ pub fn show_shutdown_overlay(
                                             glow_alpha: (32.0 * ent).round() as u8,
                                             glow_blur: 8.0 * ent,
                                         },
-                                        mode,
+                                        theme,
                                         overlay.motion.perf_tier(),
                                     );
                                     paint_icon(
@@ -695,14 +707,14 @@ pub fn show_shutdown_overlay(
                                             ))
                                             .size(18.0)
                                             .strong()
-                                            .color(TEXT_PRIMARY),
+                                            .color(pal.text_primary),
                                         );
                                         ui.label(
                                             egui::RichText::new(
                                                 "La animación ya está en memoria para iniciarse al instante sin trabarse.",
                                             )
                                             .size(12.2)
-                                            .color(TEXT_MUTED),
+                                            .color(pal.text_muted),
                                         );
                                     });
                                 });
@@ -736,32 +748,20 @@ pub fn show_shutdown_overlay(
                                         );
                                         let draw_r = r.scale_from_center(anim.scale);
                                         let fill = if selected {
-                                            with_alpha(col, if is_quality { 58 } else { 48 })
+                                            with_alpha(col, if is_light { 215 } else { 68 })
                                         } else {
                                             lerp_color(
-                                                surface_fill_for_mode(
-                                                    GLASS_CONTROL_FILL,
-                                                    PERF_CONTROL_FILL,
-                                                    mode,
-                                                ),
-                                                surface_fill_for_mode(
-                                                    GLASS_CONTROL_HOVER,
-                                                    PERF_CONTROL_HOVER,
-                                                    mode,
-                                                ),
+                                                pal.control_fill,
+                                                pal.control_hover,
                                                 anim.hover,
                                             )
                                         };
                                         let border = if selected {
-                                            with_alpha(col, 170)
+                                            with_alpha(col, 195)
                                         } else {
-                                            surface_fill_for_mode(
-                                                GLASS_BORDER,
-                                                BORDER_SUBTLE,
-                                                mode,
-                                            )
+                                            pal.border
                                         };
-                                        paint_glass_surface(
+                                        paint_themed_glass_surface(
                                             ui.painter(),
                                             draw_r,
                                             GlassSurfaceSpec {
@@ -774,7 +774,7 @@ pub fn show_shutdown_overlay(
                                                 glow_alpha: if selected { 26 } else { 0 },
                                                 glow_blur: 0.0,
                                             },
-                                            mode,
+                                            theme,
                                             overlay.motion.perf_tier(),
                                         );
                                         ui.painter().text(
@@ -785,7 +785,7 @@ pub fn show_shutdown_overlay(
                                             if selected {
                                                 Color32::WHITE
                                             } else {
-                                                TEXT_MUTED
+                                                pal.text_muted
                                             },
                                         );
                                         if resp.clicked() {
@@ -837,25 +837,11 @@ pub fn show_shutdown_overlay(
                                 });
                             });
 
-                            let shapes = build_glass_surface_shapes(
-                                inner.response.rect,
+                            let shapes = build_themed_glass_shapes(
+                                inner.response.rect.scale_from_center(pop),
                                 GlassSurfaceSpec {
-                                    fill: multiply_alpha(
-                                        surface_fill_for_mode(
-                                            GLASS_MODAL_FILL,
-                                            PERF_CARD_FILL,
-                                            mode,
-                                        ),
-                                        ent,
-                                    ),
-                                    border: multiply_alpha(
-                                        surface_fill_for_mode(
-                                            GLASS_BORDER_HOVER,
-                                            BORDER_CONTROL,
-                                            mode,
-                                        ),
-                                        ent,
-                                    ),
+                                    fill: multiply_alpha(pal.modal_fill, ent),
+                                    border: multiply_alpha(pal.border_hover, ent),
                                     border_width: 1.0,
                                     radius: 20,
                                     specular_alpha: (215.0 * ent).round() as u8,
@@ -863,7 +849,7 @@ pub fn show_shutdown_overlay(
                                     glow_alpha: (28.0 * ent).round() as u8,
                                     glow_blur: 24.0 * ent,
                                 },
-                                mode,
+                                theme,
                                 overlay.motion.perf_tier(),
                             );
                             ui.painter().set(bg_slot, Shape::Vec(shapes));

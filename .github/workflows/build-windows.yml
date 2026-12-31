@@ -89,8 +89,8 @@ jobs:
           Copy-Item "target\release\Winux.exe" -Destination "$pkgDir\Winux.exe" -Force
 
           $leeme = @"
-          Winux $displayVer — Barra Linux Adaptable, Linux Total y Apagado Prearmado
-          ==========================================================================
+          Winux $displayVer — Barra Linux Exacta, Modo Oscuro/Claro, Fuentes Apple/Google y Animaciones Fluidas
+          ====================================================================================================
 
           Como instalar y abrir (NO requiere Python ni instalaciones extra):
           1. Extrae TODO el contenido de este archivo ZIP en una carpeta.
@@ -99,11 +99,10 @@ jobs:
              pulsa "Mas informacion" -> "Ejecutar de todas formas".
 
           Novedades de ${displayVer}:
-          - Barra Linux adaptable: corrige AppBar (ABM_QUERYPOS -> ABM_SETPOS) y adapta ventanas abiertas/maximizadas para no tapar la barra
-          - Detalles Linux personalizables al 100%: Barra Linux, Rofi, Hyprland (bordes/barra de titulo Win11), Picom, Tiling con cuadrantes y WinuxFetch
-          - Confirmacion prearmada al apagar desde la Barra Linux: precarga el efecto y la textura GPU en segundo plano y pregunta si estas seguro antes de iniciar (cero tirones)
-          - Auditoria y correccion de bugs por funcion (limpieza WS_EX_LAYERED en Picom, culling de tarjetas, validacion de atajos en vivo, -0 en calculadora, salida limpia en --power-menu)
-          - Mantiene Liquid Glassmorphism (Modo Calidad), Modo Rendimiento (Flat), 26 iconos vectoriales y animaciones Apple 0.97
+          - Barra Linux fijada al espacio reservado (cero hueco vacio arriba): usa el rectangulo exacto aprobado por ABM_SETPOS + pin_window_rect en vivo antes de adaptar ventanas
+          - Solo Modo Oscuro / Modo Claro con Liquid Glassmorphism en toda la interfaz, barra Linux, Rofi, WinuxFetch y menu de energia (con crossfade suave al cambiar)
+          - Tipografia intercambiable en vivo: Apple (SF Pro si esta instalada / Inter integrada) y Google (Google Sans si esta instalada / Roboto integrada)
+          - Todas las animaciones mejoradas: resortes FLUID y ELASTIC, estiramiento elastico por velocidad en barra lateral y controles segmentados, gota elastica en toggles, ripple tactil al pulsar, ola en vista previa, Dynamic Island elastico en avisos, Spotlight pop-in en Rofi y 27 iconos vectoriales
 
           Atajos rapidos:
           - Ctrl+Alt+P       : Abrir Menu de Energia Winux
@@ -113,7 +112,7 @@ jobs:
 
           Comandos utiles:
           - Winux.exe --restore     : Restaurar barra y bordes originales de Windows
-          - Winux.exe --benchmark   : Medir rendimiento de la UI ($displayVer) y motor multicore
+          - Winux.exe --benchmark   : Medir rendimiento de la UI ($displayVer) en Modo Oscuro/Claro y motor multicore
           - Winux.exe --power-menu  : Abrir directamente el Menu de Energia
           "@
           Set-Content -Path "$pkgDir\LEEME.txt" -Value $leeme -Encoding UTF8
@@ -144,32 +143,27 @@ jobs:
           $zipPath = $env:ZIP_PATH
           $zipName = $env:ZIP_NAME
           $notes = @'
-          ## Winux __TAG__ — Barra Linux Adaptable, Personalización Linux Total y Apagado Prearmado
+          ## Winux __TAG__ — Barra Linux Exacta, Modo Oscuro/Claro, Tipografía Apple/Google y Animaciones Fluidas
 
-          **Winux __TAG__** hace que las ventanas de Windows se adapten automáticamente a la **Barra Linux**, añade personalización completa para cada detalle Linux (*Barra Linux*, *Rofi*, *Hyprland*, *Picom*, *Tiling* y *WinuxFetch*), incorpora **confirmación prearmada con animación precargada** al pulsar apagar en la Barra Linux (cero tirones al iniciar) y corrige bugs detectados tras auditar cada módulo.
+          **Winux __TAG__** corrige el espacio vacío al reservar área con la **Barra Linux** (ahora la barra ocupa exactamente la franja aprobada por Windows y las apps se colocan justo debajo), simplifica el aspecto a **solo Modo Oscuro / Modo Claro** con Liquid Glass en toda la interfaz, incorpora **tipografía Apple (SF Pro / Inter) y Google (Roboto / Google Sans)** intercambiable al instante, y mejora todas las animaciones de la app.
 
           Descarga únicamente el archivo **__ZIP__** (no necesitas instalar Python ni Rust).
 
           ### Novedades de __TAG__
-          - **Adaptación de ventanas bajo la Barra Linux**:
-            - Protocolo Win32 `ABM_QUERYPOS` → `ABM_SETPOS` corregido para respetar el grosor exacto de la barra y coordenadas del monitor principal.
-            - `reserve_screen_space` y `adapt_open_windows` activados por defecto: reajusta ventanas normales y maximizadas que invadan la barra (sin pelear con el arrastre del ratón).
-            - Re-registro automático del HWND de la barra si se recrea al cerrar el overlay de apagado.
-            - Tiling por monitor con conciencia de borde (`top` / `bottom`).
-          - **Personalización completa de Detalles Linux (`config.json` 100% retrocompatible)**:
-            - **Barra Linux**: color de fondo, acento personalizado, radio, márgenes X/Y, espacios de trabajo (`1–8`), botón lanzador, reloj `24h/12h` con fecha/segundos opcionales y confirmación prearmada de energía.
-            - **Rofi**: ancho, resultados máximos, color de fondo, opacidad, acento personalizado, radio, placeholder, prueba directa y auto-scroll limpio por teclado.
-            - **Hyprland (DWM Win11)**: ocultar borde en inactivas, excluir maximizadas y barra de título coloreada (`DWMWA_CAPTION_COLOR`) con restauración completa.
-            - **Picom**: opacidad activa/inactiva, exclusión de maximizadas y limpieza real de `WS_EX_LAYERED` al desactivar.
-            - **Tiling**: hueco interior + margen exterior y **cuadrantes opcionales (`Ctrl+Alt+1..4`)**.
-            - **WinuxFetch**: 5 logos ASCII (`Winux`, `Arch`, `Tux`, `Minimal`, `Sin logo`), título propio, colores/radio/margen, campos activables y separación automática de la Barra Linux.
-          - **Apagado prearmado sin trabas**:
-            - Carga asíncrona fuera del hilo de UI (`capture_desktop`, procesos, LUTs CPU y audio WAV) + precalentamiento del pipeline WGSL y textura en VRAM.
-            - Muestra una tarjeta Liquid Glass **«¿Estás seguro de que quieres apagar?»** con la animación lista en pantalla, selector rápido de acción y arranque instantáneo con clic o `Enter`.
-          - **Correcciones de auditoría y rendimiento**:
-            - Culling de tarjetas fuera de pantalla en `setting_card` (manteniendo 30+ FPS y `< 250` primitivas por página).
-            - Validación en vivo de atajos globales, normalización de `-0.0` a `0.0` en `math_eval` y salida limpia de `--power-menu`.
-            - Conserva **Liquid Glassmorphism (`Modo Calidad`)**, **`Modo Rendimiento` (Flat)**, 26 iconos vectoriales minimalistas y animaciones Apple `0.97`.
+          - **Barra Linux fijada exactamente al espacio reservado**:
+            - `register_appbar_ex` devuelve el rectángulo exacto aprobado por `ABM_QUERYPOS` → `ABM_SETPOS`.
+            - `compute_top_bar_rect_in_appbar` posiciona la barra estrictamente dentro de su franja reservada (con soporte DPI `PerMonitorV2` y guardia contra `outer_rect` drift).
+            - `pin_window_rect` mantiene `Winux Top Bar` anclada en `HWND_TOPMOST` **antes** de adaptar otras ventanas, evitando que Explorer la empuje y deje un hueco vacío arriba.
+          - **Solo Modo Oscuro / Modo Claro (Liquid Glass en toda la app)**:
+            - Eliminados los modos Calidad/Rendimiento en la interfaz; selector único **Modo Oscuro / Modo Claro** con transición suave (crossfade) y fondos seda adaptativos.
+            - Barra de título nativa de Windows (`DWMWA_USE_IMMERSIVE_DARK_MODE`), Barra Linux, Rofi, WinuxFetch, Menú de Energía y modal prearmado respetan automáticamente el tema elegido.
+          - **Tipografía Apple y Google integrada (funciona sin conexión)**:
+            - **Apple (`apple`)**: usa *SF Pro* si está instalada en Windows o **Inter** integrada (`OFL-1.1`).
+            - **Google (`google`)**: usa *Google Sans / Product Sans* si está instalada en Windows o **Roboto** integrada (`Apache-2.0`).
+          - **Todas las animaciones mejoradas (`30+ FPS`, `0%` en reposo)**:
+            - Resortes `FLUID` y `ELASTIC` con estiramiento por velocidad en la píldora de navegación lateral, `glass_segmented` y workspaces de la Barra Linux.
+            - Ripple suave e incremento de icono en botones (`0.97` press), estiramiento de gota en toggles, pop en sliders, ola escalonada en `taskbar_preview`, `Dynamic Island` elástico con punto pulsante en toasts, Spotlight pop-in + fila deslizante en Rofi, escalonado radial en Menú de Energía y `ArmedConfirm` fluido.
+            - 27 iconos vectoriales minimalistas (incluyendo `Icon::Sun`).
 
           ### Cómo usarlo
           1. Descarga **__ZIP__**.
@@ -183,12 +177,12 @@ jobs:
           - `Alt+Space`: Lanzador rápido estilo Rofi
           - `Ctrl+Alt+Flechas` / `Ctrl+Alt+1..4`: Tiling con huecos y cuadrantes
           - `Winux.exe --restore`: Restaurar barra de tareas y bordes originales
-          - `Winux.exe --benchmark`: Ejecutar benchmark de UI (Calidad/Rendimiento) y motor multicore
+          - `Winux.exe --benchmark`: Ejecutar benchmark de UI (Modo Oscuro/Claro + fuentes) y motor multicore
           '@
           $notes = $notes.Replace('__TAG__', $displayVer).Replace('__ZIP__', $zipName)
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag $zipPath --clobber
           } else {
-            gh release create $tag $zipPath --title "Winux $displayVer (Adaptive Linux Bar + Full Customization + Pre-Armed Power)" --notes $notes
+            gh release create $tag $zipPath --title "Winux $displayVer (Dark/Light Liquid Glass + Google/Apple Fonts + Fluid Animations + Adaptive Bar)" --notes $notes
           }

@@ -1,13 +1,11 @@
 use crate::effects::AnimationKind;
 use crate::platform::PowerAction;
 use crate::ui::icons::{paint_icon, Icon};
-use crate::ui::motion::{ease_out_expo, MotionEngine, UiQualityMode};
+use crate::ui::motion::{ease_out_expo, MotionEngine, SpringSpec};
 use crate::ui::theme::{
-    hex_to_color32, lerp_color, multiply_alpha, surface_fill_for_mode, with_alpha, BORDER_CONTROL,
-    BORDER_SUBTLE, GLASS_BORDER, GLASS_CARD_FILL, GLASS_CARD_HOVER, PERF_CARD_FILL,
-    PERF_CARD_HOVER, TEXT_MUTED, TEXT_PRIMARY,
+    hex_to_color32, lerp_color, multiply_alpha, with_alpha, ThemeMode,
 };
-use crate::ui::widgets::{paint_glass_surface, GlassSurfaceSpec};
+use crate::ui::widgets::{paint_themed_glass_surface, GlassSurfaceSpec};
 use eframe::egui::{
     self, Color32, Frame, Key, Rect, Sense, Vec2, ViewportBuilder, ViewportId, WindowLevel,
 };
@@ -53,7 +51,7 @@ pub fn show_power_menu(
     ctx: &egui::Context,
     state: &mut PowerMenuState,
     screen_size: (f32, f32),
-    ui_mode: UiQualityMode,
+    theme_mode: ThemeMode,
 ) -> Option<(PowerAction, String)> {
     if !state.visible {
         return None;
@@ -87,19 +85,21 @@ pub fn show_power_menu(
             return;
         }
 
-        state.motion.set_quality_mode(ui_mode);
+        state.motion.set_theme_mode(theme_mode);
         state.motion.begin_frame(ui.ctx());
-        let bg_t = ease_out_expo((elapsed / 0.28).clamp(0.0, 1.0));
-        if elapsed < 0.30 {
+        let pal = state.motion.palette();
+        let is_light = theme_mode.is_light();
+        let bg_t = ease_out_expo((elapsed / 0.30).clamp(0.0, 1.0));
+        if elapsed < 0.32 {
             state.motion.mark_active();
         }
 
-        let frame = Frame::new().fill(Color32::from_rgba_unmultiplied(
-            6,
-            10,
-            20,
-            ((if ui_mode.is_quality() { 196.0 } else { 222.0 }) * bg_t) as u8,
-        ));
+        let scrim = if is_light {
+            Color32::from_rgba_unmultiplied(238, 243, 252, (206.0 * bg_t) as u8)
+        } else {
+            Color32::from_rgba_unmultiplied(6, 10, 20, (202.0 * bg_t) as u8)
+        };
+        let frame = Frame::new().fill(scrim);
         egui::CentralPanel::default()
             .frame(frame)
             .show(ui, |ui| {
@@ -167,7 +167,9 @@ pub fn show_power_menu(
                                    rects: &mut Vec<Rect>| {
                     let (icon, label, hint, color_hex, action) = spec;
                     let col = hex_to_color32(color_hex);
-                    let ent = motion.entrance(elapsed, idx + 1, 1.0);
+                    // Radial center-outward stagger wave
+                    let radial_idx = (idx as i32 - 2).unsigned_abs() as usize;
+                    let ent = motion.entrance(elapsed, radial_idx + 1, 1.0);
                     let (rect, resp) =
                         ui.allocate_exact_size(Vec2::new(card_w, card_h), Sense::click());
                     rects.push(rect);
@@ -177,34 +179,29 @@ pub fn show_power_menu(
                         resp.is_pointer_button_down_on(),
                         resp.clicked(),
                     );
+                    let badge_pop = motion.spring(
+                        resp.id.with("bpop"),
+                        if resp.hovered() { 1.0 } else { 0.0 },
+                        SpringSpec::ELASTIC,
+                    );
 
-                    // Staggered rise-in + subtle hover lift + exact 0.97 press feedback.
+                    // Radial spring rise-in + hover lift + exact 0.97 press feedback.
                     let lift_scale =
                         (1.0 + 0.025 * anim.hover - 0.055 * anim.press).clamp(0.955, 1.032);
                     let draw_rect = rect
-                        .translate(Vec2::new(0.0, ent.offset_y * 1.1 - 2.5 * anim.hover))
-                        .scale_from_center(lift_scale * (0.93 + 0.07 * ent.alpha));
+                        .translate(Vec2::new(0.0, ent.offset_y * 1.15 - 3.0 * anim.hover))
+                        .scale_from_center(lift_scale * (0.91 + 0.09 * ent.alpha));
 
-                    let mode = motion.quality_mode();
-                    let is_quality = mode.is_quality();
                     let fill = multiply_alpha(
-                        surface_fill_for_mode(
-                            lerp_color(GLASS_CARD_FILL, GLASS_CARD_HOVER, anim.hover),
-                            lerp_color(PERF_CARD_FILL, PERF_CARD_HOVER, anim.hover),
-                            mode,
-                        ),
+                        lerp_color(pal.card_fill, pal.card_hover, anim.hover),
                         ent.alpha,
                     );
                     let border = multiply_alpha(
-                        lerp_color(
-                            surface_fill_for_mode(GLASS_BORDER, BORDER_SUBTLE, mode),
-                            with_alpha(col, if is_quality { 175 } else { 155 }),
-                            anim.hover,
-                        ),
+                        lerp_color(pal.border, with_alpha(col, 175), anim.hover),
                         ent.alpha,
                     );
 
-                    paint_glass_surface(
+                    paint_themed_glass_surface(
                         ui.painter(),
                         draw_rect,
                         GlassSurfaceSpec {
@@ -214,41 +211,36 @@ pub fn show_power_menu(
                             radius: 18,
                             specular_alpha: ((175.0 + 60.0 * anim.hover) * ent.alpha).round() as u8,
                             glow_color: Some(col),
-                            glow_alpha: ((28.0 + 14.0 * anim.hover) * ent.alpha).round() as u8,
-                            glow_blur: (14.0 + 6.0 * anim.hover) * ent.alpha,
+                            glow_alpha: ((28.0 + 18.0 * anim.hover) * ent.alpha).round() as u8,
+                            glow_blur: (14.0 + 8.0 * anim.hover) * ent.alpha,
                         },
-                        mode,
+                        theme_mode,
                         motion.perf_tier(),
                     );
 
                     let p = ui.painter();
-                    let badge_center = draw_rect.center() + Vec2::new(0.0, -card_h * 0.19);
-                    let badge_r = (card_h * 0.155).clamp(18.0, 22.0);
+                    let badge_center = draw_rect.center()
+                        + Vec2::new(0.0, -card_h * 0.19 - 2.0 * badge_pop.max(0.0));
+                    let badge_r = ((card_h * 0.155).clamp(18.0, 22.0))
+                        * (1.0 + 0.08 * badge_pop.clamp(0.0, 1.15));
                     let badge_rect = Rect::from_center_size(badge_center, Vec2::splat(badge_r * 2.0));
-                    paint_glass_surface(
+                    paint_themed_glass_surface(
                         p,
                         badge_rect,
                         GlassSurfaceSpec {
                             fill: multiply_alpha(
-                                with_alpha(col, if is_quality { 36 } else { 26 }),
+                                with_alpha(col, if is_light { 34 } else { 40 }),
                                 ent.alpha,
                             ),
-                            border: multiply_alpha(
-                                surface_fill_for_mode(
-                                    with_alpha(col, 98),
-                                    BORDER_CONTROL,
-                                    mode,
-                                ),
-                                ent.alpha,
-                            ),
+                            border: multiply_alpha(with_alpha(col, 118), ent.alpha),
                             border_width: 1.0,
                             radius: badge_r.round() as u8,
                             specular_alpha: (190.0 * ent.alpha).round() as u8,
                             glow_color: Some(col),
-                            glow_alpha: (30.0 * ent.alpha).round() as u8,
+                            glow_alpha: (32.0 * ent.alpha).round() as u8,
                             glow_blur: 0.0,
                         },
-                        mode,
+                        theme_mode,
                         motion.perf_tier(),
                     );
                     paint_icon(
@@ -264,14 +256,14 @@ pub fn show_power_menu(
                         egui::Align2::CENTER_CENTER,
                         label,
                         egui::FontId::proportional((card_w * 0.105).clamp(13.0, 15.0)),
-                        multiply_alpha(TEXT_PRIMARY, ent.alpha),
+                        multiply_alpha(pal.text_primary, ent.alpha),
                     );
                     p.text(
                         draw_rect.center() + Vec2::new(0.0, card_h * 0.29),
                         egui::Align2::CENTER_CENTER,
                         hint,
                         egui::FontId::proportional((card_w * 0.074).clamp(9.8, 11.0)),
-                        multiply_alpha(TEXT_MUTED, ent.alpha),
+                        multiply_alpha(pal.text_muted, ent.alpha),
                     );
 
                     if resp.clicked() {
@@ -291,13 +283,13 @@ pub fn show_power_menu(
                             egui::RichText::new("Menú de Energía Winux")
                                 .size((avail_w * 0.036).clamp(22.0, 30.0))
                                 .strong()
-                                .color(TEXT_PRIMARY),
+                                .color(pal.text_primary),
                         );
                         ui.add_space(4.0);
                         ui.label(
                             egui::RichText::new("Elige una acción para lanzar tu animación GPU")
                                 .size((avail_w * 0.017).clamp(12.0, 14.0))
-                                .color(TEXT_MUTED),
+                                .color(pal.text_muted),
                         );
                     });
                     ui.add_space(24.0);
@@ -362,11 +354,11 @@ pub fn show_power_menu(
                     }
 
                     ui.add_space(22.0);
-                    let foot_ent = state.motion.entrance(elapsed, 6, 1.0);
+                    let foot_ent = state.motion.entrance(elapsed, 4, 1.0);
                     let current = AnimationKind::from_key(&state.selected_anim);
                     ui.scope(|ui| {
                         ui.set_opacity(foot_ent.alpha);
-                        let combo_total_w = (avail_w).clamp(240.0, 330.0);
+                        let combo_total_w = avail_w.clamp(240.0, 330.0);
                         let combo_box_w = (combo_total_w - 102.0).clamp(130.0, 224.0);
                         let left_pad = ((ui.available_width() - combo_total_w) * 0.5).max(0.0);
                         let foot_resp = ui.horizontal(|ui| {
@@ -374,7 +366,7 @@ pub fn show_power_menu(
                             ui.label(
                                 egui::RichText::new("Efecto visual:")
                                     .size(13.0)
-                                    .color(TEXT_MUTED),
+                                    .color(pal.text_muted),
                             );
                             egui::ComboBox::from_id_salt("power_menu_anim_combo")
                                 .width(combo_box_w)
@@ -395,12 +387,11 @@ pub fn show_power_menu(
                         ui.label(
                             egui::RichText::new("Pulsa ESC o haz clic fuera para cancelar")
                                 .size(11.6)
-                                .color(with_alpha(TEXT_MUTED, 195)),
+                                .color(with_alpha(pal.text_muted, 195)),
                         );
                     });
                 });
 
-                // Dismiss when clicking the dimmed backdrop outside cards and selector.
                 let click_pos = ui.input(|i| {
                     if i.pointer.primary_clicked() {
                         i.pointer.interact_pos()

@@ -287,3 +287,92 @@ fn math_eval_zero_rofi_limit_and_extended_simulated_backend() {
     assert_eq!(snap.last_tile_outer_gap, 18);
     assert_eq!(snap.last_tile_bar_edge, "bottom");
 }
+
+#[test]
+fn top_bar_rect_stays_strictly_inside_appbar_and_pins_simulated() {
+    use winux::config::TopBarConfig;
+    use winux::platform::win32_types::compute_top_bar_rect_in_appbar;
+
+    let top_appbar = WinRect {
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 44,
+    };
+    let bot_appbar = WinRect {
+        left: 0,
+        top: 1036,
+        right: 1920,
+        bottom: 1080,
+    };
+
+    for &ppp in &[1.0f32, 1.5] {
+        // full_bar always occupies the exact approved appbar strip on both edges.
+        let full_top = TopBarConfig {
+            style: "full_bar".to_string(),
+            position: "top".to_string(),
+            height: 34,
+            margin_x: 12,
+            margin_y: 6,
+            ..Default::default()
+        };
+        assert_eq!(compute_top_bar_rect_in_appbar(top_appbar, &full_top, ppp), top_appbar);
+
+        let full_bot = TopBarConfig {
+            position: "bottom".to_string(),
+            ..full_top.clone()
+        };
+        assert_eq!(compute_top_bar_rect_in_appbar(bot_appbar, &full_bot, ppp), bot_appbar);
+
+        // floating_pill stays strictly inside the reserved appbar rect at 100% and 150% DPI.
+        let pill_top = TopBarConfig {
+            style: "floating_pill".to_string(),
+            position: "top".to_string(),
+            height: 34,
+            margin_x: 12,
+            margin_y: 6,
+            ..Default::default()
+        };
+        let rect_top = compute_top_bar_rect_in_appbar(top_appbar, &pill_top, ppp);
+        assert!(rect_top.left >= top_appbar.left && rect_top.right <= top_appbar.right);
+        assert!(rect_top.top >= top_appbar.top && rect_top.bottom <= top_appbar.bottom);
+        assert!(rect_top.right > rect_top.left && rect_top.bottom > rect_top.top);
+
+        let pill_bot = TopBarConfig {
+            position: "bottom".to_string(),
+            ..pill_top.clone()
+        };
+        let rect_bot = compute_top_bar_rect_in_appbar(bot_appbar, &pill_bot, ppp);
+        assert!(rect_bot.left >= bot_appbar.left && rect_bot.right <= bot_appbar.right);
+        assert!(rect_bot.top >= bot_appbar.top && rect_bot.bottom <= bot_appbar.bottom);
+        assert!(rect_bot.right > rect_bot.left && rect_bot.bottom > rect_bot.top);
+    }
+
+    // Simulated backend returns clamped appbar rect and records pinned window coordinates.
+    let backend = SimulatedBackend::new();
+    let approved = backend
+        .register_appbar_ex(42, "top", 44)
+        .expect("register_appbar_ex must return approved rect");
+    assert_eq!(
+        approved,
+        WinRect {
+            left: 0,
+            top: 0,
+            right: 1280,
+            bottom: 44,
+        }
+    );
+    let pill = TopBarConfig {
+        style: "floating_pill".to_string(),
+        position: "top".to_string(),
+        height: 34,
+        margin_x: 10,
+        margin_y: 5,
+        ..Default::default()
+    };
+    let bar_rc = compute_top_bar_rect_in_appbar(approved, &pill, 1.0);
+    assert!(backend.pin_window_rect(42, bar_rc));
+    let snap = backend.snapshot();
+    assert_eq!(snap.pinned_window_rects, vec![(42, bar_rc)]);
+}
+

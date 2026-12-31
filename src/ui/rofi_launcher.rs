@@ -2,19 +2,18 @@ use crate::config::LinuxDetailsConfig;
 use crate::core::math_eval::safe_eval_math;
 use crate::platform::{AppEntry, PlatformBackend};
 use crate::ui::icons::{paint_icon, Icon};
-use crate::ui::motion::{PerfTier, UiQualityMode};
+use crate::ui::motion::{ease_out_expo, MotionEngine, PerfTier, SpringSpec};
 use crate::ui::theme::{
-    hex_to_color32, surface_fill_for_mode, with_alpha, BORDER_CONTROL, BORDER_SUBTLE,
-    GLASS_BORDER, GLASS_BORDER_HOVER, GLASS_CONTROL_FILL, PERF_CARD_FILL, PERF_CONTROL_FILL,
-    TEXT_MUTED, TEXT_PRIMARY,
+    hex_to_color32, is_light_color, multiply_alpha, with_alpha, ThemeMode, ThemePalette,
 };
-use crate::ui::widgets::{build_glass_surface_shapes, GlassSurfaceSpec};
+use crate::ui::widgets::{build_themed_glass_shapes, GlassSurfaceSpec};
 use eframe::egui::epaint::Shape;
 use eframe::egui::{
-    self, Color32, CornerRadius, Frame, Key, Margin, Sense, Stroke, Vec2, ViewportBuilder,
+    self, Color32, CornerRadius, Frame, Key, Margin, Rect, Sense, Vec2, ViewportBuilder,
     ViewportCommand, ViewportId, WindowLevel,
 };
 use std::process::Command;
+use std::time::Instant;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LauncherItemKind {
@@ -164,6 +163,8 @@ pub struct RofiState {
     cached_items: Vec<LauncherItem>,
     last_geom: Option<(f32, f32, f32, f32)>,
     keyboard_nav: bool,
+    opened_at: Option<Instant>,
+    motion: MotionEngine,
 }
 
 impl RofiState {
@@ -176,11 +177,15 @@ impl RofiState {
         self.visible = true;
         self.request_focus = true;
         self.keyboard_nav = false;
+        self.opened_at = Some(Instant::now());
+        self.motion.reset_spring(egui::Id::unique("winux_rofi_sel_y"), 0.0);
+        self.motion.mark_active();
     }
 
     pub fn close(&mut self) {
         self.visible = false;
         self.keyboard_nav = false;
+        self.opened_at = None;
     }
 
     fn items(&mut self, max_results: usize) -> &[LauncherItem] {
@@ -204,11 +209,20 @@ pub fn show_rofi(
     backend: &dyn PlatformBackend,
     global_accent_hex: &str,
     screen_size: (f32, f32),
-    ui_mode: UiQualityMode,
+    theme_mode: ThemeMode,
 ) -> Option<String> {
     if !state.visible {
         return None;
     }
+    if state.opened_at.is_none() {
+        state.opened_at = Some(Instant::now());
+    }
+    let elapsed = state
+        .opened_at
+        .map(|ts| ts.elapsed().as_secs_f32())
+        .unwrap_or(1.0);
+    let pop_t = ease_out_expo((elapsed / 0.22).clamp(0.0, 1.0));
+
     let desired_w = cfg.rofi_width.clamp(380, 820) as f32;
     let w = (screen_size.0 - 48.0).clamp(340.0, desired_w);
     let h = (screen_size.1 - 80.0).clamp(260.0, 440.0);
@@ -232,20 +246,22 @@ pub fn show_rofi(
         global_accent_hex
     };
     let accent = hex_to_color32(accent_hex);
-    let bg_base = hex_to_color32(&cfg.rofi_bg_color);
+    let bg_base = if theme_mode.is_light() && cfg.rofi_bg_color.eq_ignore_ascii_case("#101522") {
+        Color32::from_rgb(0xf6, 0xf8, 0xfd)
+    } else {
+        hex_to_color32(&cfg.rofi_bg_color)
+    };
+    let light_rofi = is_light_color(bg_base);
+    let eff_theme = if light_rofi {
+        ThemeMode::Light
+    } else {
+        ThemeMode::Dark
+    };
+    let pal = ThemePalette::for_mode(eff_theme);
     let alpha = cfg.rofi_opacity.clamp(120, 255) as u8;
-    let modal_fill = with_alpha(bg_base, alpha);
-    let perf_fill = with_alpha(
-        if cfg.rofi_bg_color.eq_ignore_ascii_case("#101522") {
-            PERF_CARD_FILL
-        } else {
-            bg_base
-        },
-        alpha.max(220),
-    );
+    let modal_fill = multiply_alpha(with_alpha(bg_base, alpha), pop_t);
     let radius = cfg.rofi_corner_radius.clamp(6, 26) as u8;
     let max_results = cfg.rofi_max_results.clamp(6, 40) as usize;
-    let is_quality = ui_mode.is_quality();
     let mut triggered_cmd: Option<String> = None;
     let mut activate_entry: Option<LauncherItem> = None;
     let mut close_now = false;
@@ -270,6 +286,12 @@ pub fn show_rofi(
             return;
         }
 
+        state.motion.set_theme_mode(eff_theme);
+        state.motion.begin_frame(ui.ctx());
+        if elapsed < 0.24 {
+            state.motion.mark_active();
+        }
+
         let item_count = state.items(max_results).len();
         if item_count > 0 && state.selected >= item_count {
             state.selected = item_count - 1;
@@ -292,38 +314,33 @@ pub fn show_rofi(
             activate_entry = Some(item.clone());
         }
 
-        let outer = if is_quality {
-            Frame::NONE.inner_margin(Margin::same(16))
-        } else {
-            Frame::new()
-                .fill(perf_fill)
-                .stroke(Stroke::new(1.0, BORDER_CONTROL))
-                .corner_radius(CornerRadius::same(radius))
-                .inner_margin(Margin::same(16))
-        };
-
+        let outer = Frame::NONE.inner_margin(Margin::same(16));
         egui::CentralPanel::default()
             .frame(outer)
             .show(ui, |ui| {
-                if is_quality {
-                    let bg_slot = ui.painter().add(Shape::Noop);
-                    let shapes = build_glass_surface_shapes(
-                        ui.max_rect().expand(16.0),
-                        GlassSurfaceSpec {
-                            fill: modal_fill,
-                            border: GLASS_BORDER_HOVER,
-                            border_width: 1.0,
-                            radius,
-                            specular_alpha: 205,
-                            glow_color: Some(accent),
-                            glow_alpha: 28,
-                            glow_blur: 0.0,
-                        },
-                        ui_mode,
-                        PerfTier::Full,
-                    );
-                    ui.painter().set(bg_slot, Shape::Vec(shapes));
-                }
+                ui.set_opacity(pop_t);
+                let pop_scale = 0.94 + 0.06 * pop_t;
+                let pop_y = (1.0 - pop_t) * -10.0;
+                let bg_slot = ui.painter().add(Shape::Noop);
+                let shapes = build_themed_glass_shapes(
+                    ui.max_rect()
+                        .expand(16.0)
+                        .translate(Vec2::new(0.0, pop_y))
+                        .scale_from_center(pop_scale),
+                    GlassSurfaceSpec {
+                        fill: modal_fill,
+                        border: multiply_alpha(pal.border_hover, pop_t),
+                        border_width: 1.0,
+                        radius,
+                        specular_alpha: (205.0 * pop_t).round() as u8,
+                        glow_color: Some(accent),
+                        glow_alpha: (28.0 * pop_t).round() as u8,
+                        glow_blur: 0.0,
+                    },
+                    eff_theme,
+                    PerfTier::Full,
+                );
+                ui.painter().set(bg_slot, Shape::Vec(shapes));
 
                 let input_slot = ui.painter().add(Shape::Noop);
                 let input_frame = Frame::NONE.inner_margin(Margin::symmetric(12, 8));
@@ -336,10 +353,11 @@ pub fn show_rofi(
                             Icon::Launcher,
                             icon_box.center(),
                             14.5,
-                            TEXT_MUTED,
+                            pal.text_muted,
                         );
                         let te = egui::TextEdit::singleline(&mut state.query)
                             .hint_text(&cfg.rofi_placeholder)
+                            .text_color(pal.text_primary)
                             .frame(egui::Frame::NONE)
                             .font(egui::FontId::proportional(14.0))
                             .desired_width(f32::INFINITY);
@@ -354,11 +372,11 @@ pub fn show_rofi(
                         }
                     });
                 });
-                let input_shapes = build_glass_surface_shapes(
+                let input_shapes = build_themed_glass_shapes(
                     input_resp.response.rect,
                     GlassSurfaceSpec {
-                        fill: surface_fill_for_mode(GLASS_CONTROL_FILL, PERF_CONTROL_FILL, ui_mode),
-                        border: surface_fill_for_mode(GLASS_BORDER, BORDER_SUBTLE, ui_mode),
+                        fill: pal.control_fill,
+                        border: pal.border,
                         border_width: 1.0,
                         radius: (radius.saturating_sub(6)).max(6),
                         specular_alpha: 145,
@@ -366,14 +384,13 @@ pub fn show_rofi(
                         glow_alpha: 18,
                         glow_blur: 0.0,
                     },
-                    ui_mode,
+                    eff_theme,
                     PerfTier::Full,
                 );
                 ui.painter().set(input_slot, Shape::Vec(input_shapes));
 
                 ui.add_space(10.0);
 
-                // Ensure cache matches any query edit from TextEdit above
                 let _ = state.items(max_results);
                 let selected_idx = state.selected;
                 let scroll_selected = state.keyboard_nav;
@@ -382,6 +399,9 @@ pub fn show_rofi(
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
+                        let sel_slot = ui.painter().add(Shape::Noop);
+                        let mut sel_rect: Option<Rect> = None;
+
                         for (idx, item) in state.cached_items.iter().enumerate() {
                             let icon = match item.kind {
                                 LauncherItemKind::App => Icon::AppGrid,
@@ -390,54 +410,49 @@ pub fn show_rofi(
                                 LauncherItemKind::Shell => Icon::Terminal,
                             };
                             let selected = idx == selected_idx;
-                            let row_frame = Frame::new()
-                                .fill(if selected {
-                                    with_alpha(accent, 96)
-                                } else {
-                                    Color32::TRANSPARENT
-                                })
-                                .corner_radius(CornerRadius::same(9))
-                                .inner_margin(Margin::symmetric(10, 8));
-                            let resp = row_frame
-                                .show(ui, |ui| {
-                                    ui.set_min_width(ui.available_width());
-                                    ui.horizontal(|ui| {
-                                        let (icon_box, _) = ui.allocate_exact_size(
-                                            Vec2::splat(18.0),
-                                            Sense::hover(),
-                                        );
-                                        paint_icon(
-                                            ui.painter(),
-                                            icon,
-                                            icon_box.center(),
-                                            14.0,
-                                            if selected { Color32::WHITE } else { accent },
-                                        );
-                                        ui.add(
-                                            egui::Label::new(
-                                                egui::RichText::new(&item.label).size(13.0).color(
-                                                    if selected {
-                                                        Color32::WHITE
-                                                    } else {
-                                                        TEXT_PRIMARY
-                                                    },
-                                                ),
-                                            )
-                                            .truncate(),
-                                        );
-                                        ui.label(
-                                            egui::RichText::new(format!("({})", item.sub))
-                                                .size(11.0)
-                                                .color(if selected {
-                                                    Color32::from_rgb(0xe2, 0xe8, 0xf0)
+                            let row_frame = Frame::NONE.inner_margin(Margin::symmetric(10, 8));
+                            let inner_resp = row_frame.show(ui, |ui| {
+                                ui.set_min_width(ui.available_width());
+                                ui.horizontal(|ui| {
+                                    let (icon_box, _) = ui.allocate_exact_size(
+                                        Vec2::splat(18.0),
+                                        Sense::hover(),
+                                    );
+                                    paint_icon(
+                                        ui.painter(),
+                                        icon,
+                                        icon_box.center(),
+                                        14.0,
+                                        if selected { Color32::WHITE } else { accent },
+                                    );
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(&item.label).size(13.0).color(
+                                                if selected {
+                                                    Color32::WHITE
                                                 } else {
-                                                    TEXT_MUTED
-                                                }),
-                                        );
-                                    });
-                                })
-                                .response
-                                .interact(Sense::click());
+                                                    pal.text_primary
+                                                },
+                                            ),
+                                        )
+                                        .truncate(),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(format!("({})", item.sub))
+                                            .size(11.0)
+                                            .color(if selected {
+                                                Color32::from_rgb(0xe2, 0xe8, 0xf0)
+                                            } else {
+                                                pal.text_muted
+                                            }),
+                                    );
+                                });
+                            });
+                            let row_rect = inner_resp.response.rect;
+                            if selected {
+                                sel_rect = Some(row_rect);
+                            }
+                            let resp = inner_resp.response.interact(Sense::click());
                             if selected && scroll_selected {
                                 resp.scroll_to_me(Some(egui::Align::Center));
                             }
@@ -447,6 +462,32 @@ pub fn show_rofi(
                                 new_selected = Some(idx);
                             }
                         }
+
+                        if let Some(target) = sel_rect {
+                            let smooth_y = state.motion.spring_from(
+                                egui::Id::unique("winux_rofi_sel_y"),
+                                target.top(),
+                                target.top(),
+                                SpringSpec::FLUID,
+                            );
+                            let glide_rect = Rect::from_min_size(
+                                egui::pos2(target.left(), smooth_y),
+                                target.size(),
+                            );
+                            let sel_fill = if light_rofi {
+                                with_alpha(accent, 224)
+                            } else {
+                                with_alpha(accent, 118)
+                            };
+                            ui.painter().set(
+                                sel_slot,
+                                Shape::rect_filled(
+                                    glide_rect,
+                                    CornerRadius::same(9),
+                                    sel_fill,
+                                ),
+                            );
+                        }
                     });
 
                 state.keyboard_nav = false;
@@ -454,6 +495,8 @@ pub fn show_rofi(
                     state.selected = idx;
                 }
             });
+
+        state.motion.end_frame(ui.ctx());
     });
 
     if close_now {

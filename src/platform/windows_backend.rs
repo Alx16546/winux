@@ -9,8 +9,8 @@ use crate::platform::win32_types::{
     DWMWA_COLOR_DEFAULT, DWMWA_COLOR_NONE, DWMWA_EXTENDED_FRAME_BOUNDS,
     DWMWA_NCRENDERING_POLICY, DWMWA_WINDOW_CORNER_PREFERENCE, EWX_LOGOFF, GWL_EXSTYLE, LWA_ALPHA,
     SPI_GETWORKAREA, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    SW_HIDE, SW_MAXIMIZE, SW_RESTORE, SW_SHOW, TASKBAR_REGISTRY_SPEC, WCA_ACCENT_POLICY,
-    WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
+    SWP_SHOWWINDOW, SW_HIDE, SW_MAXIMIZE, SW_RESTORE, SW_SHOW, TASKBAR_REGISTRY_SPEC,
+    WCA_ACCENT_POLICY, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
 };
 use crate::platform::{
     AppEntry, HyprlandStyleOptions, MonitorRect, PicomStyleOptions, PlatformBackend, PowerAction,
@@ -1455,8 +1455,12 @@ impl PlatformBackend for WindowsBackend {
     }
 
     fn register_appbar(&self, hwnd: isize, edge: &str, height: i32) -> bool {
+        self.register_appbar_ex(hwnd, edge, height).is_some()
+    }
+
+    fn register_appbar_ex(&self, hwnd: isize, edge: &str, height: i32) -> Option<WinRect> {
         if hwnd == 0 {
-            return false;
+            return None;
         }
         let primary = self
             .get_monitors()
@@ -1472,10 +1476,10 @@ impl PlatformBackend for WindowsBackend {
                 }
             });
         let Ok(mut state) = self.state.lock() else {
-            return false;
+            return None;
         };
         let safe_h = height.max(1);
-        unsafe {
+        let clamped = unsafe {
             let mut abd: APPBARDATA = std::mem::zeroed();
             abd.cbSize = std::mem::size_of::<APPBARDATA>() as u32;
             abd.hWnd = hwnd as HWND;
@@ -1508,9 +1512,41 @@ impl PlatformBackend for WindowsBackend {
             abd.rc.right = clamped.right;
             abd.rc.bottom = clamped.bottom;
             SHAppBarMessage(ABM_SETPOS, &mut abd);
-        }
+            clamped
+        };
         state.adapted_maximized.clear();
-        true
+        Some(clamped)
+    }
+
+    fn pin_window_rect(&self, hwnd: isize, rect: WinRect) -> bool {
+        if hwnd == 0 || unsafe { IsWindow(hwnd as HWND) == 0 } {
+            return false;
+        }
+        let mut cur = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        if unsafe { GetWindowRect(hwnd as HWND, &mut cur) } != 0
+            && (cur.left - rect.left).abs() <= 1
+            && (cur.top - rect.top).abs() <= 1
+            && (cur.right - rect.right).abs() <= 1
+            && (cur.bottom - rect.bottom).abs() <= 1
+        {
+            return true;
+        }
+        unsafe {
+            SetWindowPos(
+                hwnd as HWND,
+                (-1isize) as HWND, // HWND_TOPMOST
+                rect.left,
+                rect.top,
+                (rect.right - rect.left).max(1),
+                (rect.bottom - rect.top).max(1),
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            ) != 0
+        }
     }
 
     fn unregister_appbar(&self, hwnd: isize) -> bool {

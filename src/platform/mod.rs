@@ -150,6 +150,31 @@ pub trait PlatformBackend: Send + Sync {
     fn launch_app(&self, target: &str) -> bool;
 
     fn register_appbar(&self, hwnd: isize, edge: &str, height: i32) -> bool;
+    fn register_appbar_ex(
+        &self,
+        hwnd: isize,
+        edge: &str,
+        height: i32,
+    ) -> Option<crate::platform::win32_types::WinRect> {
+        if !self.register_appbar(hwnd, edge, height) {
+            return None;
+        }
+        let primary = self.get_monitors().into_iter().find(|m| m.is_primary)?;
+        let queried = crate::platform::win32_types::WinRect {
+            left: primary.x,
+            top: primary.y,
+            right: primary.x + primary.width,
+            bottom: primary.y + primary.height,
+        };
+        Some(crate::platform::win32_types::clamp_appbar_rect_after_query(
+            queried,
+            edge,
+            height,
+        ))
+    }
+    fn pin_window_rect(&self, _hwnd: isize, _rect: crate::platform::win32_types::WinRect) -> bool {
+        false
+    }
     fn unregister_appbar(&self, hwnd: isize) -> bool;
 
     fn get_monitors(&self) -> Vec<MonitorRect>;

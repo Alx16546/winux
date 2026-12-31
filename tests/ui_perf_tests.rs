@@ -48,6 +48,8 @@ fn spring_physics_stable_at_30fps_and_15fps_without_divergence() {
         SpringSpec::SMOOTH,
         SpringSpec::BOUNCY,
         SpringSpec::GENTLE,
+        SpringSpec::FLUID,
+        SpringSpec::ELASTIC,
     ];
     for dt in [1.0 / 30.0, 1.0 / 15.0] {
         for (idx, spec) in specs.iter().enumerate() {
@@ -110,7 +112,7 @@ fn control_center_all_pages_render_within_30fps_budget_and_settle() {
     apply_winux_theme(&ctx, &cfg.system.accent_color);
 
     let mut ui_state = ControlCenterUi::default();
-    ui_state.show_toast("Toast de prueba alpha 1.3.4");
+    ui_state.show_toast("Toast de prueba alpha 1.3.5");
     ui_state.confirm_restore_modal = false;
 
     let make_input = |time: f64| RawInput {
@@ -194,7 +196,7 @@ fn cached_presets_matches_all_presets_and_reuses_slice() {
 fn procedural_vector_icons_all_render_cleanly_within_bounds() {
     use winux::ui::icons::{paint_icon, Icon};
 
-    assert_eq!(Icon::ALL.len(), 26);
+    assert_eq!(Icon::ALL.len(), 27);
     let ctx = egui::Context::default();
     for &sz in &[14.0f32, 20.0, 32.0] {
         for &icon in Icon::ALL {
@@ -408,15 +410,40 @@ fn liquid_glass_surface_emits_no_nan_and_respects_mode() {
 }
 
 #[test]
-fn quality_and_performance_modes_render_within_budget_and_differ() {
-    use winux::ui::motion::UiQualityMode;
-    use winux::ui::theme::apply_winux_theme_for_mode;
+fn dark_and_light_themes_with_apple_and_google_fonts_render_within_budget() {
+    use winux::ui::theme::{
+        apply_winux_fonts, apply_winux_theme_for_theme, generate_ambient_backdrop_image_for_theme,
+        FontStyle, ThemeMode,
+    };
 
-    let measure_mode = |mode: UiQualityMode| -> (usize, usize) {
+    let accent = Color32::from_rgb(124, 92, 255);
+    let dark_bg = generate_ambient_backdrop_image_for_theme(accent, ThemeMode::Dark);
+    let light_bg = generate_ambient_backdrop_image_for_theme(accent, ThemeMode::Light);
+    assert_eq!(dark_bg.resolution(), [BACKDROP_W, BACKDROP_H]);
+    assert_eq!(light_bg.resolution(), [BACKDROP_W, BACKDROP_H]);
+    assert_ne!(
+        dark_bg.pixels()[0],
+        light_bg.pixels()[0],
+        "Dark and Light backdrops must differ"
+    );
+    let dark_luma = dark_bg.pixels()[0].r() as u32
+        + dark_bg.pixels()[0].g() as u32
+        + dark_bg.pixels()[0].b() as u32;
+    let light_luma = light_bg.pixels()[0].r() as u32
+        + light_bg.pixels()[0].g() as u32
+        + light_bg.pixels()[0].b() as u32;
+    assert!(
+        light_luma > dark_luma + 300,
+        "Light backdrop ({light_luma}) must be much brighter than Dark backdrop ({dark_luma})"
+    );
+
+    let measure_combo = |theme: ThemeMode, font: FontStyle| {
         let ctx = egui::Context::default();
         let mut cfg = WinuxConfig::default();
-        cfg.system.ui_mode = mode.as_key().to_string();
-        apply_winux_theme_for_mode(&ctx, &cfg.system.accent_color, mode);
+        cfg.system.theme_mode = theme.as_key().to_string();
+        cfg.system.font_style = font.as_key().to_string();
+        apply_winux_fonts(&ctx, font);
+        apply_winux_theme_for_theme(&ctx, &cfg.system.accent_color, theme);
         let mut ui_state = ControlCenterUi::default();
 
         let make_input = |time: f64| RawInput {
@@ -428,58 +455,50 @@ fn quality_and_performance_modes_render_within_budget_and_differ() {
 
         let mut t = 0.0;
         let mut warm = ctx.run_ui(make_input(t), |ui| {
-            let _ = ui_state.render(ui, &mut cfg, "ModeTest");
+            let _ = ui_state.render(ui, &mut cfg, "ThemeFontTest");
         });
         warm.textures_delta.clear();
 
-        let mut total_verts = 0usize;
-        let mut total_indices = 0usize;
         for &(page, _icon, label) in Page::ALL {
             ui_state.set_page(page);
             let t0 = Instant::now();
             let frames = 8usize;
-            let mut last_prims = Vec::new();
+            let mut max_prims = 0usize;
             for _ in 0..frames {
                 t += 1.0 / 60.0;
                 let mut out = ctx.run_ui(make_input(t), |ui| {
-                    let _ = ui_state.render(ui, &mut cfg, "ModeTest");
+                    let _ = ui_state.render(ui, &mut cfg, "ThemeFontTest");
                 });
                 out.textures_delta.clear();
-                last_prims = ctx.tessellate(out.shapes, out.pixels_per_point);
+                let prims = ctx.tessellate(out.shapes, out.pixels_per_point);
+                max_prims = max_prims.max(prims.len());
             }
             let avg_ms = t0.elapsed().as_secs_f64() * 1000.0 / frames as f64;
             assert!(
                 avg_ms < 25.0,
-                "mode {mode:?} page {label} exceeded 30 FPS budget: {avg_ms:.2} ms/frame"
+                "theme {theme:?} font {font:?} page {label} exceeded 30 FPS budget: {avg_ms:.2} ms/frame"
             );
-            for clipped in &last_prims {
-                if let egui::epaint::Primitive::Mesh(mesh) = &clipped.primitive {
-                    total_verts += mesh.vertices.len();
-                    total_indices += mesh.indices.len();
-                }
-            }
+            assert!(
+                max_prims < 250,
+                "theme {theme:?} font {font:?} page {label} emitted too many prims: {max_prims}"
+            );
         }
 
         ui_state.advance_page_elapsed(5.0);
         for _ in 0..120 {
             t += 1.0 / 60.0;
             let mut idle_out = ctx.run_ui(make_input(t), |ui| {
-                let _ = ui_state.render(ui, &mut cfg, "ModeTest");
+                let _ = ui_state.render(ui, &mut cfg, "ThemeFontTest");
             });
             idle_out.textures_delta.clear();
         }
         assert!(
             !ui_state.motion().has_active_animations(),
-            "mode {mode:?} must settle to idle"
+            "theme {theme:?} font {font:?} must settle to idle"
         );
-        (total_verts, total_indices)
     };
 
-    let (perf_v, perf_i) = measure_mode(UiQualityMode::Performance);
-    let (qual_v, qual_i) = measure_mode(UiQualityMode::Quality);
-    assert!(
-        perf_v < qual_v && perf_i < qual_i,
-        "Performance mode ({perf_v} verts, {perf_i} idx) should emit strictly less geometry than Quality mode ({qual_v} verts, {qual_i} idx)"
-    );
+    measure_combo(ThemeMode::Dark, FontStyle::Apple);
+    measure_combo(ThemeMode::Light, FontStyle::Google);
 }
 

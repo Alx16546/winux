@@ -185,13 +185,13 @@ fn main() {
         res.set("ProductName", "Winux");
         res.set(
             "FileDescription",
-            "Winux alpha 1.3.4 - Barra Linux adaptable, Personalizacion Linux Total y Apagado Prearmado",
+            "Winux alpha 1.3.5 - Barra Linux exacta, Modo Oscuro/Claro Liquid Glass y Tipografia Apple/Google",
         );
-        res.set("FileVersion", "1.3.4");
-        res.set("ProductVersion", "alpha 1.3.4");
+        res.set("FileVersion", "1.3.5");
+        res.set("ProductVersion", "alpha 1.3.5");
         res.set_manifest(
             r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0" xmlns:asmv3="urn:schemas-microsoft-com:asm.v3">
-  <assemblyIdentity version="1.3.4.0" processorArchitecture="*" name="Winux" type="win32"/>
+  <assemblyIdentity version="1.3.5.0" processorArchitecture="*" name="Winux" type="win32"/>
   <asmv3:application>
     <asmv3:windowsSettings>
       <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>

@@ -4,14 +4,15 @@ use crate::config::{
 use crate::core::hotkeys::{parse_hotkey, GlobalHotkeyService, HotkeyConfig, HotkeyEvent};
 use crate::core::system_stats::SystemStatsService;
 use crate::effects::shader::init_gpu_pipeline;
-use crate::platform::win32_types::compute_appbar_reserved_height;
+use crate::platform::win32_types::{
+    compute_appbar_reserved_height, compute_top_bar_rect_in_appbar, WinRect,
+};
 use crate::platform::{HyprlandStyleOptions, PicomStyleOptions, PlatformBackend, PowerAction};
 use crate::ui::control_center::ControlCenterUi;
-use crate::ui::motion::UiQualityMode;
 use crate::ui::power_menu::{show_power_menu, PowerMenuState};
 use crate::ui::rofi_launcher::{show_rofi, RofiState};
 use crate::ui::shutdown_overlay::{show_shutdown_overlay, OverlayOutcome, ShutdownOverlayState};
-use crate::ui::theme::apply_winux_theme_for_mode;
+use crate::ui::theme::{apply_winux_fonts, apply_winux_theme_for_theme, FontStyle, ThemeMode};
 use crate::ui::top_bar::{show_top_bar, TopBarRuntimeState};
 use crate::ui::winuxfetch::{show_winuxfetch, WinuxFetchRuntimeState};
 use eframe::egui::{self, ViewportCommand};
@@ -45,6 +46,7 @@ pub enum AppEvent {
 struct EnforcerShared {
     cfg: WinuxConfig,
     ppp: f32,
+    pinned_topbar: Option<(isize, WinRect)>,
     config_gen: u64,
     active_title: String,
     stop: bool,
@@ -68,6 +70,7 @@ impl EnforcementWorker {
             Mutex::new(EnforcerShared {
                 cfg: initial_cfg,
                 ppp: 1.0,
+                pinned_topbar: None,
                 config_gen: 1,
                 active_title: "Escritorio".to_string(),
                 stop: false,
@@ -87,7 +90,7 @@ impl EnforcementWorker {
 
                 let (lock, cvar) = &*ctrl_bg;
                 loop {
-                    let (stop, updated_cfg, ppp_now) = {
+                    let (stop, updated_cfg, ppp_now, pinned_now) = {
                         let Ok(mut guard) = lock.lock() else {
                             return;
                         };
@@ -96,7 +99,7 @@ impl EnforcementWorker {
                         }
                         if guard.config_gen != local_gen {
                             local_gen = guard.config_gen;
-                            (false, Some(guard.cfg.clone()), guard.ppp)
+                            (false, Some(guard.cfg.clone()), guard.ppp, guard.pinned_topbar)
                         } else {
                             let all_idle = local_cfg
                                 .as_ref()
@@ -122,9 +125,9 @@ impl EnforcementWorker {
                             }
                             if guard.config_gen != local_gen {
                                 local_gen = guard.config_gen;
-                                (false, Some(guard.cfg.clone()), guard.ppp)
+                                (false, Some(guard.cfg.clone()), guard.ppp, guard.pinned_topbar)
                             } else {
-                                (false, None, guard.ppp)
+                                (false, None, guard.ppp, guard.pinned_topbar)
                             }
                         }
                     };
@@ -188,6 +191,11 @@ impl EnforcementWorker {
                         }
 
                         if cfg.top_bar.enabled {
+                            // Keep Linux Bar physically pinned inside its reserved AppBar strip
+                            // BEFORE adapting other windows, preventing asynchronous shell pushback.
+                            if let Some((hwnd, rect)) = pinned_now {
+                                backend.pin_window_rect(hwnd, rect);
+                            }
                             if cfg.top_bar.reserve_screen_space && cfg.top_bar.adapt_open_windows {
                                 let reserved =
                                     compute_appbar_reserved_height(&cfg.top_bar, local_ppp);
@@ -231,6 +239,13 @@ impl EnforcementWorker {
         }
     }
 
+    fn set_pinned_topbar(&self, pinned: Option<(isize, WinRect)>) {
+        let (lock, _cvar) = &*self.ctrl;
+        if let Ok(mut g) = lock.lock() {
+            g.pinned_topbar = pinned;
+        }
+    }
+
     fn active_title(&self) -> String {
         self.ctrl
             .0
@@ -253,13 +268,13 @@ impl Drop for EnforcementWorker {
     }
 }
 
-pub const CONTROL_CENTER_TITLE: &str = "Winux alpha 1.3.4 — Centro de Control";
+pub const CONTROL_CENTER_TITLE: &str = "Winux alpha 1.3.5 — Centro de Control";
 
 #[cfg(target_os = "windows")]
-fn apply_dark_titlebar_if_windows(backend: &dyn PlatformBackend) {
+fn apply_titlebar_theme_if_windows(backend: &dyn PlatformBackend, is_dark: bool) {
     const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
     if let Some(hwnd) = backend.find_window_by_title(CONTROL_CENTER_TITLE) {
-        let dark: u32 = 1;
+        let dark: u32 = u32::from(is_dark);
         unsafe {
             windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(
                 hwnd as windows_sys::Win32::Foundation::HWND,
@@ -272,7 +287,7 @@ fn apply_dark_titlebar_if_windows(backend: &dyn PlatformBackend) {
 }
 
 #[cfg(not(target_os = "windows"))]
-fn apply_dark_titlebar_if_windows(_backend: &dyn PlatformBackend) {}
+fn apply_titlebar_theme_if_windows(_backend: &dyn PlatformBackend, _is_dark: bool) {}
 
 #[cfg(target_os = "windows")]
 mod tray_mod {
@@ -343,7 +358,7 @@ mod tray_mod {
         }));
 
         let tray = TrayIconBuilder::new()
-            .with_tooltip("Winux alpha 1.3.4 — Liquid Glass & Apple Motion")
+            .with_tooltip("Winux alpha 1.3.5 — Liquid Glass & Apple Motion")
             .with_menu(Box::new(menu))
             .with_icon(icon)
             .build()
@@ -388,6 +403,7 @@ pub struct WinuxApp {
     quit_when_overlay_done: bool,
     has_tray: bool,
     appbar_hwnd: Option<isize>,
+    approved_appbar_rc: Option<WinRect>,
     quitting: bool,
 
     // Dirty-tracking & caches for minimal idle CPU/IPC overhead.
@@ -397,11 +413,12 @@ pub struct WinuxApp {
     last_config_edit: Instant,
     last_startup_state: Option<(bool, bool)>,
     last_accent_color: String,
-    last_ui_mode: String,
+    last_theme_mode: String,
+    last_font_style: String,
     last_hotkey_cfg: HotkeyConfig,
-    last_appbar_state: Option<(isize, String, i32)>,
+    last_appbar_state: Option<(isize, String, i32, WinRect)>,
     hidden_paint_requested: bool,
-    dark_titlebar_applied: bool,
+    applied_titlebar_dark: Option<bool>,
 }
 
 impl WinuxApp {
@@ -412,10 +429,14 @@ impl WinuxApp {
     ) -> Self {
         let mut config = load_config(None);
         config.normalize();
-        apply_winux_theme_for_mode(
+        apply_winux_fonts(
+            &cc.egui_ctx,
+            FontStyle::from_key(&config.system.font_style),
+        );
+        apply_winux_theme_for_theme(
             &cc.egui_ctx,
             &config.system.accent_color,
-            UiQualityMode::from_key(&config.system.ui_mode),
+            ThemeMode::from_key(&config.system.theme_mode),
         );
 
         let target_format = cc.wgpu_render_state.as_ref().map(|rs| rs.target_format);
@@ -456,7 +477,8 @@ impl WinuxApp {
 
         let initial_screen = Self::query_primary_screen_size(backend.as_ref());
         let last_accent_color = config.system.accent_color.clone();
-        let last_ui_mode = config.system.ui_mode.clone();
+        let last_theme_mode = config.system.theme_mode.clone();
+        let last_font_style = config.system.font_style.clone();
 
         let mut power_menu = PowerMenuState::default();
         power_menu.selected_anim = config.shutdown_fx.animation.clone();
@@ -485,6 +507,7 @@ impl WinuxApp {
             quit_when_overlay_done: standalone,
             has_tray,
             appbar_hwnd: None,
+            approved_appbar_rc: None,
             quitting: false,
             cached_screen_size: initial_screen,
             last_screen_poll: Instant::now(),
@@ -492,11 +515,12 @@ impl WinuxApp {
             last_config_edit: Instant::now(),
             last_startup_state: None,
             last_accent_color,
-            last_ui_mode,
+            last_theme_mode,
+            last_font_style,
             last_hotkey_cfg: hk_cfg,
             last_appbar_state: None,
             hidden_paint_requested: false,
-            dark_titlebar_applied: false,
+            applied_titlebar_dark: None,
         };
 
         if !standalone {
@@ -549,44 +573,80 @@ impl WinuxApp {
         self.cached_screen_size
     }
 
+    fn clear_appbar_state(&mut self) {
+        if let Some(hwnd) = self.appbar_hwnd.take() {
+            self.backend.unregister_appbar(hwnd);
+        }
+        self.approved_appbar_rc = None;
+        self.last_appbar_state = None;
+        if let Some(enf) = &self.enforcer {
+            enf.set_pinned_topbar(None);
+        }
+    }
+
     fn sync_appbar(&mut self, ppp: f32) {
+        let bar_ppp = self.top_bar_state.last_ppp().unwrap_or(ppp).max(1.0);
         if let Some(old_hwnd) = self.appbar_hwnd
             && !self.backend.is_window_valid(old_hwnd)
         {
             self.backend.unregister_appbar(old_hwnd);
             self.appbar_hwnd = None;
+            self.approved_appbar_rc = None;
             self.last_appbar_state = None;
+            if let Some(enf) = &self.enforcer {
+                enf.set_pinned_topbar(None);
+            }
         }
 
         if self.config.top_bar.enabled && self.config.top_bar.reserve_screen_space {
             let desired_edge = self.config.top_bar.position.as_str();
-            let desired_h = compute_appbar_reserved_height(&self.config.top_bar, ppp);
-            let already_synced = self.last_appbar_state.as_ref().is_some_and(|(h, e, ht)| {
-                self.appbar_hwnd == Some(*h)
-                    && self.backend.is_window_valid(*h)
-                    && e == desired_edge
-                    && *ht == desired_h
-            });
-            if already_synced {
+            let desired_h = compute_appbar_reserved_height(&self.config.top_bar, bar_ppp);
+            if let Some(rc) = self.approved_appbar_rc
+                && let Some((h, e, ht, prev_bar)) = self.last_appbar_state.as_ref()
+                && self.appbar_hwnd == Some(*h)
+                && self.backend.is_window_valid(*h)
+                && e == desired_edge
+                && *ht == desired_h
+            {
+                let next_bar = compute_top_bar_rect_in_appbar(rc, &self.config.top_bar, bar_ppp);
+                if next_bar == *prev_bar {
+                    return;
+                }
+                self.backend.pin_window_rect(*h, next_bar);
+                if let Some(enf) = &self.enforcer {
+                    enf.set_pinned_topbar(Some((*h, next_bar)));
+                }
+                self.last_appbar_state = Some((*h, desired_edge.to_string(), desired_h, next_bar));
                 return;
             }
+
             if let Some(hwnd) = self.backend.find_window_by_title("Winux Top Bar") {
                 if let Some(old) = self.appbar_hwnd
                     && old != hwnd
                 {
                     self.backend.unregister_appbar(old);
                 }
-                self.backend.register_appbar(hwnd, desired_edge, desired_h);
-                if self.config.top_bar.adapt_open_windows {
-                    self.backend
-                        .adapt_windows_to_workarea(desired_edge, desired_h);
+                if let Some(approved_rc) =
+                    self.backend.register_appbar_ex(hwnd, desired_edge, desired_h)
+                {
+                    let target_bar =
+                        compute_top_bar_rect_in_appbar(approved_rc, &self.config.top_bar, bar_ppp);
+                    self.backend.pin_window_rect(hwnd, target_bar);
+                    self.approved_appbar_rc = Some(approved_rc);
+                    if let Some(enf) = &self.enforcer {
+                        enf.set_pinned_topbar(Some((hwnd, target_bar)));
+                    }
+                    if self.config.top_bar.adapt_open_windows {
+                        self.backend
+                            .adapt_windows_to_workarea(desired_edge, desired_h);
+                    }
+                    self.appbar_hwnd = Some(hwnd);
+                    self.last_appbar_state =
+                        Some((hwnd, desired_edge.to_string(), desired_h, target_bar));
                 }
-                self.appbar_hwnd = Some(hwnd);
-                self.last_appbar_state = Some((hwnd, desired_edge.to_string(), desired_h));
             }
-        } else if let Some(hwnd) = self.appbar_hwnd.take() {
-            self.backend.unregister_appbar(hwnd);
-            self.last_appbar_state = None;
+        } else if self.appbar_hwnd.is_some() || self.approved_appbar_rc.is_some() {
+            self.clear_appbar_state();
         }
     }
 
@@ -630,16 +690,24 @@ impl WinuxApp {
             self.last_config_edit = Instant::now();
         }
 
+        if self.config.system.font_style != self.last_font_style {
+            apply_winux_fonts(ctx, FontStyle::from_key(&self.config.system.font_style));
+            self.last_font_style = self.config.system.font_style.clone();
+        }
+
         if self.config.system.accent_color != self.last_accent_color
-            || self.config.system.ui_mode != self.last_ui_mode
+            || self.config.system.theme_mode != self.last_theme_mode
         {
-            apply_winux_theme_for_mode(
+            if self.config.system.theme_mode != self.last_theme_mode {
+                self.applied_titlebar_dark = None;
+            }
+            apply_winux_theme_for_theme(
                 ctx,
                 &self.config.system.accent_color,
-                UiQualityMode::from_key(&self.config.system.ui_mode),
+                ThemeMode::from_key(&self.config.system.theme_mode),
             );
             self.last_accent_color = self.config.system.accent_color.clone();
-            self.last_ui_mode = self.config.system.ui_mode.clone();
+            self.last_theme_mode = self.config.system.theme_mode.clone();
         }
 
         if let Some(enf) = &self.enforcer {
@@ -663,11 +731,13 @@ impl WinuxApp {
     }
 
     fn apply_preset(&mut self, ctx: &egui::Context, key: &str) {
-        let prev_ui_mode = self.config.system.ui_mode.clone();
+        let prev_theme = self.config.system.theme_mode.clone();
+        let prev_font = self.config.system.font_style.clone();
         match get_preset_config(key) {
             Ok(mut cfg) => {
-                // Keep the user's chosen visual Quality/Performance mode across Windows presets.
-                cfg.system.ui_mode = prev_ui_mode;
+                // Keep the user's chosen Light/Dark theme and Google/Apple font across presets.
+                cfg.system.theme_mode = prev_theme;
+                cfg.system.font_style = prev_font;
                 self.config = cfg;
                 self.on_config_changed(ctx, true);
                 self.control_center
@@ -696,14 +766,14 @@ impl WinuxApp {
         self.power_menu.close();
         self.rofi.close();
         let _ = self.primary_screen_size(true);
-        let ui_mode = UiQualityMode::from_key(&self.config.system.ui_mode);
+        let theme_mode = ThemeMode::from_key(&self.config.system.theme_mode);
         self.active_overlay = Some(ShutdownOverlayState::start_async(
             fx,
             action,
             Arc::clone(&self.backend),
             require_confirm,
             self.config.system.accent_color.clone(),
-            ui_mode,
+            theme_mode,
         ));
     }
 
@@ -848,10 +918,8 @@ impl WinuxApp {
             overlay.cancel_and_cleanup();
         }
         self.flush_pending_config_save();
+        self.clear_appbar_state();
         self.enforcer = None;
-        if let Some(hwnd) = self.appbar_hwnd.take() {
-            self.backend.unregister_appbar(hwnd);
-        }
         if !self.config.system.keep_changes_on_exit && !self.quit_when_overlay_done {
             self.backend.restore_taskbar();
             self.backend.restore_window_effects();
@@ -867,7 +935,6 @@ impl eframe::App for WinuxApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.drain_events(ctx);
 
-        // Flush debounced config writes after 300ms of idle editing.
         if self.config_save_dirty {
             let elapsed = self.last_config_edit.elapsed();
             if elapsed >= Duration::from_millis(300) {
@@ -877,7 +944,6 @@ impl eframe::App for WinuxApp {
             }
         }
 
-        // Minimize-to-tray when user closes the main Control Center window
         if self.has_tray
             && !self.quitting
             && ctx.input(|i| i.viewport().close_requested())
@@ -893,12 +959,12 @@ impl eframe::App for WinuxApp {
             self.hidden_paint_requested = false;
         }
 
-        if self.control_center_visible && !self.dark_titlebar_applied {
-            apply_dark_titlebar_if_windows(self.backend.as_ref());
-            self.dark_titlebar_applied = true;
+        let is_dark = ThemeMode::from_key(&self.config.system.theme_mode).is_dark();
+        if self.control_center_visible && self.applied_titlebar_dark != Some(is_dark) {
+            apply_titlebar_theme_if_windows(self.backend.as_ref(), is_dark);
+            self.applied_titlebar_dark = Some(is_dark);
         }
 
-        // Ensure overlays continue updating even when Control Center is hidden in tray
         let need_hidden_paint = !self.control_center_visible && self.has_active_child_viewport();
         if need_hidden_paint && !self.hidden_paint_requested {
             ctx.send_viewport_cmd(ViewportCommand::RequestPaintWhileHidden);
@@ -907,7 +973,6 @@ impl eframe::App for WinuxApp {
             self.hidden_paint_requested = false;
         }
 
-        // Ensure standalone --power-menu exits cleanly when dismissed without launching an overlay.
         if self.quit_when_overlay_done
             && self.power_menu_was_open
             && !self.power_menu.visible
@@ -921,7 +986,6 @@ impl eframe::App for WinuxApp {
         if self.active_overlay.is_some() {
             ctx.request_repaint();
         } else if self.config.top_bar.enabled || self.config.linux_details.winuxfetch_enabled {
-            // Periodic repaint ONLY when live top bar or WinuxFetch is active
             ctx.request_repaint_after(Duration::from_millis(1000));
         }
     }
@@ -935,7 +999,6 @@ impl eframe::App for WinuxApp {
         let phys_screen = self.primary_screen_size(false);
         let logical_screen = (phys_screen.0 / ppp, phys_screen.1 / ppp);
 
-        // Main Control Center window (when visible)
         if self.control_center_visible {
             let actions = self.control_center.render(
                 ui,
@@ -943,7 +1006,8 @@ impl eframe::App for WinuxApp {
                 self.backend.platform_summary(),
             );
             if actions.config_changed {
-                let immediate = actions.accent_changed || actions.ui_mode_changed;
+                let immediate =
+                    actions.accent_changed || actions.theme_changed || actions.font_changed;
                 self.on_config_changed(&ctx, immediate);
             }
             if let Some(key) = actions.apply_preset {
@@ -1020,7 +1084,7 @@ impl eframe::App for WinuxApp {
             }
         }
 
-        let ui_mode = UiQualityMode::from_key(&self.config.system.ui_mode);
+        let theme_mode = ThemeMode::from_key(&self.config.system.theme_mode);
         let overlay_fullscreen = self
             .active_overlay
             .as_ref()
@@ -1030,7 +1094,6 @@ impl eframe::App for WinuxApp {
             .as_ref()
             .is_some_and(|o| o.is_preparing());
 
-        // Only grab telemetry snapshot when an overlay actually displays it.
         if (self.config.top_bar.enabled || self.config.linux_details.winuxfetch_enabled)
             && !overlay_fullscreen
         {
@@ -1049,7 +1112,9 @@ impl eframe::App for WinuxApp {
                     &active_title,
                     &mut self.workspace,
                     logical_screen,
-                    ui_mode,
+                    theme_mode,
+                    self.approved_appbar_rc,
+                    ppp,
                     &mut self.top_bar_state,
                     preparing_power,
                 );
@@ -1080,13 +1145,12 @@ impl eframe::App for WinuxApp {
                     self.stats.static_info(),
                     &snap,
                     logical_screen,
-                    ui_mode,
+                    theme_mode,
                     &mut self.fetch_state,
                 );
             }
         }
 
-        // Rofi Launcher
         if let Some(cmd) = show_rofi(
             &ctx,
             &mut self.rofi,
@@ -1094,20 +1158,18 @@ impl eframe::App for WinuxApp {
             self.backend.as_ref(),
             &self.config.system.accent_color,
             logical_screen,
-            ui_mode,
+            theme_mode,
         ) {
             self.handle_rofi_command(&ctx, &cmd);
         }
 
-        // Power Menu Overlay
         if let Some((action, anim)) =
-            show_power_menu(&ctx, &mut self.power_menu, logical_screen, ui_mode)
+            show_power_menu(&ctx, &mut self.power_menu, logical_screen, theme_mode)
         {
             let quit_after = self.quit_when_overlay_done;
             self.run_power_sequence(action, &anim, quit_after);
         }
 
-        // Fullscreen Shutdown FX Overlay (Async Prepare -> Pre-Armed Confirm -> WGSL/Rayon/TTY Play)
         if let Some(mut overlay) = self.active_overlay.take() {
             if let Some(outcome) = show_shutdown_overlay(
                 &ctx,
@@ -1115,7 +1177,11 @@ impl eframe::App for WinuxApp {
                 self.target_format,
                 self.wgpu_render_state.as_ref(),
             ) {
+                self.approved_appbar_rc = None;
                 self.last_appbar_state = None;
+                if let Some(enf) = &self.enforcer {
+                    enf.set_pinned_topbar(None);
+                }
                 self.top_bar_state = TopBarRuntimeState::default();
                 self.fetch_state = WinuxFetchRuntimeState::default();
                 match outcome {

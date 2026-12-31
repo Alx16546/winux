@@ -1,3 +1,4 @@
+use crate::ui::theme::{ThemeMode, ThemePalette};
 use eframe::egui;
 use std::collections::HashMap;
 
@@ -37,6 +38,18 @@ impl SpringSpec {
     pub const GENTLE: Self = Self {
         stiffness: 180.0,
         damping: 24.0,
+    };
+
+    /// Fluid gliding motion (sidebar pill stretch, segmented capsule, modals, workspace pill).
+    pub const FLUID: Self = Self {
+        stiffness: 310.0,
+        damping: 24.5,
+    };
+
+    /// Crisp elastic pop (active checkmarks, icon lifts, micro-badges).
+    pub const ELASTIC: Self = Self {
+        stiffness: 440.0,
+        damping: 22.0,
     };
 }
 
@@ -188,6 +201,7 @@ pub struct MotionEngine {
     ema_frame_ms: f32,
     perf_tier: PerfTier,
     quality_mode: UiQualityMode,
+    theme_mode: ThemeMode,
     elapsed_time: f64,
 }
 
@@ -208,6 +222,7 @@ impl MotionEngine {
             ema_frame_ms: 12.0,
             perf_tier: PerfTier::Full,
             quality_mode: UiQualityMode::Quality,
+            theme_mode: ThemeMode::Dark,
             elapsed_time: 0.0,
         }
     }
@@ -261,6 +276,11 @@ impl MotionEngine {
     /// Reads a spring's current value without stepping or marking animations active.
     pub fn peek_spring(&self, id: egui::Id) -> f32 {
         self.springs.get(&id).map(|e| e.pos).unwrap_or(0.0)
+    }
+
+    /// Reads a spring's current velocity (useful for liquid stretch effects while moving).
+    pub fn spring_velocity(&self, id: egui::Id) -> f32 {
+        self.springs.get(&id).map(|e| e.vel).unwrap_or(0.0)
     }
 
     /// Resets a spring to a specific position with zero velocity and marks animations active.
@@ -392,18 +412,19 @@ impl MotionEngine {
         }
     }
 
-    /// Computes a staggered directional fade, slide, and micro-scale entrance.
+    /// Computes a smooth staggered directional fade, slide, and micro-scale entrance.
     pub fn entrance(&mut self, elapsed_sec: f32, index: usize, dir: f32) -> EntranceAnim {
-        let raw = stagger_progress(elapsed_sec, index, 0.032, 0.34);
+        let raw = stagger_progress(elapsed_sec, index, 0.036, 0.42);
         if raw < 0.999 {
             self.any_active = true;
         }
-        let eased = ease_out_expo(raw);
+        let alpha = ease_out_cubic(raw);
+        let glide = ease_out_expo(raw);
         let sign = if dir < 0.0 { -1.0 } else { 1.0 };
         EntranceAnim {
-            alpha: eased.clamp(0.0, 1.0),
-            offset_y: (1.0 - eased) * 12.0 * sign,
-            scale: 0.985 + 0.015 * eased,
+            alpha: alpha.clamp(0.0, 1.0),
+            offset_y: (1.0 - glide) * 16.0 * sign,
+            scale: 0.975 + 0.025 * glide,
         }
     }
 
@@ -425,6 +446,21 @@ impl MotionEngine {
     #[inline]
     pub fn quality_mode(&self) -> UiQualityMode {
         self.quality_mode
+    }
+
+    #[inline]
+    pub fn set_theme_mode(&mut self, mode: ThemeMode) {
+        self.theme_mode = mode;
+    }
+
+    #[inline]
+    pub fn theme_mode(&self) -> ThemeMode {
+        self.theme_mode
+    }
+
+    #[inline]
+    pub fn palette(&self) -> ThemePalette {
+        ThemePalette::for_mode(self.theme_mode)
     }
 
     #[inline]
