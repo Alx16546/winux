@@ -1,12 +1,12 @@
-# Winux v1.3.1 (Flat Glass + Minimalist Vector Icons)
+# Winux alpha 1.3.1 (Flat Glass + Minimalist Vector Icons)
 
 Programa de personalización nativo en **Rust** para **Windows 10/11** con **detalles opcionales de Linux**, interfaz **Flat Design + Glassmorphism**, iconos vectoriales minimalistas procedurales, diseño adaptable a cualquier resolución/DPI, animaciones estilo **Apple** (escala `0.97` al pulsar) y optimización adaptativa con meta de **30+ FPS mínimos en cualquier PC**.
 
-> **Novedad en v1.3.1**: rediseño completo a iconos vectoriales minimalistas, verdadero **Flat Glass** sin halos ni biseles 3D, adaptación responsiva + corrección DPI `PerMonitorV2` en todos los monitores, y corrección del recuadro negro del Dock Flotante en la barra de tareas de Windows 11.
+> **Novedad en alpha 1.3.1**: rediseño completo a iconos vectoriales minimalistas, verdadero **Flat Glass** sin halos ni biseles 3D, adaptación responsiva + corrección DPI `PerMonitorV2` en todos los monitores, y corrección del recuadro negro del Dock Flotante en la barra de tareas de Windows 11.
 
 ---
 
-## Novedades principales de Winux v1.3.1
+## Novedades principales de Winux alpha 1.3.1
 
 - **Iconos vectoriales minimalistas (`src/ui/icons.rs`)**: 24 iconos geométricos estilo SF Symbols / Lucide dibujados con precisión vectorial (sin emojis ni glifos Unicode chuecos) centrados y recortados dentro de cada botón y tarjeta.
 - **Flat Design real + Glassmorphism neutro**: eliminados halos de neón, brillos/biseles blancos superiores, barras laterales ruidosas, divisores horizontales y tarjetas azuladas opacas; ahora usa cristal neutro plano con bordes de `1px` y fondo ambiental suave pre-renderizado en caché GPU (`192×128`).
@@ -83,7 +83,7 @@ Winux.exe --preview systemd_linux
 Winux.exe --power-menu           # Abrir directamente el Menú de Energía
 Winux.exe --minimized            # Iniciar en la bandeja del sistema
 Winux.exe --restore              # Restaurar barra y bordes originales
-Winux.exe --benchmark            # Medir FPS/ms de la UI v1.3.1 y motor multicore
+Winux.exe --benchmark            # Medir FPS/ms de la UI alpha 1.3.1 y motor multicore
 Winux.exe --simulate             # Modo simulación (sin tocar Win32)
 ```
 
@@ -106,4 +106,4 @@ Winux.exe --simulate             # Modo simulación (sin tocar Win32)
 cargo clippy --all-targets -- -D warnings
 cargo test --all-targets
 ```
-Incluye validación semántica del shader WGSL con `naga`, pruebas de iconos vectoriales procedurales, layout responsivo en pantallas pequeñas/medianas/grandes, estabilidad de hover en tarjetas, física de resortes y escala `0.97`, presupuesto de rendimiento 30+ FPS en todas las páginas de la UI, compatibilidad de configuración v1.0/v1.1/v1.3/v1.3.1, predicados del Dock Flotante y layouts Win32 ABI, síntesis WAV y renderizado de todos los efectos.
+Incluye validación semántica del shader WGSL con `naga`, pruebas de iconos vectoriales procedurales, layout responsivo en pantallas pequeñas/medianas/grandes, estabilidad de hover en tarjetas, física de resortes y escala `0.97`, presupuesto de rendimiento 30+ FPS en todas las páginas de la UI, compatibilidad de configuración alpha 1.0.0 / alpha 1.1.0 / alpha 1.3.0 / alpha 1.3.1, predicados del Dock Flotante y layouts Win32 ABI, síntesis WAV y renderizado de todos los efectos.

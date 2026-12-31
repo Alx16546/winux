@@ -229,7 +229,7 @@ impl ControlCenterUi {
                                 .color(TEXT_PRIMARY),
                         );
                         ui.label(
-                            RichText::new("v1.3.1 • Flat Glass")
+                            RichText::new("alpha 1.3.1 • Flat Glass")
                                 .size(10.5)
                                 .color(TEXT_MUTED),
                         );
@@ -581,7 +581,7 @@ impl ControlCenterUi {
         let e0 = self.card_entrance(0);
         page_header(
             ui,
-            "Bienvenido a Winux v1.3.1",
+            "Bienvenido a Winux alpha 1.3.1",
             "Interfaz Flat Glassmorphism con iconos vectoriales minimalistas y animaciones fluidas.",
             e0,
         );
@@ -2133,7 +2133,7 @@ impl ControlCenterUi {
             ui,
             &mut self.motion,
             "Paletas rápidas de acento",
-            "Cambia al instante el tinte del cristal de Winux v1.3.1.",
+            "Cambia al instante el tinte del cristal de Winux alpha 1.3.1.",
             accent,
             e2,
             |ui, m| {
@@ -2376,7 +2376,7 @@ impl ControlCenterUi {
             if stacked_info {
                 ui.vertical(|ui| {
                     ui.label(
-                        RichText::new("Winux v1.3.1 — Flat Glass & Apple Motion")
+                        RichText::new("Winux alpha 1.3.1 — Flat Glass & Apple Motion")
                             .strong()
                             .size(14.0)
                             .color(TEXT_PRIMARY),
@@ -2384,7 +2384,7 @@ impl ControlCenterUi {
                     ui.add_space(3.0);
                     ui.label(
                         RichText::new(
-                            "Motor Nativo Rust + egui + wgpu. Compatible con perfiles de v1.0–v1.3. \
+                            "Motor Nativo Rust + egui + wgpu. Compatible con perfiles de alpha 1.0–alpha 1.3. \
                              Ejecuta `Winux.exe --benchmark` para medir el rendimiento.",
                         )
                         .size(12.0)
@@ -2398,7 +2398,7 @@ impl ControlCenterUi {
                     ui.vertical(|ui| {
                         ui.set_max_width((ui.available_width() - 160.0).max(180.0));
                         ui.label(
-                            RichText::new("Winux v1.3.1 — Flat Glass & Apple Motion")
+                            RichText::new("Winux alpha 1.3.1 — Flat Glass & Apple Motion")
                                 .strong()
                                 .size(14.0)
                                 .color(TEXT_PRIMARY),
@@ -2406,7 +2406,7 @@ impl ControlCenterUi {
                         ui.add_space(2.0);
                         ui.label(
                             RichText::new(
-                                "Motor Nativo Rust + egui + wgpu. Compatible con perfiles de v1.0–v1.3. \
+                                "Motor Nativo Rust + egui + wgpu. Compatible con perfiles de alpha 1.0–alpha 1.3. \
                                  Ejecuta `Winux.exe --benchmark` para medir el rendimiento de la UI y los efectos.",
                             )
                             .size(12.0)

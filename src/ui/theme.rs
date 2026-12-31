@@ -14,7 +14,7 @@ pub const TEXT_BODY: Color32 = Color32::from_rgb(0xdd, 0xe3, 0xee);
 pub const TEXT_MUTED: Color32 = Color32::from_rgb(0x8e, 0x98, 0xad);
 pub const DANGER_RED: Color32 = Color32::from_rgb(0xff, 0x45, 0x3a);
 
-// True Flat Design + refined neutral Glassmorphism tokens (Winux v1.3.1 App UI).
+// True Flat Design + refined neutral Glassmorphism tokens (Winux alpha 1.3.1 App UI).
 pub const GLASS_SIDEBAR_FILL: Color32 = Color32::from_rgba_unmultiplied_const(13, 15, 22, 222);
 pub const GLASS_CARD_FILL: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 11);
 pub const GLASS_CARD_HOVER: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 18);

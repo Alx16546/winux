@@ -222,7 +222,7 @@ impl Drop for EnforcementWorker {
     }
 }
 
-pub const CONTROL_CENTER_TITLE: &str = "Winux v1.3.1 — Centro de Control";
+pub const CONTROL_CENTER_TITLE: &str = "Winux alpha 1.3.1 — Centro de Control";
 
 #[cfg(target_os = "windows")]
 fn apply_dark_titlebar_if_windows(backend: &dyn PlatformBackend) {
@@ -312,7 +312,7 @@ mod tray_mod {
         }));
 
         let tray = TrayIconBuilder::new()
-            .with_tooltip("Winux v1.3.1 — Flat Glass & Apple Motion")
+            .with_tooltip("Winux alpha 1.3.1 — Flat Glass & Apple Motion")
             .with_menu(Box::new(menu))
             .with_icon(icon)
             .build()

@@ -80,6 +80,7 @@ jobs:
         shell: pwsh
         run: |
           $ver = if ("${{ github.ref }}".StartsWith("refs/tags/")) { "${{ github.ref_name }}" } else { "dev" }
+          $displayVer = "alpha $($ver -replace '^v', '')"
           $zipName = "Winux-$ver-Windows-x64.zip"
           $pkgDir = "target\release_pkg"
           if (Test-Path $pkgDir) { Remove-Item -Recurse -Force $pkgDir }
@@ -88,7 +89,7 @@ jobs:
           Copy-Item "target\release\Winux.exe" -Destination "$pkgDir\Winux.exe" -Force
 
           $leeme = @"
-          Winux $ver — Flat Glass, Iconos Vectoriales Minimalistas y Dock Fix
+          Winux $displayVer — Flat Glass, Iconos Vectoriales Minimalistas y Dock Fix
           ==================================================================
 
           Como instalar y abrir (NO requiere Python ni instalaciones extra):
@@ -97,7 +98,7 @@ jobs:
           3. Si Windows SmartScreen muestra un aviso porque la app no tiene firma digital:
              pulsa "Mas informacion" -> "Ejecutar de todas formas".
 
-          Novedades de v1.3.1:
+          Novedades de ${displayVer}:
           - 24 iconos vectoriales minimalistas (sin emojis ni glifos chuecos)
           - Verdadero Flat Design + Glassmorphism neutro (sin halos neon ni biseles 3D)
           - Diseno responsivo desde 700x480 hasta 4K y escala DPI PerMonitorV2 en overlays
@@ -112,7 +113,7 @@ jobs:
 
           Comandos utiles:
           - Winux.exe --restore     : Restaurar barra y bordes originales de Windows
-          - Winux.exe --benchmark   : Medir rendimiento de la UI (v1.3.1) y motor multicore
+          - Winux.exe --benchmark   : Medir rendimiento de la UI ($displayVer) y motor multicore
           - Winux.exe --power-menu  : Abrir directamente el Menu de Energia
           "@
           Set-Content -Path "$pkgDir\LEEME.txt" -Value $leeme -Encoding UTF8
@@ -139,16 +140,17 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = "${{ github.ref_name }}"
+          $displayVer = "alpha $($tag -replace '^v', '')"
           $zipPath = $env:ZIP_PATH
           $zipName = $env:ZIP_NAME
-          $notes = @"
-          ## Winux $tag — Flat Glass, Iconos Vectoriales Minimalistas y Dock Fix
+          $notes = @'
+          ## Winux __TAG__ — Flat Glass, Iconos Vectoriales Minimalistas y Dock Fix
 
-          **Winux $tag** pule por completo la interfaz y corrige los problemas visuales y de recorte reportados en `v1.3.0`: iconos vectoriales minimalistas, verdadero **Flat Design + Glassmorphism** neutro, diseño totalmente responsivo con escala DPI correcta en Windows, corrección del **recuadro negro del Dock Flotante** y correcciones de textura/superposición en toda la app.
+          **Winux __TAG__** pule por completo la interfaz y corrige los problemas visuales y de recorte reportados en `alpha 1.3.0`: iconos vectoriales minimalistas, verdadero **Flat Design + Glassmorphism** neutro, diseño totalmente responsivo con escala DPI correcta en Windows, corrección del **recuadro negro del Dock Flotante** y correcciones de textura/superposición en toda la app.
 
-          Descarga únicamente el archivo **$zipName** (no necesitas instalar Python ni Rust).
+          Descarga únicamente el archivo **__ZIP__** (no necesitas instalar Python ni Rust).
 
-          ### Novedades y correcciones de v1.3.1
+          ### Novedades y correcciones de __TAG__
           - **Iconos vectoriales minimalistas (`src/ui/icons.rs`)**: 24 iconos geométricos procedurales (SF Symbols / Lucide) dibujados y recortados con precisión en cada botón, navegación, menú de energía y lanzador Rofi, reemplazando emojis y símbolos desalineados.
           - **Flat Design real + Glassmorphism neutro**: eliminados halos de neón, líneas blancas de bisel 3D, barras de acento ruidosas, divisores horizontales y tarjetas azuladas opacas; nuevo fondo ambiental suave y bordes planos de `1px`.
           - **Responsividad y DPI `PerMonitorV2`**: diseño adaptable desde `700×480` hasta 4K/ultrawide y conversión a coordenadas lógicas en `top_bar`, `winuxfetch`, `rofi_launcher`, `power_menu` y `shutdown_overlay`.
@@ -165,21 +167,22 @@ jobs:
           - **Rendimiento 30+ FPS y 0% CPU en reposo**: mantiene física de resorte Apple (`scale 0.97`), repintado bajo demanda y **100% de compatibilidad** con configuraciones anteriores.
 
           ### Cómo usarlo
-          1. Descarga **$zipName**.
+          1. Descarga **__ZIP__**.
           2. Descomprime el ZIP en una carpeta.
           3. Haz doble clic en **Winux.exe**.
 
           > Si Windows SmartScreen muestra un aviso por falta de firma digital, pulsa **Más información -> Ejecutar de todas formas**.
 
           ### Atajos principales
-          - ``Ctrl+Alt+P``: Menú de Energía Winux
-          - ``Alt+Space``: Lanzador rápido estilo Rofi
-          - ``Winux.exe --restore``: Restaurar barra de tareas y bordes originales
-          - ``Winux.exe --benchmark``: Ejecutar benchmark de UI y motor multicore
-          "@
+          - `Ctrl+Alt+P`: Menú de Energía Winux
+          - `Alt+Space`: Lanzador rápido estilo Rofi
+          - `Winux.exe --restore`: Restaurar barra de tareas y bordes originales
+          - `Winux.exe --benchmark`: Ejecutar benchmark de UI y motor multicore
+          '@
+          $notes = $notes.Replace('__TAG__', $displayVer).Replace('__ZIP__', $zipName)
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag $zipPath --clobber
           } else {
-            gh release create $tag $zipPath --title "Winux $tag (Flat Glass + Minimalist Icons)" --notes $notes
+            gh release create $tag $zipPath --title "Winux $displayVer (Flat Glass + Minimalist Icons)" --notes $notes
           }
