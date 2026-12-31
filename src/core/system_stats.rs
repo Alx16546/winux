@@ -1,6 +1,5 @@
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -192,6 +191,7 @@ fn collect_snapshot(
     networks: &mut Option<Networks>,
     last_net: &mut Option<(u64, u64)>,
     last_time: &mut Instant,
+    refresh_disks: bool,
 ) -> SystemSnapshot {
     let now = Instant::now();
     let dt = now.duration_since(*last_time).as_secs_f32().max(0.05);
@@ -199,7 +199,7 @@ fn collect_snapshot(
 
     sys.refresh_cpu_usage();
     sys.refresh_memory();
-    if let Some(d) = disks.as_mut() {
+    if refresh_disks && let Some(d) = disks.as_mut() {
         d.refresh(true);
     }
     if let Some(n) = networks.as_mut() {
@@ -287,22 +287,34 @@ fn collect_snapshot(
     }
 }
 
+struct TelemetryControl {
+    active: bool,
+    stop: bool,
+}
+
 /// Non-blocking background system telemetry service.
+/// Parks on a `Condvar` (0% CPU) when no telemetry HUD/bar is visible.
 pub struct SystemStatsService {
-    latest: Arc<RwLock<SystemSnapshot>>,
+    latest: Arc<RwLock<Arc<SystemSnapshot>>>,
     static_info: StaticSystemInfo,
-    stop: Arc<AtomicBool>,
+    ctrl: Arc<(Mutex<TelemetryControl>, Condvar)>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl SystemStatsService {
     pub fn start() -> Self {
         let static_info = gather_static_info();
-        let latest = Arc::new(RwLock::new(SystemSnapshot::default()));
-        let stop = Arc::new(AtomicBool::new(false));
+        let latest = Arc::new(RwLock::new(Arc::new(SystemSnapshot::default())));
+        let ctrl = Arc::new((
+            Mutex::new(TelemetryControl {
+                active: false,
+                stop: false,
+            }),
+            Condvar::new(),
+        ));
 
         let latest_bg = Arc::clone(&latest);
-        let stop_bg = Arc::clone(&stop);
+        let ctrl_bg = Arc::clone(&ctrl);
 
         let thread = thread::Builder::new()
             .name("winux-telemetry".to_string())
@@ -318,36 +330,61 @@ impl SystemStatsService {
                 let mut networks = Networks::new_with_refreshed_list().ok();
                 let mut last_net: Option<(u64, u64)> = None;
                 let mut last_time = Instant::now();
+                let mut tick: u64 = 0;
 
-                // Initial prime
+                // Initial prime snapshot
                 sys.refresh_cpu_usage();
-                let snap = collect_snapshot(
+                let initial_snap = collect_snapshot(
                     &mut sys,
                     &mut disks,
                     &mut networks,
                     &mut last_net,
                     &mut last_time,
+                    true,
                 );
                 if let Ok(mut guard) = latest_bg.write() {
-                    *guard = snap;
+                    *guard = Arc::new(initial_snap);
                 }
 
-                while !stop_bg.load(Ordering::Relaxed) {
-                    for _ in 0..12 {
-                        if stop_bg.load(Ordering::Relaxed) {
+                let (lock, cvar) = &*ctrl_bg;
+                loop {
+                    {
+                        let Ok(mut guard) = lock.lock() else {
+                            return;
+                        };
+                        while !guard.active && !guard.stop {
+                            guard = match cvar.wait(guard) {
+                                Ok(g) => g,
+                                Err(_) => return,
+                            };
+                        }
+                        if guard.stop {
                             return;
                         }
-                        thread::sleep(Duration::from_millis(100));
+                        let (g, _) = match cvar.wait_timeout(guard, Duration::from_millis(1200)) {
+                            Ok(res) => res,
+                            Err(_) => return,
+                        };
+                        if g.stop {
+                            return;
+                        }
+                        if !g.active {
+                            continue;
+                        }
                     }
+
+                    tick = tick.wrapping_add(1);
+                    let refresh_disks = tick.is_multiple_of(12);
                     let snap = collect_snapshot(
                         &mut sys,
                         &mut disks,
                         &mut networks,
                         &mut last_net,
                         &mut last_time,
+                        refresh_disks,
                     );
                     if let Ok(mut guard) = latest_bg.write() {
-                        *guard = snap;
+                        *guard = Arc::new(snap);
                     }
                 }
             })
@@ -356,16 +393,30 @@ impl SystemStatsService {
         Self {
             latest,
             static_info,
-            stop,
+            ctrl,
             thread,
         }
     }
 
-    pub fn snapshot(&self) -> SystemSnapshot {
+    pub fn set_active(&self, active: bool) {
+        let (lock, cvar) = &*self.ctrl;
+        if let Ok(mut guard) = lock.lock()
+            && guard.active != active
+        {
+            guard.active = active;
+            cvar.notify_all();
+        }
+    }
+
+    pub fn snapshot_arc(&self) -> Arc<SystemSnapshot> {
         self.latest
             .read()
-            .map(|g| g.clone())
-            .unwrap_or_default()
+            .map(|g| Arc::clone(&g))
+            .unwrap_or_else(|_| Arc::new(SystemSnapshot::default()))
+    }
+
+    pub fn snapshot(&self) -> SystemSnapshot {
+        (*self.snapshot_arc()).clone()
     }
 
     pub fn static_info(&self) -> &StaticSystemInfo {
@@ -375,7 +426,11 @@ impl SystemStatsService {
 
 impl Drop for SystemStatsService {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+        let (lock, cvar) = &*self.ctrl;
+        if let Ok(mut guard) = lock.lock() {
+            guard.stop = true;
+            cvar.notify_all();
+        }
         if let Some(handle) = self.thread.take() {
             let _ = handle.join();
         }

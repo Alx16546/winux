@@ -1,5 +1,6 @@
 pub mod app;
 pub mod control_center;
+pub mod motion;
 pub mod power_menu;
 pub mod rofi_launcher;
 pub mod shutdown_overlay;

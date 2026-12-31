@@ -185,13 +185,13 @@ fn main() {
         res.set("ProductName", "Winux");
         res.set(
             "FileDescription",
-            "Winux v1.1 - Personalización Windows + Linux (GPU WGSL)",
+            "Winux v1.3 - Flat Glass, Apple Motion y optimizacion 30+ FPS",
         );
-        res.set("FileVersion", "1.1.0");
-        res.set("ProductVersion", "1.1.0");
+        res.set("FileVersion", "1.3.0");
+        res.set("ProductVersion", "1.3.0");
         res.set_manifest(
             r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0" xmlns:asmv3="urn:schemas-microsoft-com:asm.v3">
-  <assemblyIdentity version="1.1.0.0" processorArchitecture="*" name="Winux" type="win32"/>
+  <assemblyIdentity version="1.3.0.0" processorArchitecture="*" name="Winux" type="win32"/>
   <asmv3:application>
     <asmv3:windowsSettings>
       <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>

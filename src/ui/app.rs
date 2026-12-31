@@ -3,7 +3,6 @@ use crate::config::{
 };
 use crate::core::hotkeys::{GlobalHotkeyService, HotkeyConfig, HotkeyEvent};
 use crate::core::system_stats::SystemStatsService;
-use crate::effects::shader::init_gpu_pipeline;
 use crate::platform::{PlatformBackend, PowerAction};
 use crate::ui::control_center::ControlCenterUi;
 use crate::ui::power_menu::{show_power_menu, PowerMenuState};
@@ -15,11 +14,10 @@ use crate::ui::winuxfetch::show_winuxfetch;
 use eframe::egui::{self, ViewportCommand};
 use eframe::wgpu;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone)]
 pub enum LaunchMode {
@@ -40,82 +38,172 @@ pub enum AppEvent {
     Quit,
 }
 
-#[derive(Debug, Clone)]
-struct SharedEnforcement {
+struct EnforcerShared {
     cfg: WinuxConfig,
+    config_gen: u64,
     active_title: String,
+    stop: bool,
+}
+
+fn any_window_transform_active(cfg: &WinuxConfig) -> bool {
+    cfg.taskbar.enabled
+        || cfg.linux_details.hyprland_borders_enabled
+        || cfg.linux_details.picom_opacity_enabled
+        || cfg.top_bar.enabled
 }
 
 struct EnforcementWorker {
-    shared: Arc<RwLock<SharedEnforcement>>,
-    stop: Arc<AtomicBool>,
+    ctrl: Arc<(Mutex<EnforcerShared>, Condvar)>,
     handle: Option<JoinHandle<()>>,
 }
 
 impl EnforcementWorker {
     fn start(backend: Arc<dyn PlatformBackend>, initial_cfg: WinuxConfig) -> Self {
-        let shared = Arc::new(RwLock::new(SharedEnforcement {
-            cfg: initial_cfg,
-            active_title: "Escritorio".to_string(),
-        }));
-        let stop = Arc::new(AtomicBool::new(false));
-        let shared_bg = Arc::clone(&shared);
-        let stop_bg = Arc::clone(&stop);
+        let ctrl = Arc::new((
+            Mutex::new(EnforcerShared {
+                cfg: initial_cfg,
+                config_gen: 1,
+                active_title: "Escritorio".to_string(),
+                stop: false,
+            }),
+            Condvar::new(),
+        ));
+        let ctrl_bg = Arc::clone(&ctrl);
 
         let handle = thread::Builder::new()
             .name("winux-win32-enforcer".to_string())
             .spawn(move || {
-                while !stop_bg.load(Ordering::Relaxed) {
-                    let cfg_opt = shared_bg.read().ok().map(|g| g.cfg.clone());
-                    if let Some(cfg) = cfg_opt {
-                        let is_max = backend.has_maximized_window();
-                        backend.apply_taskbar_style(&cfg.taskbar, is_max);
+                let mut local_gen: u64 = 0;
+                let mut local_cfg: Option<WinuxConfig> = None;
+                let mut taskbar_restored = false;
+                let mut borders_restored = false;
+                let mut picom_restored = false;
+
+                let (lock, cvar) = &*ctrl_bg;
+                loop {
+                    let (stop, updated_cfg) = {
+                        let Ok(mut guard) = lock.lock() else {
+                            return;
+                        };
+                        if guard.stop {
+                            return;
+                        }
+                        if guard.config_gen != local_gen {
+                            local_gen = guard.config_gen;
+                            (false, Some(guard.cfg.clone()))
+                        } else {
+                            let all_idle = local_cfg
+                                .as_ref()
+                                .is_some_and(|c| !any_window_transform_active(c))
+                                && taskbar_restored
+                                && borders_restored
+                                && picom_restored;
+                            if all_idle {
+                                guard = match cvar.wait(guard) {
+                                    Ok(g) => g,
+                                    Err(_) => return,
+                                };
+                            } else {
+                                let (g, _) =
+                                    match cvar.wait_timeout(guard, Duration::from_millis(350)) {
+                                        Ok(res) => res,
+                                        Err(_) => return,
+                                    };
+                                guard = g;
+                            }
+                            if guard.stop {
+                                return;
+                            }
+                            if guard.config_gen != local_gen {
+                                local_gen = guard.config_gen;
+                                (false, Some(guard.cfg.clone()))
+                            } else {
+                                (false, None)
+                            }
+                        }
+                    };
+
+                    if stop {
+                        return;
+                    }
+                    if let Some(new_cfg) = updated_cfg {
+                        local_cfg = Some(new_cfg);
+                        taskbar_restored = false;
+                        borders_restored = false;
+                        picom_restored = false;
+                    }
+
+                    if let Some(cfg) = local_cfg.as_ref() {
+                        if cfg.taskbar.enabled {
+                            let is_max = if cfg.taskbar.dynamic_on_maximize {
+                                backend.has_maximized_window()
+                            } else {
+                                false
+                            };
+                            backend.apply_taskbar_style(&cfg.taskbar, is_max);
+                            taskbar_restored = false;
+                        } else if !taskbar_restored {
+                            backend.apply_taskbar_style(&cfg.taskbar, false);
+                            taskbar_restored = true;
+                        }
+
                         let ld = &cfg.linux_details;
-                        backend.apply_hyprland_borders(
-                            ld.hyprland_borders_enabled,
-                            &ld.border_color,
-                            &ld.inactive_border_color,
-                            &ld.window_corners,
-                        );
-                        backend.apply_picom_opacity(
-                            ld.picom_opacity_enabled,
-                            ld.inactive_window_opacity,
-                        );
+                        if ld.hyprland_borders_enabled {
+                            backend.apply_hyprland_borders(
+                                true,
+                                &ld.border_color,
+                                &ld.inactive_border_color,
+                                &ld.window_corners,
+                            );
+                            borders_restored = false;
+                        } else if !borders_restored {
+                            backend.apply_hyprland_borders(
+                                false,
+                                &ld.border_color,
+                                &ld.inactive_border_color,
+                                &ld.window_corners,
+                            );
+                            borders_restored = true;
+                        }
+
+                        if ld.picom_opacity_enabled {
+                            backend.apply_picom_opacity(true, ld.inactive_window_opacity);
+                            picom_restored = false;
+                        } else if !picom_restored {
+                            backend.apply_picom_opacity(false, ld.inactive_window_opacity);
+                            picom_restored = true;
+                        }
+
                         if cfg.top_bar.enabled {
                             let (_h, title) = backend.get_active_window_info();
                             if !title.is_empty()
-                                && let Ok(mut w) = shared_bg.write()
+                                && let Ok(mut guard) = lock.lock()
+                                && guard.active_title != title
                             {
-                                w.active_title = title;
+                                guard.active_title = title;
                             }
                         }
-                    }
-                    for _ in 0..7 {
-                        if stop_bg.load(Ordering::Relaxed) {
-                            return;
-                        }
-                        thread::sleep(Duration::from_millis(50));
                     }
                 }
             })
             .ok();
 
-        Self {
-            shared,
-            stop,
-            handle,
-        }
+        Self { ctrl, handle }
     }
 
     fn update_config(&self, cfg: &WinuxConfig) {
-        if let Ok(mut g) = self.shared.write() {
+        let (lock, cvar) = &*self.ctrl;
+        if let Ok(mut g) = lock.lock() {
             g.cfg = cfg.clone();
+            g.config_gen = g.config_gen.wrapping_add(1);
+            cvar.notify_all();
         }
     }
 
     fn active_title(&self) -> String {
-        self.shared
-            .read()
+        self.ctrl
+            .0
+            .lock()
             .map(|g| g.active_title.clone())
             .unwrap_or_else(|_| "Escritorio".to_string())
     }
@@ -123,12 +211,35 @@ impl EnforcementWorker {
 
 impl Drop for EnforcementWorker {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+        let (lock, cvar) = &*self.ctrl;
+        if let Ok(mut g) = lock.lock() {
+            g.stop = true;
+            cvar.notify_all();
+        }
         if let Some(h) = self.handle.take() {
             let _ = h.join();
         }
     }
 }
+
+#[cfg(target_os = "windows")]
+fn apply_dark_titlebar_if_windows(backend: &dyn PlatformBackend) {
+    const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
+    if let Some(hwnd) = backend.find_window_by_title("Winux v1.3 — Centro de Control") {
+        let dark: u32 = 1;
+        unsafe {
+            windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(
+                hwnd as windows_sys::Win32::Foundation::HWND,
+                DWMWA_USE_IMMERSIVE_DARK_MODE,
+                (&dark as *const u32).cast::<std::ffi::c_void>(),
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn apply_dark_titlebar_if_windows(_backend: &dyn PlatformBackend) {}
 
 #[cfg(target_os = "windows")]
 mod tray_mod {
@@ -150,7 +261,7 @@ mod tray_mod {
         let m_open = MenuItem::with_id("open", "Abrir Centro de Control", true, None);
         let m_power = MenuItem::with_id("power", "Menú de Energía Winux", true, None);
         let m_bh = MenuItem::with_id("bh", "Probar Agujero Negro", true, None);
-        let m_sn = MenuItem::with_id("sn", "Probar Supernova (v1.1)", true, None);
+        let m_sn = MenuItem::with_id("sn", "Probar Supernova", true, None);
         let m_rofi = MenuItem::with_id("rofi", "Lanzador rápido (Rofi)", true, None);
         let m_top = MenuItem::with_id("topbar", "Alternar Barra Linux", true, None);
         let m_restore = MenuItem::with_id("restore", "Restaurar barra original", true, None);
@@ -199,7 +310,7 @@ mod tray_mod {
         }));
 
         let tray = TrayIconBuilder::new()
-            .with_tooltip("Winux v1.1 — Personalización Windows + Linux (GPU)")
+            .with_tooltip("Winux v1.3 — Flat Glass & Apple Motion")
             .with_menu(Box::new(menu))
             .with_icon(icon)
             .build()
@@ -241,6 +352,18 @@ pub struct WinuxApp {
     has_tray: bool,
     appbar_hwnd: Option<isize>,
     quitting: bool,
+
+    // Dirty-tracking & caches for minimal idle CPU/IPC overhead.
+    cached_screen_size: (f32, f32),
+    last_screen_poll: Instant,
+    config_save_dirty: bool,
+    last_config_edit: Instant,
+    last_startup_state: Option<(bool, bool)>,
+    last_accent_color: String,
+    last_hotkey_cfg: HotkeyConfig,
+    last_appbar_state: Option<(isize, String, i32)>,
+    hidden_paint_requested: bool,
+    dark_titlebar_applied: bool,
 }
 
 impl WinuxApp {
@@ -253,10 +376,9 @@ impl WinuxApp {
         config.normalize();
         apply_winux_theme(&cc.egui_ctx, &config.system.accent_color);
 
-        let target_format = cc.wgpu_render_state.as_ref().map(|rs| {
-            init_gpu_pipeline(rs);
-            rs.target_format
-        });
+        // Lazy WGSL shader initialization keeps startup instantaneous;
+        // ShutdownPaintCallback::prepare creates the pipeline on first preview.
+        let target_format = cc.wgpu_render_state.as_ref().map(|rs| rs.target_format);
 
         let (tx, rx) = mpsc::channel::<AppEvent>();
         let (hk_tx, hk_rx) = mpsc::channel::<HotkeyEvent>();
@@ -272,8 +394,10 @@ impl WinuxApp {
             });
 
         let hk_cfg = Self::hotkey_cfg_from(&config);
-        let hotkeys = GlobalHotkeyService::start(hk_cfg, hk_tx, cc.egui_ctx.clone());
+        let hotkeys = GlobalHotkeyService::start(hk_cfg.clone(), hk_tx, cc.egui_ctx.clone());
         let stats = SystemStatsService::start();
+        let telemetry_needed = config.top_bar.enabled || config.linux_details.winuxfetch_enabled;
+        stats.set_active(telemetry_needed);
 
         let standalone = !matches!(mode, LaunchMode::Normal { .. });
         let tray = if standalone {
@@ -288,6 +412,12 @@ impl WinuxApp {
         } else {
             Some(EnforcementWorker::start(Arc::clone(&backend), config.clone()))
         };
+
+        let initial_screen = Self::query_primary_screen_size(backend.as_ref());
+        let last_accent_color = config.system.accent_color.clone();
+
+        let mut power_menu = PowerMenuState::default();
+        power_menu.selected_anim = config.shutdown_fx.animation.clone();
 
         let mut app = Self {
             backend,
@@ -304,19 +434,26 @@ impl WinuxApp {
             visibility_dirty: true,
             workspace: 1,
             rofi: RofiState::default(),
-            power_menu: PowerMenuState {
-                visible: false,
-                selected_anim: config.shutdown_fx.animation.clone(),
-            },
+            power_menu,
             active_overlay: None,
             quit_when_overlay_done: standalone,
             has_tray,
             appbar_hwnd: None,
             quitting: false,
+            cached_screen_size: initial_screen,
+            last_screen_poll: Instant::now(),
+            config_save_dirty: false,
+            last_config_edit: Instant::now(),
+            last_startup_state: None,
+            last_accent_color,
+            last_hotkey_cfg: hk_cfg,
+            last_appbar_state: None,
+            hidden_paint_requested: false,
+            dark_titlebar_applied: false,
         };
 
         if !standalone {
-            app.apply_startup_registry();
+            app.apply_startup_registry_if_dirty();
         }
 
         match mode {
@@ -324,7 +461,8 @@ impl WinuxApp {
                 app.run_power_sequence(PowerAction::Preview, &animation, true);
             }
             LaunchMode::PowerMenu => {
-                app.power_menu.visible = true;
+                let anim = app.config.shutdown_fx.animation.clone();
+                app.power_menu.open(anim);
             }
             LaunchMode::Normal { minimized } => {
                 if minimized || app.config.system.start_minimized {
@@ -346,8 +484,8 @@ impl WinuxApp {
         }
     }
 
-    fn primary_screen_size(&self) -> (f32, f32) {
-        self.backend
+    fn query_primary_screen_size(backend: &dyn PlatformBackend) -> (f32, f32) {
+        backend
             .get_monitors()
             .into_iter()
             .find(|m| m.is_primary)
@@ -355,49 +493,94 @@ impl WinuxApp {
             .unwrap_or((1280.0, 720.0))
     }
 
+    fn primary_screen_size(&mut self, force_refresh: bool) -> (f32, f32) {
+        if force_refresh || self.last_screen_poll.elapsed() >= Duration::from_secs(5) {
+            self.cached_screen_size = Self::query_primary_screen_size(self.backend.as_ref());
+            self.last_screen_poll = Instant::now();
+        }
+        self.cached_screen_size
+    }
+
     fn sync_appbar(&mut self) {
         if self.config.top_bar.enabled && self.config.top_bar.reserve_screen_space {
+            let desired_edge = self.config.top_bar.position.as_str();
+            let desired_h = self.config.top_bar.height + 6;
+            let already_synced = self.last_appbar_state.as_ref().is_some_and(|(h, e, ht)| {
+                self.appbar_hwnd == Some(*h) && e == desired_edge && *ht == desired_h
+            });
+            if already_synced {
+                return;
+            }
             if let Some(hwnd) = self.backend.find_window_by_title("Winux Top Bar") {
-                self.backend.register_appbar(
-                    hwnd,
-                    &self.config.top_bar.position,
-                    self.config.top_bar.height + 6,
-                );
+                self.backend.register_appbar(hwnd, desired_edge, desired_h);
                 self.appbar_hwnd = Some(hwnd);
+                self.last_appbar_state = Some((hwnd, desired_edge.to_string(), desired_h));
             }
         } else if let Some(hwnd) = self.appbar_hwnd.take() {
             self.backend.unregister_appbar(hwnd);
+            self.last_appbar_state = None;
         }
     }
 
-    fn apply_startup_registry(&self) {
+    fn apply_startup_registry_if_dirty(&mut self) {
+        let state = (
+            self.config.system.start_with_windows,
+            self.config.system.start_minimized,
+        );
+        if self.last_startup_state == Some(state) {
+            return;
+        }
         let exe = std::env::current_exe()
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_else(|_| "Winux.exe".to_string());
-        let flag = if self.config.system.start_minimized {
-            " --minimized"
-        } else {
-            ""
-        };
+        let flag = if state.1 { " --minimized" } else { "" };
         let cmd = format!("\"{exe}\"{flag}");
-        self.backend
-            .set_startup_enabled(self.config.system.start_with_windows, &cmd);
+        self.backend.set_startup_enabled(state.0, &cmd);
+        self.last_startup_state = Some(state);
     }
 
-    fn on_config_changed(&mut self, ctx: &egui::Context, rebuild_theme: bool) {
-        self.config.normalize();
+    fn flush_pending_config_save(&mut self) {
+        if !self.config_save_dirty {
+            return;
+        }
+        self.config_save_dirty = false;
         if let Err(e) = save_config(&self.config, self.config_path.as_deref()) {
             self.control_center.show_toast(e);
         }
-        if rebuild_theme {
-            apply_winux_theme(ctx, &self.config.system.accent_color);
+    }
+
+    fn on_config_changed(&mut self, ctx: &egui::Context, immediate_save: bool) {
+        self.config.normalize();
+
+        if immediate_save {
+            self.config_save_dirty = false;
+            if let Err(e) = save_config(&self.config, self.config_path.as_deref()) {
+                self.control_center.show_toast(e);
+            }
+        } else {
+            self.config_save_dirty = true;
+            self.last_config_edit = Instant::now();
         }
+
+        if self.config.system.accent_color != self.last_accent_color {
+            apply_winux_theme(ctx, &self.config.system.accent_color);
+            self.last_accent_color = self.config.system.accent_color.clone();
+        }
+
         if let Some(enf) = &self.enforcer {
             enf.update_config(&self.config);
         }
-        self.hotkeys.update(Self::hotkey_cfg_from(&self.config));
+
+        let new_hk = Self::hotkey_cfg_from(&self.config);
+        if new_hk != self.last_hotkey_cfg {
+            self.hotkeys.update(new_hk.clone());
+            self.last_hotkey_cfg = new_hk;
+        }
+
         self.power_menu.selected_anim = self.config.shutdown_fx.animation.clone();
-        self.apply_startup_registry();
+        self.stats
+            .set_active(self.config.top_bar.enabled || self.config.linux_details.winuxfetch_enabled);
+        self.apply_startup_registry_if_dirty();
         self.sync_appbar();
     }
 
@@ -417,8 +600,9 @@ impl WinuxApp {
         let mut fx = self.config.shutdown_fx.clone();
         fx.animation = anim_key.to_string();
         self.quit_when_overlay_done = quit_after;
-        self.power_menu.visible = false;
+        self.power_menu.close();
         self.rofi.close();
+        let _ = self.primary_screen_size(true);
         self.active_overlay = Some(ShutdownOverlayState::start(fx, action, self.backend.as_ref()));
     }
 
@@ -426,8 +610,9 @@ impl WinuxApp {
         if let Some(anim) = payload.strip_prefix("preview:") {
             self.run_power_sequence(PowerAction::Preview, anim, false);
         } else if payload == "power_menu" {
-            self.power_menu.selected_anim = self.config.shutdown_fx.animation.clone();
-            self.power_menu.visible = true;
+            let _ = self.primary_screen_size(true);
+            let anim = self.config.shutdown_fx.animation.clone();
+            self.power_menu.open(anim);
         } else if payload == "power:restart" {
             let anim = self.config.shutdown_fx.animation.clone();
             self.run_power_sequence(PowerAction::Restart, &anim, false);
@@ -439,7 +624,7 @@ impl WinuxApp {
             self.visibility_dirty = true;
         } else if payload == "toggle_topbar" {
             self.config.top_bar.enabled = !self.config.top_bar.enabled;
-            self.on_config_changed(ctx, false);
+            self.on_config_changed(ctx, true);
         } else if payload == "restore_taskbar" {
             self.restore_taskbar_only(ctx);
         }
@@ -450,7 +635,7 @@ impl WinuxApp {
         self.config.taskbar.style = "default".to_string();
         self.config.taskbar.floating_dock = false;
         self.backend.restore_taskbar();
-        self.on_config_changed(ctx, false);
+        self.on_config_changed(ctx, true);
         self.control_center
             .show_toast("Barra de tareas original restaurada.");
     }
@@ -468,8 +653,13 @@ impl WinuxApp {
             match ev {
                 AppEvent::Hotkey(hk) => match hk {
                     HotkeyEvent::PowerMenu => {
-                        self.power_menu.selected_anim = self.config.shutdown_fx.animation.clone();
-                        self.power_menu.visible = !self.power_menu.visible;
+                        if self.power_menu.visible {
+                            self.power_menu.close();
+                        } else {
+                            let _ = self.primary_screen_size(true);
+                            let anim = self.config.shutdown_fx.animation.clone();
+                            self.power_menu.open(anim);
+                        }
                     }
                     HotkeyEvent::Rofi => {
                         if self.rofi.visible {
@@ -505,8 +695,9 @@ impl WinuxApp {
                     ctx.send_viewport_cmd(ViewportCommand::Focus);
                 }
                 AppEvent::OpenPowerMenu => {
-                    self.power_menu.selected_anim = self.config.shutdown_fx.animation.clone();
-                    self.power_menu.visible = true;
+                    let _ = self.primary_screen_size(true);
+                    let anim = self.config.shutdown_fx.animation.clone();
+                    self.power_menu.open(anim);
                 }
                 AppEvent::PreviewAnimation(anim) => {
                     self.run_power_sequence(PowerAction::Preview, &anim, false);
@@ -520,7 +711,7 @@ impl WinuxApp {
                 }
                 AppEvent::ToggleTopBar => {
                     self.config.top_bar.enabled = !self.config.top_bar.enabled;
-                    self.on_config_changed(ctx, false);
+                    self.on_config_changed(ctx, true);
                 }
                 AppEvent::RestoreTaskbar => {
                     self.restore_taskbar_only(ctx);
@@ -542,6 +733,7 @@ impl WinuxApp {
     }
 
     fn cleanup(&mut self) {
+        self.flush_pending_config_save();
         self.enforcer = None;
         if let Some(hwnd) = self.appbar_hwnd.take() {
             self.backend.unregister_appbar(hwnd);
@@ -561,6 +753,16 @@ impl eframe::App for WinuxApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.drain_events(ctx);
 
+        // Flush debounced config writes after 300ms of idle editing.
+        if self.config_save_dirty {
+            let elapsed = self.last_config_edit.elapsed();
+            if elapsed >= Duration::from_millis(300) {
+                self.flush_pending_config_save();
+            } else {
+                ctx.request_repaint_after(Duration::from_millis(300) - elapsed);
+            }
+        }
+
         // Minimize-to-tray when user closes the main Control Center window
         if self.has_tray
             && !self.quitting
@@ -574,14 +776,24 @@ impl eframe::App for WinuxApp {
         if self.visibility_dirty {
             ctx.send_viewport_cmd(ViewportCommand::Visible(self.control_center_visible));
             self.visibility_dirty = false;
+            self.hidden_paint_requested = false;
+        }
+
+        if self.control_center_visible && !self.dark_titlebar_applied {
+            apply_dark_titlebar_if_windows(self.backend.as_ref());
+            self.dark_titlebar_applied = true;
         }
 
         // Ensure overlays continue updating even when Control Center is hidden in tray
-        if !self.control_center_visible && self.has_active_child_viewport() {
+        let need_hidden_paint = !self.control_center_visible && self.has_active_child_viewport();
+        if need_hidden_paint && !self.hidden_paint_requested {
             ctx.send_viewport_cmd(ViewportCommand::RequestPaintWhileHidden);
+            self.hidden_paint_requested = true;
+        } else if !need_hidden_paint {
+            self.hidden_paint_requested = false;
         }
 
-        // Periodic repaint for live top bar / WinuxFetch telemetry
+        // Periodic repaint ONLY when live top bar or WinuxFetch is active
         if self.config.top_bar.enabled || self.config.linux_details.winuxfetch_enabled {
             ctx.request_repaint_after(Duration::from_millis(1000));
         }
@@ -589,8 +801,7 @@ impl eframe::App for WinuxApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        let screen_size = self.primary_screen_size();
-        let snap = self.stats.snapshot();
+        let screen_size = self.primary_screen_size(false);
 
         // Main Control Center window (when visible)
         if self.control_center_visible {
@@ -600,7 +811,8 @@ impl eframe::App for WinuxApp {
                 self.backend.platform_summary(),
             );
             if actions.config_changed {
-                self.on_config_changed(&ctx, actions.accent_changed);
+                let immediate = actions.accent_changed;
+                self.on_config_changed(&ctx, immediate);
             }
             if let Some(key) = actions.apply_preset {
                 self.apply_preset(&ctx, &key);
@@ -609,8 +821,9 @@ impl eframe::App for WinuxApp {
                 self.run_power_sequence(PowerAction::Preview, &anim, false);
             }
             if actions.open_power_menu {
-                self.power_menu.selected_anim = self.config.shutdown_fx.animation.clone();
-                self.power_menu.visible = true;
+                let _ = self.primary_screen_size(true);
+                let anim = self.config.shutdown_fx.animation.clone();
+                self.power_menu.open(anim);
             }
             if actions.toggle_rofi {
                 if self.rofi.visible {
@@ -674,43 +887,48 @@ impl eframe::App for WinuxApp {
             }
         }
 
-        // Floating Linux Top Bar (hidden during fullscreen shutdown FX)
-        if self.config.top_bar.enabled && self.active_overlay.is_none() {
-            let active_title = self
-                .enforcer
-                .as_ref()
-                .map(|e| e.active_title())
-                .unwrap_or_else(|| "Escritorio".to_string());
-            let tb_actions = show_top_bar(
-                &ctx,
-                &self.config.top_bar,
-                &self.config.system.accent_color,
-                &snap,
-                &active_title,
-                &mut self.workspace,
-                screen_size,
-            );
-            if tb_actions.launcher_clicked {
-                self.rofi.open(self.backend.as_ref());
+        // Only grab telemetry snapshot when an overlay actually displays it.
+        if (self.config.top_bar.enabled || self.config.linux_details.winuxfetch_enabled)
+            && self.active_overlay.is_none()
+        {
+            let snap = self.stats.snapshot_arc();
+            if self.config.top_bar.enabled {
+                let active_title = self
+                    .enforcer
+                    .as_ref()
+                    .map(|e| e.active_title())
+                    .unwrap_or_else(|| "Escritorio".to_string());
+                let tb_actions = show_top_bar(
+                    &ctx,
+                    &self.config.top_bar,
+                    &self.config.system.accent_color,
+                    &snap,
+                    &active_title,
+                    &mut self.workspace,
+                    screen_size,
+                );
+                if tb_actions.launcher_clicked {
+                    self.rofi.open(self.backend.as_ref());
+                }
+                if tb_actions.power_clicked {
+                    let _ = self.primary_screen_size(true);
+                    let anim = self.config.shutdown_fx.animation.clone();
+                    self.power_menu.open(anim);
+                }
+                self.sync_appbar();
             }
-            if tb_actions.power_clicked {
-                self.power_menu.selected_anim = self.config.shutdown_fx.animation.clone();
-                self.power_menu.visible = true;
-            }
-            self.sync_appbar();
-        }
 
-        // WinuxFetch Desktop HUD (hidden during fullscreen shutdown FX)
-        if self.config.linux_details.winuxfetch_enabled && self.active_overlay.is_none() {
-            show_winuxfetch(
-                &ctx,
-                &self.config.linux_details,
-                &self.config.active_preset,
-                &self.config.system.accent_color,
-                self.stats.static_info(),
-                &snap,
-                screen_size,
-            );
+            if self.config.linux_details.winuxfetch_enabled {
+                show_winuxfetch(
+                    &ctx,
+                    &self.config.linux_details,
+                    &self.config.active_preset,
+                    &self.config.system.accent_color,
+                    self.stats.static_info(),
+                    &snap,
+                    screen_size,
+                );
+            }
         }
 
         // Rofi Launcher

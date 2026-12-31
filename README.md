@@ -1,22 +1,23 @@
-# Winux v1.1 ❖ (Rust + GPU WGSL)
+# Winux v1.3 ❖ (Flat Glass + Apple Motion)
 
-Programa de personalización nativo en **Rust** para **Windows 10/11** con **detalles opcionales de Linux** y animaciones cinematográficas de apagado aceleradas por **GPU (WGSL / `wgpu`) a 60–240+ FPS**.
+Programa de personalización nativo en **Rust** para **Windows 10/11** con **detalles opcionales de Linux**, interfaz **Flat Design + Glassmorphism**, animaciones de resorte estilo **Apple** (escala `0.97` al pulsar) y optimización adaptativa con meta de **30+ FPS mínimos en cualquier PC**.
 
-> **Reescrito completamente en Rust para v1.1**: adiós Python/PySide6 y adiós tirones de 15 FPS. Ahora es un ejecutable único ultrarrápido con shaders GPU nativos, fallback multicore con `rayon`, hilos en segundo plano sin bloqueos y compatibilidad total con tus perfiles y respaldos de v1.0.
+> **Novedad en v1.3**: rediseño visual completo de la aplicación y del Menú de Energía a **Flat Glassmorphism** con físicas de resorte amortiguado, 0% CPU en reposo y optimizaciones profundas — **sin alterar** las transformaciones de Windows.
 
 ---
 
-## Novedades principales de Winux v1.1
+## Novedades principales de Winux v1.3
 
-- **Reescritura 100% en Rust (`eframe`/`egui` + `wgpu`)**: inicio instantáneo, consumo mínimo de RAM y ejecutable nativo único sin Python.
-- **Shaders GPU en WGSL (60–240+ FPS)**: los efectos corren directamente en tu tarjeta gráfica a resolución nativa con lente gravitacional relativista, turbulencia volumétrica fBm, efecto Doppler y filtrado bilineal por hardware.
-- **Fallback CPU multicore con `rayon`**: si no hay GPU dedicada o seleccionas *CPU Multicore*, todos los núcleos renderizan en paralelo con tablas precalculadas (LUTs) y cero asignaciones por cuadro.
-- **Nuevo efecto: Supernova Cósmica (`supernova`)**: implosión gravitacional, detonación de onda de choque cromática con rayos volumétricos, destello estelar y brasas cósmicas.
-- **Nuevo perfil en 1 clic: *Supernova Ultra (GPU v1.1)***.
-- **Nuevo HUD de FPS en vivo**: muestra FPS, milisegundos por cuadro y motor activo (`GPU WGSL` / `CPU Rayon` / `TTY Nativo`).
-- **Audio procedural ampliado**: nuevos sintetizadores WAV nativos en Rust para **Supernova** y **Glitch Cyber**, además de **Agujero Negro** y **TV CRT**.
-- **Nuevo comando `--benchmark`**: mide al instante el rendimiento real (ms/frame y FPS) de cada efecto.
-- **Win32 más ligero**: hilos dedicados para telemetría (`sysinfo`), atajos globales (`RegisterHotKey`) y aplicación de barra/bordes con caché inteligente *dirty-state*.
+- **Flat Design + Glassmorphism**: tarjetas de cristal plano con bordes especulares de 1px y fondo ambiental pre-renderizado en caché GPU (`192×128`) que reacciona al color de acento.
+- **Animaciones estilo Apple (`MotionEngine`)**:
+  - *Press feedback* elástico `scale 1.0 → 0.97` al pulsar botones, tarjetas de perfil, interruptores, chips de estado y tarjetas del Menú de Energía.
+  - Píldora deslizante en la barra lateral, controles segmentados animados, toggles tipo iOS con estiramiento del botón, sliders con halo de enfoque y entradas direccionales escalonadas.
+  - Notificación flotante tipo *Dynamic Island*, modal de confirmación animado y vista previa de barra de tareas con morphing suave.
+- **Optimización profunda (meta 30+ FPS en cualquier PC)**:
+  - Repintado bajo demanda (0% CPU/GPU cuando las animaciones reposan).
+  - Nivel adaptativo (`Alta Fluidez` / `Adaptativo 30+ FPS`) con histéresis automática.
+  - Hilos de telemetría y Win32 estacionados en `Condvar`, guardado `config.json` con *debounce*, caché de resolución y *dirty-state* para AppBar/Registro/Atajos/Tema.
+  - Benchmark ampliado (`--benchmark`) para medir el rendimiento de las 6 páginas de la UI y del motor multicore.
 
 ---
 
@@ -24,7 +25,7 @@ Programa de personalización nativo en **Rust** para **Windows 10/11** con **det
 
 ### 1. Animaciones de apagado a pantalla completa (60–240+ FPS)
 - **Agujero Negro (Interstellar / Violeta Cósmico / Estrella Azul / Carmesí)**: lente gravitacional tipo Gargantúa, arcos de Einstein, disco de acreción turbulento animado, anillo de fotones, chispas orbitales y destello final de implosión.
-- **Supernova Cósmica** *(Nuevo v1.1)*: compresión hacia un núcleo incandescente, onda expansiva relativista y brasas cósmicas.
+- **Supernova Cósmica** *(v1.1)*: compresión hacia un núcleo incandescente, onda expansiva relativista y brasas cósmicas.
 - **Systemd Linux TTY**: consola clásica de apagado (`[  OK  ] Stopped ...`) usando procesos reales y encabezado de *Arch Linux*, *Winux OS 1.1*, *Ubuntu*, *Fedora* o *Debian*.
 - **TV CRT Retro**: distorsión de barril, líneas de escaneo y aplastamiento vertical hacia un punto de fósforo.
 - **Lluvia Matrix**: glifos procedurales verdes en 84 columnas disolviendo el escritorio.
@@ -36,7 +37,7 @@ Programa de personalización nativo en **Rust** para **Windows 10/11** con **det
 - **Cambio dinámico** al maximizar una ventana.
 - **Modo Dock Flotante** (`SetWindowRgn` con propiedad GDI segura y márgenes/radio ajustables).
 - Opciones reversibles del Registro de Windows 11 con respaldo automático en `%APPDATA%\Winux\backup_state.json`.
-- **Vista previa en vivo** dentro del Centro de Control.
+- **Vista previa en vivo** animada dentro del Centro de Control.
 
 ### 3. Detalles opcionales de Linux
 - **Barra Linux (Waybar / Polybar)**: *píldora flotante*, *islas separadas* o *barra completa*, arriba o abajo, con espacios de trabajo, ventana activa, reloj, CPU, RAM, red, batería y botón `⏻`.
@@ -59,7 +60,7 @@ Programa de personalización nativo en **Rust** para **Windows 10/11** con **det
 ## Instalación y ejecución en Windows
 
 ### Opción recomendada (Release ZIP)
-1. Descarga **`Winux-v1.1.0-Windows-x64.zip`** desde GitHub Releases.
+1. Descarga **`Winux-v1.3.0-Windows-x64.zip`** desde GitHub Releases.
 2. Descomprime el ZIP en una carpeta.
 3. Haz doble clic en **`Winux.exe`** (no requiere Python ni dependencias).
 
@@ -75,12 +76,12 @@ El ejecutable queda en `target\release\Winux.exe`.
 ```powershell
 Winux.exe                        # Abrir Centro de Control
 Winux.exe --preview black_hole   # Probar Agujero Negro (seguro)
-Winux.exe --preview supernova    # Probar Supernova Cósmica (v1.1)
+Winux.exe --preview supernova    # Probar Supernova Cósmica
 Winux.exe --preview systemd_linux
 Winux.exe --power-menu           # Abrir directamente el Menú de Energía
 Winux.exe --minimized            # Iniciar en la bandeja del sistema
 Winux.exe --restore              # Restaurar barra y bordes originales
-Winux.exe --benchmark            # Medir FPS/ms del motor multicore Rust
+Winux.exe --benchmark            # Medir FPS/ms de la UI v1.3 y motor multicore
 Winux.exe --simulate             # Modo simulación (sin tocar Win32)
 ```
 
@@ -103,4 +104,4 @@ Winux.exe --simulate             # Modo simulación (sin tocar Win32)
 cargo clippy --all-targets -- -D warnings
 cargo test --all-targets
 ```
-Incluye validación semántica del shader WGSL con `naga`, pruebas de compatibilidad de configuración v1.0/v1.1, verificación de layouts Win32 ABI, síntesis WAV y renderizado de todos los efectos.
+Incluye validación semántica del shader WGSL con `naga`, pruebas de física de resortes y escala `0.97`, presupuesto de rendimiento 30+ FPS en todas las páginas de la UI, compatibilidad de configuración v1.0/v1.1/v1.3, verificación de layouts Win32 ABI, síntesis WAV y renderizado de todos los efectos.

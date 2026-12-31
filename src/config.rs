@@ -1072,6 +1072,11 @@ pub fn all_presets() -> Vec<PresetMeta> {
     ]
 }
 
+pub fn cached_presets() -> &'static [PresetMeta] {
+    static CACHE: std::sync::OnceLock<Vec<PresetMeta>> = std::sync::OnceLock::new();
+    CACHE.get_or_init(all_presets).as_slice()
+}
+
 pub fn presets_map() -> HashMap<&'static str, PresetMeta> {
     all_presets().into_iter().map(|p| (p.key, p)).collect()
 }

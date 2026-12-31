@@ -88,8 +88,8 @@ jobs:
           Copy-Item "target\release\Winux.exe" -Destination "$pkgDir\Winux.exe" -Force
 
           $leeme = @"
-          Winux $ver — Reescrito 100% en Rust con shaders GPU (WGSL)
-          ============================================================
+          Winux $ver — Flat Design, Glassmorphism, Apple Motion y 30+ FPS
+          ===============================================================
 
           Como instalar y abrir (NO requiere Python ni instalaciones extra):
           1. Extrae TODO el contenido de este archivo ZIP en una carpeta.
@@ -97,12 +97,13 @@ jobs:
           3. Si Windows SmartScreen muestra un aviso porque la app no tiene firma digital:
              pulsa "Mas informacion" -> "Ejecutar de todas formas".
 
-          Novedades de v1.1:
-          - Motor GPU WGSL (60-240+ FPS) y fallback multicore con Rayon
-          - Nuevo efecto: Supernova Cosmica (--preview supernova)
-          - Nuevo perfil: Supernova Ultra (GPU v1.1)
-          - Contador de FPS y ms/frame en vivo opcional
-          - Nuevos sonidos procedurales para Supernova y Glitch
+          Novedades de v1.3:
+          - Interfaz Flat Design + Glassmorphism (cristal plano, bordes especulares y fondo ambiental en cache)
+          - Animaciones estilo Apple: escala elastica 0.97 al pulsar, resortes fisicos y transiciones escalonadas
+          - Barra lateral con pildora deslizante, controles segmentados animados, toggles tipo iOS y toast flotante
+          - Menu de Energia renovado con tarjetas de cristal animadas
+          - Optimizacion profunda: meta de 30+ FPS minimos en cualquier PC y 0% CPU en reposo
+          - Sin alterar el comportamiento de las transformaciones para Windows
 
           Atajos rapidos:
           - Ctrl+Alt+P : Abrir Menu de Energia Winux
@@ -111,7 +112,7 @@ jobs:
 
           Comandos utiles:
           - Winux.exe --restore     : Restaurar barra y bordes originales de Windows
-          - Winux.exe --benchmark   : Medir rendimiento multicore (FPS / ms)
+          - Winux.exe --benchmark   : Medir rendimiento de la UI (v1.3) y motor multicore
           - Winux.exe --power-menu  : Abrir directamente el Menu de Energia
           "@
           Set-Content -Path "$pkgDir\LEEME.txt" -Value $leeme -Encoding UTF8
@@ -141,22 +142,33 @@ jobs:
           $zipPath = $env:ZIP_PATH
           $zipName = $env:ZIP_NAME
           $notes = @"
-          ## Winux $tag — Reescritura 100% en Rust + Shaders GPU (WGSL)
+          ## Winux $tag — Flat Design, Glassmorphism, Apple Motion y 30+ FPS
 
-          Adiós Python/PySide6 y adiós 15 FPS. **Winux $tag** es ahora un ejecutable nativo único en **Rust** con aceleración por **GPU (WGSL / wgpu)** para correr a **60–240+ FPS**.
+          **Winux $tag** rediseña completamente la interfaz de la aplicación con **Flat Design + Glassmorphism**, físicas de resorte estilo **Apple** (incluyendo *press feedback* con escala elástica `0.97`) y una optimización profunda pensada para garantizar **30+ FPS mínimos en cualquier PC**, manteniendo **intactas** todas las transformaciones para Windows.
 
           Descarga únicamente el archivo **$zipName** (no necesitas instalar Python ni Rust).
 
-          ### Novedades de v1.1
-          - **Motor GPU WGSL nativo**: todos los efectos (*Agujero Negro Gargantúa*, *Supernova*, *TV CRT*, *Matrix*, *Glitch*) corren directamente en la tarjeta gráfica a resolución nativa.
-          - **Fallback CPU multicore con Rayon**: tablas LUT precalculadas y procesamiento paralelo sin asignaciones por cuadro.
-          - **Nuevo efecto**: **Supernova Cósmica** (`--preview supernova` / `:supernova` en Rofi).
-          - **Nuevo perfil**: **Supernova Ultra (GPU v1.1)**.
-          - **HUD de FPS en vivo opcional**: muestra FPS, `ms/frame` y motor activo (`GPU WGSL` / `CPU Rayon`).
-          - **Audio procedural ampliado**: sintetizadores WAV nativos en Rust para Supernova y Glitch Cyber (además de Agujero Negro y CRT).
-          - **Arquitectura sin bloqueos**: hilos dedicados para telemetría (`sysinfo`), atajos globales Win32 y caché *dirty-state* para barra de tareas y bordes DWM.
-          - **Nuevo comando `--benchmark`**: mide FPS/ms reales en tu equipo.
-          - **100% compatible** con tus archivos `config.json` y `backup_state.json` de v1.0.
+          ### Novedades de v1.3
+          - **Flat Design + Glassmorphism**: tarjetas de cristal ahumado con bordes especulares de 1px, fondo ambiental pre-renderizado en caché GPU (`192x128`) y paleta adaptativa al color de acento.
+          - **Motor de animaciones estilo Apple (`MotionEngine`)**: físicas de resorte amortiguado estables a 15/30/60/240 FPS con sub-pasos fijos (`1/120 s`).
+          - **Feedback táctil `scale 0.97`**: botones, tarjetas de perfil, interruptores, chips de estado y opciones del Menú de Energía se comprimen a `0.97` al pulsar y rebotan elásticamente al soltar.
+          - **Más animaciones en toda la app**:
+            - Píldora de selección deslizante en la barra lateral.
+            - Entradas direccionales escalonadas al cambiar de pestaña.
+            - Toggles estilo iOS con estiramiento del botón al mantener pulsado.
+            - Controles segmentados de cristal con indicador deslizante.
+            - Sliders de cristal con halo de enfoque y cápsula de valor.
+            - Vista previa de barra de tareas que morfa suavemente altura, margen, radio y alineación.
+            - Notificación flotante tipo *Dynamic Island* y modal de confirmación con zoom suave.
+            - Menú de Energía de cristal con entrada escalonada y elevación al pasar el cursor.
+          - **Optimización profunda (meta 30+ FPS y 0% CPU en reposo)**:
+            - Repintado bajo demanda (0% GPU/CPU cuando las animaciones reposan).
+            - Nivel de rendimiento adaptativo (`Alta Fluidez` / `Adaptativo 30+ FPS`) con histéresis automática.
+            - Hilos de telemetría y aplicación Win32 estacionados en `Condvar` cuando están inactivos.
+            - Guardado `config.json` con *debounce* (300 ms), caché de resolución de monitor y caché *dirty-state* para AppBar/Registro/Atajos/Tema.
+            - Inicialización diferida del shader WGSL y `SurfaceConfig::HIGH_THROUGHPUT`.
+          - **Benchmark ampliado (`--benchmark`)**: mide el rendimiento real de las 6 páginas de la UI y del motor multicore.
+          - **100% compatible** con tus archivos `config.json` y `backup_state.json` anteriores.
 
           ### Cómo usarlo
           1. Descarga **$zipName**.
@@ -169,11 +181,11 @@ jobs:
           - ``Ctrl+Alt+P``: Menú de Energía Winux
           - ``Alt+Space``: Lanzador rápido estilo Rofi
           - ``Winux.exe --restore``: Restaurar barra de tareas y bordes originales
-          - ``Winux.exe --benchmark``: Ejecutar benchmark de rendimiento
+          - ``Winux.exe --benchmark``: Ejecutar benchmark de UI y motor multicore
           "@
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag $zipPath --clobber
           } else {
-            gh release create $tag $zipPath --title "Winux $tag (Rust + GPU WGSL)" --notes $notes
+            gh release create $tag $zipPath --title "Winux $tag (Flat Glass + Apple Motion)" --notes $notes
           }

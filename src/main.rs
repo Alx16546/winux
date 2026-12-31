@@ -1,17 +1,20 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use clap::{Parser, ValueEnum};
-use eframe::egui::ViewportBuilder;
-use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetup};
+use eframe::egui::{self, ViewportBuilder};
+use eframe::egui_wgpu::{SurfaceConfig, WgpuConfiguration, WgpuSetup};
 use eframe::wgpu;
 use std::sync::Arc;
 use std::time::Instant;
+use winux::config::WinuxConfig;
 use winux::core::icon::generate_winux_icon_rgba;
 use winux::effects::capture::build_simulated_desktop;
 use winux::effects::cpu_fallback::CpuEffectRenderer;
 use winux::effects::{AnimationKind, BlackHolePalette};
 use winux::platform::create_backend;
 use winux::ui::app::{LaunchMode, WinuxApp};
+use winux::ui::control_center::{ControlCenterUi, Page};
+use winux::ui::theme::apply_winux_theme;
 
 #[derive(Debug, Clone, ValueEnum)]
 enum PreviewChoice {
@@ -45,8 +48,8 @@ impl PreviewChoice {
 #[derive(Debug, Parser)]
 #[command(
     name = "Winux",
-    version = "1.1.0",
-    about = "Winux v1.1 (Rust + GPU WGSL): personalización para Windows con detalles de Linux."
+    version = "1.3.0",
+    about = "Winux v1.3 (Flat Glass + Apple Motion): personalización para Windows con detalles de Linux."
 )]
 struct Cli {
     /// Reproduce directamente una animación de apagado en modo vista previa segura.
@@ -69,13 +72,59 @@ struct Cli {
     #[arg(long)]
     simulate: bool,
 
-    /// Ejecuta un benchmark del motor multicore Rust y muestra FPS/ms por efecto.
+    /// Ejecuta un benchmark de la UI v1.3 (meta 30+ FPS) y del motor multicore Rust.
     #[arg(long)]
     benchmark: bool,
 }
 
+fn run_ui_benchmark() {
+    println!("Winux v1.3.0 — Benchmark UI (Flat Glass + Apple Motion) @ 1120x740");
+    let ctx = egui::Context::default();
+    let mut cfg = WinuxConfig::default();
+    apply_winux_theme(&ctx, &cfg.system.accent_color);
+    let mut cc_ui = ControlCenterUi::default();
+
+    let raw_input = || egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(1120.0, 740.0),
+        )),
+        ..Default::default()
+    };
+
+    // Warm-up font atlas and cached backdrop texture.
+    let mut warm = ctx.run_ui(raw_input(), |ui| {
+        let _ = cc_ui.render(ui, &mut cfg, "Benchmark");
+    });
+    warm.textures_delta.clear();
+
+    for &(page, _icon, label) in Page::ALL {
+        cc_ui.set_page(page);
+        let frames = 40usize;
+        let t0 = Instant::now();
+        let mut last_prims = 0usize;
+        for _ in 0..frames {
+            let mut out = ctx.run_ui(raw_input(), |ui| {
+                let _ = cc_ui.render(ui, &mut cfg, "Benchmark");
+            });
+            out.textures_delta.clear();
+            last_prims = ctx.tessellate(out.shapes, out.pixels_per_point).len();
+        }
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let avg_ms = elapsed_ms / frames as f64;
+        let fps = 1000.0 / avg_ms.max(0.001);
+        println!(
+            "  UI {:<18} : {:>6.2} ms/frame  ({:>7.1} FPS, {:>3} prims)",
+            label, avg_ms, fps, last_prims
+        );
+    }
+    println!();
+}
+
 fn run_benchmark() {
-    println!("Winux v1.1.0 — Benchmark CPU Multicore (Rayon) @ 640x360");
+    run_ui_benchmark();
+
+    println!("Winux v1.3.0 — Benchmark CPU Multicore (Rayon) @ 640x360");
     println!("(Nota: En modo GPU WGSL nativo los efectos corren en la GPU a 60–240+ FPS)");
     let desktop = build_simulated_desktop(1280, 720);
     let mut renderer = CpuEffectRenderer::new(
@@ -158,14 +207,16 @@ fn main() -> eframe::Result<()> {
 
     let start_visible = matches!(mode, LaunchMode::Normal { minimized: false });
     let viewport = ViewportBuilder::default()
-        .with_title("Winux v1.1 — Centro de Control")
+        .with_title("Winux v1.3 — Centro de Control")
         .with_inner_size([1120.0, 740.0])
         .with_min_inner_size([920.0, 600.0])
         .with_transparent(true)
         .with_visible(start_visible)
         .with_icon(Arc::new(icon_data));
 
-    let mut wgpu_options = WgpuConfiguration::default();
+    // HIGH_THROUGHPUT queues 2 frames so weak/integrated GPUs avoid lockstep FPS halving.
+    let mut wgpu_options = WgpuConfiguration::default()
+        .with_surface_config(SurfaceConfig::HIGH_THROUGHPUT);
     if let WgpuSetup::CreateNew(ref mut create_new) = wgpu_options.wgpu_setup {
         create_new.power_preference = wgpu::PowerPreference::HighPerformance;
     }
