@@ -10,7 +10,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo [Winux alpha 1.3.5] Compilando ejecutable nativo Rust (Dark/Light Liquid Glass + Apple/Google Fonts)...
+echo [Winux alpha 1.3.6] Compilando ejecutable nativo Rust (Windows Autostart + GitHub Auto-Update)...
 cargo build --release
 if errorlevel 1 (
     echo [Winux] ERROR durante la compilacion con Cargo.

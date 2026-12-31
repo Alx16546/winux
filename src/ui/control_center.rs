@@ -1,5 +1,6 @@
 use crate::config::{cached_presets, WinuxConfig};
 use crate::core::hotkeys::parse_hotkey;
+use crate::core::updater::{UpdateStatus, CURRENT_DISPLAY_VERSION, GITHUB_RELEASES_WEB_URL};
 use crate::effects::{AnimationKind, BlackHolePalette};
 use crate::ui::icons::{paint_icon, Icon};
 use crate::ui::motion::{EntranceAnim, MotionEngine, SpringSpec};
@@ -49,6 +50,9 @@ pub struct ControlCenterActions {
     pub create_shortcut: bool,
     pub export_profile: bool,
     pub import_profile: bool,
+    pub check_updates_now: bool,
+    pub install_update: bool,
+    pub open_update_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,6 +97,8 @@ pub struct ControlCenterUi {
     last_theme: Option<ThemeMode>,
     pub status_toast: Option<(String, Instant)>,
     pub confirm_restore_modal: bool,
+    pub update_status: UpdateStatus,
+    pub update_banner_dismissed: bool,
 }
 
 impl Default for ControlCenterUi {
@@ -107,11 +113,20 @@ impl Default for ControlCenterUi {
             last_theme: None,
             status_toast: None,
             confirm_restore_modal: false,
+            update_status: UpdateStatus::Idle,
+            update_banner_dismissed: false,
         }
     }
 }
 
 impl ControlCenterUi {
+    pub fn set_update_status(&mut self, status: UpdateStatus) {
+        if matches!(status, UpdateStatus::UpdateAvailable(_)) {
+            self.update_banner_dismissed = false;
+        }
+        self.update_status = status;
+    }
+
     pub fn show_toast(&mut self, msg: impl Into<String>) {
         self.status_toast = Some((msg.into(), Instant::now()));
         self.motion
@@ -246,7 +261,7 @@ impl ControlCenterUi {
                                 .color(pal.text_primary),
                         );
                         ui.label(
-                            RichText::new(format!("alpha 1.3.5 • {}", theme_mode.label()))
+                            RichText::new(format!("alpha 1.3.6 • {}", theme_mode.label()))
                                 .size(10.1)
                                 .color(pal.text_muted),
                         );
@@ -317,6 +332,18 @@ impl ControlCenterUi {
                             FontId::proportional(12.8),
                             txt_col,
                         );
+
+                        if p == Page::System
+                            && matches!(self.update_status, UpdateStatus::UpdateAvailable(_))
+                        {
+                            let dot_c = egui::pos2(draw_rect.right() - 14.0, draw_rect.center().y);
+                            ui.painter().circle_filled(dot_c, 4.0, SUCCESS_GREEN);
+                            ui.painter().circle_stroke(
+                                dot_c,
+                                5.5,
+                                Stroke::new(1.0, with_alpha(SUCCESS_GREEN, 120)),
+                            );
+                        }
 
                         if resp.clicked() {
                             clicked_page = Some(p);
@@ -653,10 +680,165 @@ impl ControlCenterUi {
         let e0 = self.card_entrance(0);
         page_header(
             ui,
-            "Bienvenido a Winux alpha 1.3.5",
-            "Liquid Glass en Modo Oscuro y Claro con tipografía Apple/Google, Barra Linux exacta y animaciones fluidas.",
+            "Bienvenido a Winux alpha 1.3.6",
+            "Inicio automático con Windows, verificación en GitHub (Alx16546/winux) y Liquid Glass en Modo Oscuro/Claro.",
             e0,
         );
+
+        let show_update_banner = matches!(
+            &self.update_status,
+            UpdateStatus::UpdateAvailable(_) if !self.update_banner_dismissed
+        ) || matches!(&self.update_status, UpdateStatus::Installing { .. });
+        if show_update_banner {
+            let banner_slot = ui.painter().add(Shape::Noop);
+            let banner_frame = Frame::NONE.inner_margin(Margin::symmetric(16, 12));
+            let mut dismiss_clicked = false;
+            let status_snapshot = self.update_status.clone();
+            let banner_resp = banner_frame.show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                match &status_snapshot {
+                    UpdateStatus::UpdateAvailable(info) => {
+                        let stacked = ui.available_width() < 560.0;
+                        let mut draw_buttons = |ui: &mut Ui, actions: &mut ControlCenterActions, dismiss: &mut bool| {
+                            if primary_button_icon(
+                                ui,
+                                &mut self.motion,
+                                Icon::Import,
+                                "Instalar actualización",
+                                SUCCESS_GREEN,
+                                false,
+                            )
+                            .clicked()
+                            {
+                                actions.install_update = true;
+                            }
+                            if glass_button_icon(
+                                ui,
+                                &mut self.motion,
+                                Icon::Refresh,
+                                "Ver en GitHub",
+                                accent,
+                                false,
+                            )
+                            .clicked()
+                            {
+                                actions.open_update_url = Some(info.html_url.clone());
+                            }
+                            if glass_button_icon(
+                                ui,
+                                &mut self.motion,
+                                Icon::ChevronRight,
+                                "Ocultar",
+                                accent,
+                                false,
+                            )
+                            .clicked()
+                            {
+                                *dismiss = true;
+                            }
+                        };
+                        if stacked {
+                            ui.vertical(|ui| {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "Actualización disponible: Winux {}",
+                                        info.display_version
+                                    ))
+                                    .size(13.8)
+                                    .strong()
+                                    .color(pal.text_primary),
+                                );
+                                ui.label(
+                                    RichText::new(&info.notes_summary)
+                                        .size(11.6)
+                                        .color(pal.text_muted),
+                                );
+                                ui.add_space(8.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
+                                    draw_buttons(ui, actions, &mut dismiss_clicked);
+                                });
+                            });
+                        } else {
+                            ui.horizontal(|ui| {
+                                ui.vertical(|ui| {
+                                    ui.set_max_width((ui.available_width() - 360.0).max(160.0));
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "Actualización disponible: Winux {}",
+                                            info.display_version
+                                        ))
+                                        .size(13.8)
+                                        .strong()
+                                        .color(pal.text_primary),
+                                    );
+                                    ui.label(
+                                        RichText::new(&info.notes_summary)
+                                            .size(11.6)
+                                            .color(pal.text_muted),
+                                    );
+                                });
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        draw_buttons(ui, actions, &mut dismiss_clicked);
+                                    },
+                                );
+                            });
+                        }
+                    }
+                    UpdateStatus::Installing { version, stage } => {
+                        ui.horizontal(|ui| {
+                            paint_icon(
+                                ui.painter(),
+                                Icon::Refresh,
+                                egui::pos2(ui.cursor().left() + 8.0, ui.cursor().top() + 14.0),
+                                15.0,
+                                INFO_CYAN,
+                            );
+                            ui.add_space(22.0);
+                            ui.vertical(|ui| {
+                                ui.label(
+                                    RichText::new(format!("Instalando Winux {version}…"))
+                                        .size(13.4)
+                                        .strong()
+                                        .color(pal.text_primary),
+                                );
+                                ui.label(
+                                    RichText::new(stage).size(11.6).color(pal.text_muted),
+                                );
+                            });
+                        });
+                    }
+                    _ => {}
+                }
+            });
+            if dismiss_clicked {
+                self.update_banner_dismissed = true;
+            }
+            let banner_accent = if matches!(status_snapshot, UpdateStatus::Installing { .. }) {
+                INFO_CYAN
+            } else {
+                SUCCESS_GREEN
+            };
+            let banner_shapes = build_themed_glass_shapes(
+                banner_resp.response.rect,
+                GlassSurfaceSpec {
+                    fill: tint_glass(pal.card_active, banner_accent, if is_light { 0.14 } else { 0.18 }),
+                    border: with_alpha(banner_accent, if is_light { 155 } else { 170 }),
+                    border_width: 1.0,
+                    radius: 14,
+                    specular_alpha: 185,
+                    glow_color: Some(banner_accent),
+                    glow_alpha: 26,
+                    glow_blur: 8.0,
+                },
+                theme,
+                self.motion.perf_tier(),
+            );
+            ui.painter().set(banner_slot, Shape::Vec(banner_shapes));
+            ui.add_space(10.0);
+        }
 
         let avail_w = ui.available_width();
         let e1 = self.card_entrance(1);
@@ -3080,7 +3262,7 @@ impl ControlCenterUi {
             ui,
             &mut self.motion,
             "Paletas rápidas de acento",
-            "Cambia al instante el tinte del cristal de Winux alpha 1.3.5.",
+            "Cambia al instante el tinte del cristal de Winux alpha 1.3.6.",
             accent,
             e4,
             |ui, m| {
@@ -3204,7 +3386,7 @@ impl ControlCenterUi {
             ui,
             &mut self.motion,
             "Iniciar con Windows",
-            "Registra Winux en HKCU\\...\\Run.",
+            "Arranca Winux automáticamente al iniciar Windows (HKCU\\...\\Run).",
             accent,
             e6,
             |ui, m| {
@@ -3218,7 +3400,7 @@ impl ControlCenterUi {
             ui,
             &mut self.motion,
             "Iniciar minimizado en la bandeja",
-            "",
+            "Oculta la ventana al iniciar; se mostrará si hay una actualización disponible.",
             accent,
             e7,
             |ui, m| {
@@ -3227,7 +3409,117 @@ impl ControlCenterUi {
                 }
             },
         );
-        let e8 = self.card_entrance(8);
+        let e_upd_tog = self.card_entrance(8);
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Verificar actualizaciones en GitHub al iniciar",
+            "Consulta Alx16546/winux automáticamente al abrir Winux o arrancar Windows.",
+            accent,
+            e_upd_tog,
+            |ui, m| {
+                if toggle_switch(ui, m, &mut cfg.system.check_updates_on_startup, accent).changed() {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        let e_upd_card = self.card_entrance(9);
+        let upd_desc = match &self.update_status {
+            UpdateStatus::Idle => format!(
+                "Versión instalada: {CURRENT_DISPLAY_VERSION}. Pulsa Buscar ahora para comprobar releases."
+            ),
+            UpdateStatus::Checking => {
+                "Consultando github.com/Alx16546/winux en segundo plano…".to_string()
+            }
+            UpdateStatus::UpToDate {
+                latest_tag,
+                checked_at,
+            } => format!(
+                "Actualizado ({CURRENT_DISPLAY_VERSION} • última en GitHub: {latest_tag} • {checked_at})."
+            ),
+            UpdateStatus::UpdateAvailable(info) => format!(
+                "Nueva versión disponible: Winux {} — {}",
+                info.display_version, info.notes_summary
+            ),
+            UpdateStatus::Installing { version, stage } => {
+                format!("Instalando Winux {version}: {stage}")
+            }
+            UpdateStatus::Error(err) => {
+                format!("No se pudo consultar GitHub: {err}")
+            }
+        };
+        let status_clone = self.update_status.clone();
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Actualizaciones de GitHub (Alx16546/winux)",
+            &upd_desc,
+            accent,
+            e_upd_card,
+            |ui, m| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                    match &status_clone {
+                        UpdateStatus::UpdateAvailable(info) => {
+                            if primary_button_icon(
+                                ui,
+                                m,
+                                Icon::Import,
+                                "Instalar",
+                                SUCCESS_GREEN,
+                                false,
+                            )
+                            .clicked()
+                            {
+                                actions.install_update = true;
+                            }
+                            if glass_button_icon(ui, m, Icon::Refresh, "GitHub", accent, false)
+                                .clicked()
+                            {
+                                actions.open_update_url = Some(info.html_url.clone());
+                            }
+                        }
+                        UpdateStatus::Installing { .. } => {
+                            ui.label(
+                                RichText::new("Instalando…")
+                                    .size(11.5)
+                                    .strong()
+                                    .color(INFO_CYAN),
+                            );
+                        }
+                        UpdateStatus::Checking => {
+                            ui.label(
+                                RichText::new("Comprobando…")
+                                    .size(11.5)
+                                    .color(m.palette().text_muted),
+                            );
+                        }
+                        _ => {
+                            if glass_button_icon(
+                                ui,
+                                m,
+                                Icon::Refresh,
+                                "Buscar ahora",
+                                accent,
+                                false,
+                            )
+                            .clicked()
+                            {
+                                actions.check_updates_now = true;
+                            }
+                            if matches!(status_clone, UpdateStatus::Error(_))
+                                && glass_button_icon(ui, m, Icon::ChevronRight, "GitHub", accent, false)
+                                    .clicked()
+                            {
+                                actions.open_update_url =
+                                    Some(GITHUB_RELEASES_WEB_URL.to_string());
+                            }
+                        }
+                    }
+                });
+            },
+        );
+        let e8 = self.card_entrance(10);
         setting_card(
             ui,
             &mut self.motion,
@@ -3363,7 +3655,7 @@ impl ControlCenterUi {
             if stacked_info {
                 ui.vertical(|ui| {
                     ui.label(
-                        RichText::new("Winux alpha 1.3.5 — Liquid Glass & Apple Motion")
+                        RichText::new("Winux alpha 1.3.6 — Auto-Update & Liquid Glass")
                             .strong()
                             .size(14.0)
                             .color(pal.text_primary),
@@ -3371,8 +3663,8 @@ impl ControlCenterUi {
                     ui.add_space(3.0);
                     ui.label(
                         RichText::new(
-                            "Motor Nativo Rust + egui + wgpu. Compatible con perfiles de alpha 1.0–alpha 1.3.4. \
-                             Ejecuta `Winux.exe --benchmark` para medir el rendimiento.",
+                            "Motor Nativo Rust + egui + wgpu. Compatible con perfiles de alpha 1.0–alpha 1.3.5. \
+                             Ejecuta `Winux.exe --benchmark` o `--check-update`.",
                         )
                         .size(12.0)
                         .color(pal.text_muted),
@@ -3385,7 +3677,7 @@ impl ControlCenterUi {
                     ui.vertical(|ui| {
                         ui.set_max_width((ui.available_width() - 250.0).max(180.0));
                         ui.label(
-                            RichText::new("Winux alpha 1.3.5 — Liquid Glass & Apple Motion")
+                            RichText::new("Winux alpha 1.3.6 — Auto-Update & Liquid Glass")
                                 .strong()
                                 .size(14.0)
                                 .color(pal.text_primary),
@@ -3393,8 +3685,8 @@ impl ControlCenterUi {
                         ui.add_space(2.0);
                         ui.label(
                             RichText::new(
-                                "Motor Nativo Rust + egui + wgpu. Compatible con perfiles de alpha 1.0–alpha 1.3.4. \
-                                 Ejecuta `Winux.exe --benchmark` para medir el rendimiento de la UI y los efectos.",
+                                "Motor Nativo Rust + egui + wgpu. Compatible con perfiles de alpha 1.0–alpha 1.3.5. \
+                                 Ejecuta `Winux.exe --benchmark` para medir el rendimiento o `--check-update`.",
                             )
                             .size(12.0)
                             .color(pal.text_muted),

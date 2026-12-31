@@ -838,6 +838,8 @@ pub struct SystemConfig {
     pub font_style: String,
     pub start_with_windows: bool,
     pub start_minimized: bool,
+    pub check_updates_on_startup: bool,
+    pub autostart_migrated: bool,
     pub keep_changes_on_exit: bool,
 }
 
@@ -848,8 +850,10 @@ impl Default for SystemConfig {
             ui_mode: "quality".to_string(),
             theme_mode: "dark".to_string(),
             font_style: "apple".to_string(),
-            start_with_windows: false,
+            start_with_windows: true,
             start_minimized: false,
+            check_updates_on_startup: true,
+            autostart_migrated: true,
             keep_changes_on_exit: false,
         }
     }
@@ -868,13 +872,24 @@ impl SystemConfig {
         let Some(obj) = v.as_object() else {
             return def;
         };
+        let had_migration = obj.contains_key("autostart_migrated");
+        let start_with_windows = if had_migration {
+            coerce_bool(obj.get("start_with_windows"), def.start_with_windows)
+        } else {
+            true
+        };
         Self {
             accent_color: hex_color(obj.get("accent_color"), &def.accent_color),
             ui_mode: choice(obj.get("ui_mode"), VALID_UI_MODES, &def.ui_mode),
             theme_mode: choice(obj.get("theme_mode"), VALID_THEME_MODES, &def.theme_mode),
             font_style: choice(obj.get("font_style"), VALID_FONT_STYLES, &def.font_style),
-            start_with_windows: coerce_bool(obj.get("start_with_windows"), def.start_with_windows),
+            start_with_windows,
             start_minimized: coerce_bool(obj.get("start_minimized"), def.start_minimized),
+            check_updates_on_startup: coerce_bool(
+                obj.get("check_updates_on_startup"),
+                def.check_updates_on_startup,
+            ),
+            autostart_migrated: true,
             keep_changes_on_exit: coerce_bool(
                 obj.get("keep_changes_on_exit"),
                 def.keep_changes_on_exit,

@@ -1357,7 +1357,16 @@ impl PlatformBackend for WindowsBackend {
             return false;
         };
         if enabled {
-            key.set_value("Winux", &command).is_ok()
+            let ok = key.set_value("Winux", &command).is_ok();
+            // Clear any stale disabled override set by Task Manager Startup tab.
+            let approved_subkey =
+                r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+            if let Ok(approved) =
+                hkcu.open_subkey_with_flags(approved_subkey, winreg::enums::KEY_SET_VALUE)
+            {
+                let _ = approved.delete_value("Winux");
+            }
+            ok
         } else {
             let _ = key.delete_value("Winux");
             true

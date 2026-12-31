@@ -22,7 +22,7 @@ pub const TEXT_BODY: Color32 = Color32::from_rgb(0xdd, 0xe3, 0xee);
 pub const TEXT_MUTED: Color32 = Color32::from_rgb(0x9a, 0xa8, 0xc2);
 pub const DANGER_RED: Color32 = Color32::from_rgb(0xff, 0x45, 0x3a);
 
-// Liquid Glassmorphism tokens (Winux alpha 1.3.5 App UI — Modo Oscuro).
+// Liquid Glassmorphism tokens (Winux alpha 1.3.6 App UI — Modo Oscuro).
 pub const GLASS_SIDEBAR_FILL: Color32 = Color32::from_rgba_unmultiplied_const(13, 15, 22, 222);
 pub const GLASS_SIDEBAR_QUALITY: Color32 = Color32::from_rgba_unmultiplied_const(16, 22, 36, 152);
 pub const GLASS_CARD_FILL: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 18);

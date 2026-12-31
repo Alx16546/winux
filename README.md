@@ -1,35 +1,34 @@
-# Winux alpha 1.3.5 (Dark/Light Liquid Glass + Google/Apple Fonts + Fluid Animations + Adaptive Bar)
+# Winux alpha 1.3.6 (Windows Autostart + GitHub Auto-Update + Liquid Glass)
 
-Programa de personalización nativo en **Rust** para **Windows 10/11** con **Barra Linux fijada exactamente al espacio reservado**, **solo Modo Oscuro / Modo Claro** en **Liquid Glassmorphism**, **tipografía Apple (SF Pro / Inter) y Google (Roboto / Google Sans)** intercambiable al instante, **27 iconos vectoriales minimalistas** y animaciones fluidas estilo **Apple** (escala `0.97` al pulsar).
+Programa de personalización nativo en **Rust** para **Windows 10/11** con **inicio automático al arrancar Windows**, **verificación y actualización desde GitHub (`Alx16546/winux`)**, **Barra Linux fijada exactamente al espacio reservado**, **solo Modo Oscuro / Modo Claro** en **Liquid Glassmorphism**, **tipografía Apple (SF Pro / Inter) y Google (Roboto / Google Sans)** y animaciones fluidas estilo **Apple** (escala `0.97` al pulsar).
 
-> **Novedad en alpha 1.3.5**: la **Barra Linux** se fija al rectángulo exacto aprobado por Windows (`register_appbar_ex` + `pin_window_rect`), eliminando el espacio vacío superior; la app usa únicamente **Modo Oscuro / Modo Claro** con fondos seda adaptativos; incorpora fuentes **Apple (Inter/SF Pro)** y **Google (Roboto/Google Sans)**; y mejora todas las animaciones con resortes `FLUID` y `ELASTIC`.
+> **Novedad en alpha 1.3.6**: Winux ahora se inicia automáticamente con Windows (`HKCU\...\Run` con migración única desde versiones anteriores) y verifica en segundo plano si hay una versión más reciente en **GitHub (`Alx16546/winux`)**, con banner **Liquid Glass**, instalación en 1 clic para Windows y enlace directo al release.
 
 ---
 
-## Novedades principales de Winux alpha 1.3.5
+## Novedades principales de Winux alpha 1.3.6
 
-- **Barra Linux fijada al espacio reservado (cero hueco vacío arriba)**:
-  - `register_appbar_ex` devuelve el rectángulo exacto aprobado por `ABM_QUERYPOS` → `ABM_SETPOS`.
-  - `compute_top_bar_rect_in_appbar` posiciona la barra estrictamente dentro de su franja reservada (con soporte DPI `PerMonitorV2` y guardia contra `outer_rect` drift).
-  - `pin_window_rect` mantiene `"Winux Top Bar"` anclada **antes** de adaptar otras ventanas en `EnforcementWorker`, evitando que Explorer la empuje hacia abajo.
-- **Solo Modo Oscuro / Modo Claro (`system.theme_mode`)**:
-  - Crossfade suave al alternar tema en 1 clic desde la píldora inferior de la barra lateral o *Sistema y Atajos*.
-  - Fondos de seda Liquid Glass independientes para Modo Oscuro y Modo Claro, barra de título nativa (`DWMWA_USE_IMMERSIVE_DARK_MODE`), Barra Linux, Rofi, WinuxFetch, Menú de Energía y modal prearmado.
-- **Tipografía Apple y Google (`system.font_style`)**:
-  - **Apple (`apple`)**: *SF Pro* si está instalada en Windows o **Inter** integrada (`assets/fonts/Inter-Regular.otf`, OFL-1.1).
-  - **Google (`google`)**: *Google Sans / Product Sans* si está instalada en Windows o **Roboto** integrada (`assets/fonts/Roboto-Regular.ttf`, Apache-2.0).
-- **Animaciones mejoradas en toda la app (`30+ FPS`, `0%` en reposo)**:
-  - Resortes `FLUID` y `ELASTIC` con estiramiento por velocidad en la píldora lateral, `glass_segmented` y workspaces de la Barra Linux.
-  - Ripple suave e icono animado en botones (`0.97` press), estiramiento de gota en toggles, pop en sliders, ola en `taskbar_preview`, `Dynamic Island` elástico en toasts, Spotlight pop-in + fila deslizante en Rofi, escalonado radial en Menú de Energía y `ArmedConfirm` fluido.
-  - 27 iconos vectoriales minimalistas (`src/ui/icons.rs`, incluye `Icon::Sun`).
+- **Inicio automático con Windows (activado por defecto)**:
+  - Registra `Winux.exe --autostart` (o `--autostart --minimized`) en `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+  - Limpia automáticamente cualquier entrada deshabilitada antigua en `Explorer\StartupApproved\Run`.
+  - Migración única (`system.autostart_migrated`) para activar el arranque automático en configuraciones previas (`alpha 1.0–1.3.5`) sin sobreescribir si luego lo desactivas manualmente.
+- **Verificación de actualizaciones en GitHub (`Alx16546/winux`)**:
+  - Consulta en segundo plano `releases/latest` (con respaldo a `releases?per_page=5` y reintentos automáticos tras arrancar Windows para esperar a la red).
+  - Banner **Liquid Glass** en *Inicio y Perfiles*, punto indicador en *Sistema y Atajos*, tarjeta de estado con botón **Buscar ahora** / **Instalar** / **GitHub**, opción en el icono de bandeja y comando `--check-update`.
+  - En Windows, descarga y valida el `.zip` (`Winux.exe` ≥ 500 KB con cabecera `MZ`) desde hosts oficiales de GitHub, y lo reemplaza reiniciando automáticamente (o abre la carpeta extraída si la ruta está protegida).
+- **Funciones heredadas y mejoradas**:
+  - **Barra Linux fijada al espacio reservado** (`register_appbar_ex` + `compute_top_bar_rect_in_appbar` + `pin_window_rect`).
+  - **Solo Modo Oscuro / Modo Claro** con fondos seda Liquid Glass adaptativos y `DWMWA_USE_IMMERSIVE_DARK_MODE`.
+  - **Tipografía Apple (SF Pro / Inter) y Google (Google Sans / Roboto)** integrada sin conexión.
+  - **Animaciones fluidas** (`SpringSpec::FLUID`, `SpringSpec::ELASTIC`, `0.97` press, `Dynamic Island`, Rofi Spotlight, Menú de Energía radial, `ArmedConfirm`) y **27 iconos vectoriales**.
 
 ---
 
 ## Instalación y ejecución en Windows
 
 ### Opción recomendada (Release ZIP)
-1. Descarga **`Winux-v1.3.5-Windows-x64.zip`** desde GitHub Releases.
-2. Descomprime el ZIP en una carpeta.
+1. Descarga **`Winux-v1.3.6-Windows-x64.zip`** desde GitHub Releases.
+2. Descomprime el ZIP en una carpeta con permisos de escritura (para permitir actualizaciones automáticas en 1 clic).
 3. Haz doble clic en **`Winux.exe`** (no requiere Python ni dependencias).
 
 ### Compilar desde código fuente
@@ -41,6 +40,8 @@ cargo build --release
 ### Línea de comandos útil
 ```powershell
 Winux.exe                        # Abrir Centro de Control
+Winux.exe --autostart            # Inicio automático (reintenta conexión con GitHub)
+Winux.exe --check-update         # Comprobar si hay nueva versión en GitHub y salir
 Winux.exe --preview black_hole   # Probar Agujero Negro (seguro)
 Winux.exe --preview supernova    # Probar Supernova Cósmica
 Winux.exe --preview systemd_linux
@@ -71,4 +72,4 @@ Winux.exe --simulate             # Modo simulación (sin tocar Win32)
 cargo clippy --all-targets -- -D warnings
 cargo test --all-targets
 ```
-Incluye validación semántica del shader WGSL con `naga`, pruebas del ciclo asíncrono/prearmado de apagado, geometría AppBar/pinning/workarea/tiling (`top`/`bottom` y cuadrantes), compatibilidad retroactiva de `config.json` (`alpha 1.0–1.3.5`), temas Oscuro/Claro y fuentes Apple/Google, 27 iconos vectoriales, estabilidad de resortes `FLUID`/`ELASTIC`, layout responsivo, culling y presupuesto 30+ FPS en todas las páginas.
+Incluye validación semántica del shader WGSL con `naga`, pruebas del ciclo asíncrono/prearmado de apagado, geometría AppBar/pinning/workarea/tiling (`top`/`bottom` y cuadrantes), compatibilidad retroactiva y migración única de `config.json` (`alpha 1.0–1.3.6`), parser/comparador SemVer/validador de URLs y script de actualización en `updater_tests.rs`, temas Oscuro/Claro y fuentes Apple/Google, 27 iconos vectoriales, estabilidad de resortes `FLUID`/`ELASTIC`, banner de actualización y presupuesto 30+ FPS en todas las páginas.

@@ -32,6 +32,7 @@ pub struct SimulatedState {
     pub startup_command: String,
     pub registered_appbars: HashMap<isize, (String, i32)>,
     pub pinned_window_rects: Vec<(isize, crate::platform::win32_types::WinRect)>,
+    pub launched_targets: Vec<String>,
     pub restored_taskbar_count: usize,
     pub restored_effects_count: usize,
 }
@@ -249,6 +250,13 @@ impl PlatformBackend for SimulatedBackend {
     }
 
     fn launch_app(&self, target: &str) -> bool {
+        if let Ok(mut s) = self.state.lock() {
+            s.launched_targets.push(target.to_string());
+        }
+        if target.starts_with("http://") || target.starts_with("https://") {
+            log::info!("[Simulado] Abriendo URL: {target}");
+            return true;
+        }
         if !target.is_empty() && Command::new(target).spawn().is_ok() {
             return true;
         }

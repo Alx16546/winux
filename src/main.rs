@@ -47,8 +47,8 @@ impl PreviewChoice {
 #[derive(Debug, Parser)]
 #[command(
     name = "Winux",
-    version = "alpha 1.3.5",
-    about = "Winux alpha 1.3.5 (Dark/Light Liquid Glass + Google/Apple Fonts + Fluid Animations + Adaptive Bar)"
+    version = "alpha 1.3.6",
+    about = "Winux alpha 1.3.6 (Windows Autostart + GitHub Auto-Update + Liquid Glass)"
 )]
 struct Cli {
     /// Reproduce directamente una animación de apagado en modo vista previa segura.
@@ -63,6 +63,14 @@ struct Cli {
     #[arg(long)]
     minimized: bool,
 
+    /// Indica que Winux arrancó automáticamente con Windows (reintenta conexión con GitHub).
+    #[arg(long)]
+    autostart: bool,
+
+    /// Verifica en GitHub (Alx16546/winux) si existe una versión más reciente y sale.
+    #[arg(long)]
+    check_update: bool,
+
     /// Restaura la barra de tareas y efectos de ventana originales de Windows y sale.
     #[arg(long)]
     restore: bool,
@@ -71,13 +79,13 @@ struct Cli {
     #[arg(long)]
     simulate: bool,
 
-    /// Ejecuta un benchmark de la UI alpha 1.3.5 (Modo Oscuro y Modo Claro) y del motor multicore Rust.
+    /// Ejecuta un benchmark de la UI alpha 1.3.6 (Modo Oscuro y Modo Claro) y del motor multicore Rust.
     #[arg(long)]
     benchmark: bool,
 }
 
 fn run_ui_benchmark_mode(theme_key: &str, font_key: &str, mode_title: &str) {
-    println!("Winux alpha 1.3.5 — Benchmark UI ({mode_title}) @ 1040x680");
+    println!("Winux alpha 1.3.6 — Benchmark UI ({mode_title}) @ 1040x680");
     let ctx = egui::Context::default();
     let mut cfg = WinuxConfig::default();
     cfg.system.theme_mode = theme_key.to_string();
@@ -135,7 +143,7 @@ fn run_ui_benchmark() {
 fn run_benchmark() {
     run_ui_benchmark();
 
-    println!("Winux alpha 1.3.5 — Benchmark CPU Multicore (Rayon) @ 640x360");
+    println!("Winux alpha 1.3.6 — Benchmark CPU Multicore (Rayon) @ 640x360");
     println!("(Nota: En modo GPU WGSL nativo los efectos corren en la GPU a 60–240+ FPS)");
     let desktop = build_simulated_desktop(1280, 720);
     let mut renderer = CpuEffectRenderer::new(
@@ -197,6 +205,35 @@ fn main() -> eframe::Result<()> {
         return Ok(());
     }
 
+    if cli.check_update {
+        use winux::core::updater::{check_github_update, UpdateStatus, CURRENT_DISPLAY_VERSION};
+        match check_github_update(false) {
+            UpdateStatus::UpdateAvailable(info) => {
+                println!(
+                    "Actualización disponible: Winux {} (instalada: {}).",
+                    info.display_version, CURRENT_DISPLAY_VERSION
+                );
+                println!("Resumen: {}", info.notes_summary);
+                println!("GitHub: {}", info.html_url);
+            }
+            UpdateStatus::UpToDate {
+                latest_tag,
+                checked_at,
+            } => {
+                println!(
+                    "Winux está actualizado ({CURRENT_DISPLAY_VERSION}, última en GitHub: {latest_tag}, {checked_at})."
+                );
+            }
+            UpdateStatus::Error(err) => {
+                eprintln!("No se pudo verificar actualizaciones en GitHub: {err}");
+            }
+            _ => {
+                println!("Estado de actualización indeterminado.");
+            }
+        }
+        return Ok(());
+    }
+
     let mode = if let Some(prev) = cli.preview {
         LaunchMode::Preview {
             animation: prev.as_key().to_string(),
@@ -206,6 +243,7 @@ fn main() -> eframe::Result<()> {
     } else {
         LaunchMode::Normal {
             minimized: cli.minimized,
+            autostart: cli.autostart,
         }
     };
 
@@ -216,7 +254,7 @@ fn main() -> eframe::Result<()> {
         height: 64,
     };
 
-    let start_visible = matches!(mode, LaunchMode::Normal { minimized: false });
+    let start_visible = matches!(mode, LaunchMode::Normal { minimized: false, .. });
     let viewport = ViewportBuilder::default()
         .with_title(winux::ui::app::CONTROL_CENTER_TITLE)
         .with_inner_size([1040.0, 680.0])

@@ -116,7 +116,7 @@ fn control_center_all_pages_render_within_30fps_budget_and_settle() {
     apply_winux_theme(&ctx, &cfg.system.accent_color);
 
     let mut ui_state = ControlCenterUi::default();
-    ui_state.show_toast("Toast de prueba alpha 1.3.5");
+    ui_state.show_toast("Toast de prueba alpha 1.3.6");
     ui_state.confirm_restore_modal = false;
 
     let make_input = |time: f64| RawInput {
@@ -524,5 +524,82 @@ fn dark_and_light_themes_with_apple_and_google_fonts_render_within_budget() {
 
     measure_combo(ThemeMode::Dark, FontStyle::Apple);
     measure_combo(ThemeMode::Light, FontStyle::Google);
+}
+
+#[test]
+fn update_available_banner_and_system_card_render_within_budget_and_settle() {
+    let _perf_guard = PERF_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    use winux::core::updater::{ReleaseInfo, UpdateStatus};
+
+    let ctx = egui::Context::default();
+    let mut cfg = WinuxConfig::default();
+    apply_winux_theme(&ctx, &cfg.system.accent_color);
+    let mut ui_state = ControlCenterUi::default();
+    ui_state.set_update_status(UpdateStatus::UpdateAvailable(ReleaseInfo {
+        tag_name: "v1.3.7".to_string(),
+        display_version: "alpha 1.3.7".to_string(),
+        release_name: "Winux alpha 1.3.7".to_string(),
+        html_url: "https://github.com/Alx16546/winux/releases/tag/v1.3.7".to_string(),
+        asset_name: Some("Winux-v1.3.7-Windows-x64.zip".to_string()),
+        download_url: Some(
+            "https://github.com/Alx16546/winux/releases/download/v1.3.7/Winux-v1.3.7-Windows-x64.zip"
+                .to_string(),
+        ),
+        asset_size_bytes: Some(8_000_000),
+        notes_summary: "Mejoras de rendimiento y nuevas animaciones.".to_string(),
+        published_at: "2026-12-31T18:00:00Z".to_string(),
+    }));
+
+    let make_input = |time: f64| RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1040.0, 680.0))),
+        time: Some(time),
+        predicted_dt: 1.0 / 60.0,
+        ..Default::default()
+    };
+
+    let mut t = 0.0;
+    for &(page, label) in &[(Page::Home, "Home+Banner"), (Page::System, "System+Update")] {
+        ui_state.set_page(page);
+        t += 1.0 / 60.0;
+        let mut warm = ctx.run_ui(make_input(t), |ui| {
+            let _ = ui_state.render(ui, &mut cfg, "UpdateTest");
+        });
+        warm.textures_delta.clear();
+
+        let t0 = Instant::now();
+        let frames = 8usize;
+        let mut max_prims = 0usize;
+        for _ in 0..frames {
+            t += 1.0 / 60.0;
+            let mut out = ctx.run_ui(make_input(t), |ui| {
+                let _ = ui_state.render(ui, &mut cfg, "UpdateTest");
+            });
+            out.textures_delta.clear();
+            let prims = ctx.tessellate(out.shapes, out.pixels_per_point);
+            max_prims = max_prims.max(prims.len());
+        }
+        let avg_ms = t0.elapsed().as_secs_f64() * 1000.0 / frames as f64;
+        assert!(
+            avg_ms < 25.0,
+            "{label} exceeded 30 FPS debug budget: {avg_ms:.2} ms/frame"
+        );
+        assert!(
+            max_prims < 250,
+            "{label} emitted too many prims: {max_prims}"
+        );
+    }
+
+    ui_state.advance_page_elapsed(5.0);
+    for _ in 0..120 {
+        t += 1.0 / 60.0;
+        let mut idle = ctx.run_ui(make_input(t), |ui| {
+            let _ = ui_state.render(ui, &mut cfg, "UpdateTest");
+        });
+        idle.textures_delta.clear();
+    }
+    assert!(
+        !ui_state.motion().has_active_animations(),
+        "UI with UpdateAvailable banner/card must settle to idle"
+    );
 }
 

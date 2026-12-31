@@ -316,3 +316,38 @@ fn theme_mode_and_font_style_validation_and_round_trip() {
     assert_eq!(loaded, cfg);
 }
 
+#[test]
+fn autostart_and_github_update_defaults_migration_and_roundtrip() {
+    let def = WinuxConfig::default();
+    assert!(def.system.start_with_windows);
+    assert!(def.system.check_updates_on_startup);
+    assert!(def.system.autostart_migrated);
+
+    // Pre-1.3.6 JSON lacking autostart_migrated upgrades start_with_windows once to true.
+    let pre_136 = json!({
+        "system": {
+            "start_with_windows": false,
+            "start_minimized": true
+        }
+    });
+    let migrated = WinuxConfig::from_json_value(&pre_136);
+    assert!(migrated.system.start_with_windows);
+    assert!(migrated.system.start_minimized);
+    assert!(migrated.system.check_updates_on_startup);
+    assert!(migrated.system.autostart_migrated);
+
+    // Post-1.3.6 JSON with autostart_migrated=true respects user turning autostart/updates OFF.
+    let dir = tempdir().expect("tempdir");
+    let path = dir.path().join("autostart_off.json");
+    let mut custom = WinuxConfig::default();
+    custom.system.start_with_windows = false;
+    custom.system.check_updates_on_startup = false;
+    custom.system.autostart_migrated = true;
+    save_config(&custom, Some(&path)).expect("save");
+    let loaded = load_config(Some(&path));
+    assert!(!loaded.system.start_with_windows);
+    assert!(!loaded.system.check_updates_on_startup);
+    assert!(loaded.system.autostart_migrated);
+    assert_eq!(loaded, custom);
+}
+

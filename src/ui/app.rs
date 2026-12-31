@@ -3,6 +3,10 @@ use crate::config::{
 };
 use crate::core::hotkeys::{parse_hotkey, GlobalHotkeyService, HotkeyConfig, HotkeyEvent};
 use crate::core::system_stats::SystemStatsService;
+use crate::core::updater::{
+    build_startup_command, check_github_update, install_windows_update, is_trusted_github_url,
+    InstallOutcome, ReleaseInfo, UpdateStatus, CURRENT_DISPLAY_VERSION,
+};
 use crate::effects::shader::init_gpu_pipeline;
 use crate::platform::win32_types::{
     compute_appbar_reserved_height, compute_top_bar_rect_in_appbar, WinRect,
@@ -19,14 +23,14 @@ use eframe::egui::{self, ViewportCommand};
 use eframe::egui_wgpu;
 use eframe::wgpu;
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone)]
 pub enum LaunchMode {
-    Normal { minimized: bool },
+    Normal { minimized: bool, autostart: bool },
     Preview { animation: String },
     PowerMenu,
 }
@@ -40,6 +44,24 @@ pub enum AppEvent {
     ToggleRofi,
     ToggleTopBar,
     RestoreTaskbar,
+    CheckUpdates,
+    UpdateCheckResult {
+        status: UpdateStatus,
+        manual: bool,
+    },
+    InstallUpdateProgress {
+        version: String,
+        stage: String,
+    },
+    UpdateInstallFallback {
+        info: ReleaseInfo,
+        extracted_dir: String,
+    },
+    UpdateInstallError {
+        info: ReleaseInfo,
+        error: String,
+    },
+    UpdateReadyToRestart,
     Quit,
 }
 
@@ -268,7 +290,7 @@ impl Drop for EnforcementWorker {
     }
 }
 
-pub const CONTROL_CENTER_TITLE: &str = "Winux alpha 1.3.5 — Centro de Control";
+pub const CONTROL_CENTER_TITLE: &str = "Winux alpha 1.3.6 — Centro de Control";
 
 #[cfg(target_os = "windows")]
 fn apply_titlebar_theme_if_windows(backend: &dyn PlatformBackend, is_dark: bool) {
@@ -312,6 +334,7 @@ mod tray_mod {
         let m_sn = MenuItem::with_id("sn", "Probar Supernova", true, None);
         let m_rofi = MenuItem::with_id("rofi", "Lanzador rápido (Rofi)", true, None);
         let m_top = MenuItem::with_id("topbar", "Alternar Barra Linux", true, None);
+        let m_updates = MenuItem::with_id("updates", "Buscar actualizaciones (GitHub)", true, None);
         let m_restore = MenuItem::with_id("restore", "Restaurar barra original", true, None);
         let m_quit = MenuItem::with_id("quit", "Salir de Winux", true, None);
 
@@ -321,6 +344,7 @@ mod tray_mod {
         let _ = menu.append(&m_sn);
         let _ = menu.append(&m_rofi);
         let _ = menu.append(&m_top);
+        let _ = menu.append(&m_updates);
         let _ = menu.append(&PredefinedMenuItem::separator());
         let _ = menu.append(&m_restore);
         let _ = menu.append(&m_quit);
@@ -335,6 +359,7 @@ mod tray_mod {
                 "sn" => Some(AppEvent::PreviewAnimation("supernova".to_string())),
                 "rofi" => Some(AppEvent::ToggleRofi),
                 "topbar" => Some(AppEvent::ToggleTopBar),
+                "updates" => Some(AppEvent::CheckUpdates),
                 "restore" => Some(AppEvent::RestoreTaskbar),
                 "quit" => Some(AppEvent::Quit),
                 _ => None,
@@ -358,7 +383,7 @@ mod tray_mod {
         }));
 
         let tray = TrayIconBuilder::new()
-            .with_tooltip("Winux alpha 1.3.5 — Liquid Glass & Apple Motion")
+            .with_tooltip("Winux alpha 1.3.6 — Liquid Glass & Auto-Update")
             .with_menu(Box::new(menu))
             .with_icon(icon)
             .build()
@@ -386,7 +411,10 @@ pub struct WinuxApp {
     enforcer: Option<EnforcementWorker>,
     hotkeys: GlobalHotkeyService,
     _tray: Option<tray_mod::TrayHolder>,
+    tx: Sender<AppEvent>,
     rx: Receiver<AppEvent>,
+    update_check_in_flight: bool,
+    update_install_in_flight: bool,
     target_format: Option<wgpu::TextureFormat>,
     wgpu_render_state: Option<egui_wgpu::RenderState>,
 
@@ -465,7 +493,7 @@ impl WinuxApp {
         let tray = if standalone {
             None
         } else {
-            tray_mod::create_tray(tx, cc.egui_ctx.clone())
+            tray_mod::create_tray(tx.clone(), cc.egui_ctx.clone())
         };
         let has_tray = tray.is_some();
 
@@ -491,11 +519,14 @@ impl WinuxApp {
             enforcer,
             hotkeys,
             _tray: tray,
+            tx,
             rx,
+            update_check_in_flight: false,
+            update_install_in_flight: false,
             target_format,
             wgpu_render_state,
             control_center: ControlCenterUi::default(),
-            control_center_visible: matches!(mode, LaunchMode::Normal { minimized: false }),
+            control_center_visible: matches!(mode, LaunchMode::Normal { minimized: false, .. }),
             visibility_dirty: true,
             workspace: 1,
             top_bar_state: TopBarRuntimeState::default(),
@@ -535,9 +566,15 @@ impl WinuxApp {
                 let anim = app.config.shutdown_fx.animation.clone();
                 app.power_menu.open(anim);
             }
-            LaunchMode::Normal { minimized } => {
+            LaunchMode::Normal {
+                minimized,
+                autostart,
+            } => {
                 if minimized || app.config.system.start_minimized {
                     app.control_center_visible = false;
+                }
+                if app.config.system.check_updates_on_startup {
+                    app.trigger_update_check(&cc.egui_ctx, autostart, false);
                 }
             }
         }
@@ -661,10 +698,82 @@ impl WinuxApp {
         let exe = std::env::current_exe()
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_else(|_| "Winux.exe".to_string());
-        let flag = if state.1 { " --minimized" } else { "" };
-        let cmd = format!("\"{exe}\"{flag}");
+        let cmd = build_startup_command(&exe, state.1);
         self.backend.set_startup_enabled(state.0, &cmd);
         self.last_startup_state = Some(state);
+    }
+
+    fn trigger_update_check(&mut self, ctx: &egui::Context, autostart_retry: bool, manual: bool) {
+        if self.update_check_in_flight || self.update_install_in_flight {
+            if manual {
+                self.control_center
+                    .show_toast("Ya hay una comprobación o actualización en curso.");
+            }
+            return;
+        }
+        self.update_check_in_flight = true;
+        self.control_center
+            .set_update_status(UpdateStatus::Checking);
+        let tx = self.tx.clone();
+        let ctx_bg = ctx.clone();
+        let _ = thread::Builder::new()
+            .name("winux-github-updater".to_string())
+            .spawn(move || {
+                let status = check_github_update(autostart_retry);
+                let _ = tx.send(AppEvent::UpdateCheckResult { status, manual });
+                ctx_bg.request_repaint();
+            });
+    }
+
+    fn trigger_update_install(&mut self, ctx: &egui::Context) {
+        if self.update_install_in_flight {
+            return;
+        }
+        let info = match &self.control_center.update_status {
+            UpdateStatus::UpdateAvailable(info) => info.clone(),
+            _ => return,
+        };
+        if info.download_url.is_none() {
+            self.backend.launch_app(&info.html_url);
+            self.control_center
+                .show_toast("Abriendo página de descarga en GitHub...");
+            return;
+        }
+        self.update_install_in_flight = true;
+        let version = info.display_version.clone();
+        self.control_center
+            .set_update_status(UpdateStatus::Installing {
+                version: version.clone(),
+                stage: "Iniciando descarga…".to_string(),
+            });
+        let tx = self.tx.clone();
+        let ctx_bg = ctx.clone();
+        let _ = thread::Builder::new()
+            .name("winux-update-installer".to_string())
+            .spawn(move || {
+                let res = install_windows_update(&info, |stage| {
+                    let _ = tx.send(AppEvent::InstallUpdateProgress {
+                        version: version.clone(),
+                        stage,
+                    });
+                    ctx_bg.request_repaint();
+                });
+                match res {
+                    Ok(InstallOutcome::RestartToApply) => {
+                        let _ = tx.send(AppEvent::UpdateReadyToRestart);
+                    }
+                    Ok(InstallOutcome::ExtractedManual(extracted_dir)) => {
+                        let _ = tx.send(AppEvent::UpdateInstallFallback {
+                            info,
+                            extracted_dir,
+                        });
+                    }
+                    Err(error) => {
+                        let _ = tx.send(AppEvent::UpdateInstallError { info, error });
+                    }
+                }
+                ctx_bg.request_repaint();
+            });
     }
 
     fn flush_pending_config_save(&mut self) {
@@ -733,11 +842,21 @@ impl WinuxApp {
     fn apply_preset(&mut self, ctx: &egui::Context, key: &str) {
         let prev_theme = self.config.system.theme_mode.clone();
         let prev_font = self.config.system.font_style.clone();
+        let prev_start_win = self.config.system.start_with_windows;
+        let prev_start_min = self.config.system.start_minimized;
+        let prev_check_upd = self.config.system.check_updates_on_startup;
+        let prev_migrated = self.config.system.autostart_migrated;
+        let prev_keep = self.config.system.keep_changes_on_exit;
         match get_preset_config(key) {
             Ok(mut cfg) => {
-                // Keep the user's chosen Light/Dark theme and Google/Apple font across presets.
+                // Keep user's system preferences across visual presets.
                 cfg.system.theme_mode = prev_theme;
                 cfg.system.font_style = prev_font;
+                cfg.system.start_with_windows = prev_start_win;
+                cfg.system.start_minimized = prev_start_min;
+                cfg.system.check_updates_on_startup = prev_check_upd;
+                cfg.system.autostart_migrated = prev_migrated;
+                cfg.system.keep_changes_on_exit = prev_keep;
                 self.config = cfg;
                 self.on_config_changed(ctx, true);
                 self.control_center
@@ -896,6 +1015,74 @@ impl WinuxApp {
                 }
                 AppEvent::RestoreTaskbar => {
                     self.restore_taskbar_only(ctx);
+                }
+                AppEvent::CheckUpdates => {
+                    self.trigger_update_check(ctx, false, true);
+                }
+                AppEvent::UpdateCheckResult { status, manual } => {
+                    self.update_check_in_flight = false;
+                    match &status {
+                        UpdateStatus::UpdateAvailable(info) => {
+                            let ver = info.display_version.clone();
+                            self.control_center.set_update_status(status);
+                            if !self.control_center_visible {
+                                self.control_center_visible = true;
+                                self.visibility_dirty = true;
+                                ctx.send_viewport_cmd(ViewportCommand::Focus);
+                            }
+                            self.control_center.show_toast(format!(
+                                "Actualización disponible: Winux {ver} (instalada: {CURRENT_DISPLAY_VERSION})."
+                            ));
+                        }
+                        UpdateStatus::UpToDate { latest_tag, .. } => {
+                            self.control_center.set_update_status(status.clone());
+                            if manual {
+                                self.control_center.show_toast(format!(
+                                    "Winux está actualizado ({latest_tag})."
+                                ));
+                            }
+                        }
+                        UpdateStatus::Error(err) => {
+                            let msg = format!("No se pudo verificar GitHub: {err}");
+                            self.control_center.set_update_status(status);
+                            if manual {
+                                self.control_center.show_toast(msg);
+                            }
+                        }
+                        _ => {
+                            self.control_center.set_update_status(status);
+                        }
+                    }
+                }
+                AppEvent::InstallUpdateProgress { version, stage } => {
+                    self.control_center
+                        .set_update_status(UpdateStatus::Installing { version, stage });
+                }
+                AppEvent::UpdateInstallFallback {
+                    info,
+                    extracted_dir,
+                } => {
+                    self.update_install_in_flight = false;
+                    self.control_center
+                        .set_update_status(UpdateStatus::UpdateAvailable(info));
+                    self.backend.launch_app(&extracted_dir);
+                    self.control_center.show_toast(
+                        "Carpeta protegida: se extrajo la actualización para reemplazarla manualmente.",
+                    );
+                }
+                AppEvent::UpdateInstallError { info, error } => {
+                    self.update_install_in_flight = false;
+                    self.control_center
+                        .set_update_status(UpdateStatus::UpdateAvailable(info));
+                    self.control_center
+                        .show_toast(format!("Error al actualizar: {error}"));
+                }
+                AppEvent::UpdateReadyToRestart => {
+                    self.update_install_in_flight = false;
+                    self.control_center
+                        .show_toast("Reiniciando para instalar la actualización…");
+                    self.quitting = true;
+                    ctx.send_viewport_cmd(ViewportCommand::Close);
                 }
                 AppEvent::Quit => {
                     self.quitting = true;
@@ -1080,6 +1267,22 @@ impl eframe::App for WinuxApp {
                             .show_toast("Perfil importado correctamente.");
                     }
                     Err(e) => self.control_center.show_toast(e),
+                }
+            }
+            if actions.check_updates_now {
+                self.trigger_update_check(&ctx, false, true);
+            }
+            if actions.install_update {
+                self.trigger_update_install(&ctx);
+            }
+            if let Some(url) = actions.open_update_url {
+                if is_trusted_github_url(&url) {
+                    self.backend.launch_app(&url);
+                    self.control_center
+                        .show_toast("Abriendo release en GitHub...");
+                } else {
+                    self.control_center
+                        .show_toast("Enlace de GitHub no válido.");
                 }
             }
         }
