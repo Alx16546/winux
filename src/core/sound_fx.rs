@@ -227,6 +227,120 @@ pub fn generate_glitch_wav(duration_sec: f32) -> Vec<u8> {
     samples_to_wav(&samples, SAMPLE_RATE)
 }
 
+/// Minimalist mechanical optical iris shutter click + warm fifth harmonic chime.
+pub fn generate_minimal_iris_wav(duration_sec: f32) -> Vec<u8> {
+    let dur = (duration_sec as f64).clamp(1.0, 8.0);
+    let n = (SAMPLE_RATE as f64 * dur) as usize;
+    let mut rng = Rng::new(31415);
+    let mut samples = Vec::with_capacity(n);
+    let inv_sr = 1.0 / SAMPLE_RATE as f64;
+
+    for i in 0..n {
+        let t = i as f64 * inv_sr;
+        let u = t / dur;
+
+        // Crisp subtle shutter click around u = 0.28
+        let click_env = (-((u - 0.28) / 0.0045).powi(2)).exp();
+        let click = (rng.next_normal() * 0.22 + (TAU * 1850.0 * t).sin() * 0.26) * click_env;
+
+        // Secondary delicate iris blade lock tick near u = 0.78
+        let lock_env = (-((u - 0.78) / 0.004).powi(2)).exp();
+        let lock = (TAU * 1240.0 * t).sin() * 0.16 * lock_env;
+
+        // Pure warm harmonic fifth chime (C5 + G5) fading smoothly into silence
+        let chime_u = (u - 0.12).max(0.0);
+        let chime_env = (chime_u / 0.06).clamp(0.0, 1.0)
+            * (-chime_u * 3.1).exp()
+            * ((0.96 - u) / 0.08).clamp(0.0, 1.0);
+        let f1 = 523.25;
+        let f2 = 783.99;
+        let chime = ((TAU * f1 * t).sin() * 0.24 + (TAU * f2 * t).sin() * 0.14) * chime_env;
+
+        // Soft sub-bass settle
+        let sub = (TAU * 130.81 * t).sin() * 0.10 * chime_env;
+
+        samples.push(click + lock + chime + sub);
+    }
+
+    samples_to_wav(&samples, SAMPLE_RATE)
+}
+
+/// Authentic 1980s vector arcade power-down: descending arpeggio + bass sweep.
+pub fn generate_retro_arcade_wav(duration_sec: f32) -> Vec<u8> {
+    let dur = (duration_sec as f64).clamp(1.0, 8.0);
+    let n = (SAMPLE_RATE as f64 * dur) as usize;
+    let mut samples = Vec::with_capacity(n);
+    let mut phase_lead = 0.0f64;
+    let mut phase_bass = 0.0f64;
+    let inv_sr = 1.0 / SAMPLE_RATE as f64;
+    let notes = [659.25, 587.33, 523.25, 440.0, 392.0, 329.63, 261.63, 196.0];
+
+    for i in 0..n {
+        let t = i as f64 * inv_sr;
+        let u = t / dur;
+
+        // Stepped descending retro triangle/pulse arpeggio (0.0 -> 0.72)
+        let arp = if u < 0.74 {
+            let au = (u / 0.74).clamp(0.0, 0.9999);
+            let idx = (au * notes.len() as f64) as usize;
+            let step_f = (au * notes.len() as f64).fract();
+            let note_freq = notes[idx.min(notes.len() - 1)];
+            phase_lead += TAU * note_freq * inv_sr;
+            let tri = (2.0 / std::f64::consts::PI) * phase_lead.sin().asin();
+            let soft_sq = (phase_lead.sin() * 2.2).tanh() * 0.45;
+            let gate = ((1.0 - step_f) * 1.4).clamp(0.0, 1.0) * (step_f / 0.06).clamp(0.0, 1.0);
+            (tri * 0.55 + soft_sq * 0.45) * 0.28 * gate
+        } else {
+            0.0
+        };
+
+        // Classic arcade power-down bass pitch sweep
+        let f_bass = 220.0 * 0.14f64.powf(u) + 28.0;
+        phase_bass += TAU * f_bass * inv_sr;
+        let bass_tri = (2.0 / std::f64::consts::PI) * phase_bass.sin().asin();
+        let bass_env = (u / 0.05).clamp(0.0, 1.0) * ((0.96 - u) / 0.14).clamp(0.0, 1.0);
+        let bass = bass_tri * 0.28 * bass_env;
+
+        samples.push(arp + bass);
+    }
+
+    samples_to_wav(&samples, SAMPLE_RATE)
+}
+
+/// Precision analog oscilloscope shutdown: damped harmonic sine + soft relay tick.
+pub fn generate_retro_scope_wav(duration_sec: f32) -> Vec<u8> {
+    let dur = (duration_sec as f64).clamp(1.0, 8.0);
+    let n = (SAMPLE_RATE as f64 * dur) as usize;
+    let mut rng = Rng::new(1974);
+    let mut samples = Vec::with_capacity(n);
+    let mut phase = 0.0f64;
+    let mut phase_h = 0.0f64;
+    let inv_sr = 1.0 / SAMPLE_RATE as f64;
+
+    for i in 0..n {
+        let t = i as f64 * inv_sr;
+        let u = t / dur;
+
+        // Clean descending sine trace 660 Hz -> 110 Hz
+        let f = 660.0 * (110.0 / 660.0f64).powf(u.powf(0.85));
+        phase += TAU * f * inv_sr;
+        phase_h += TAU * (f * 1.5) * inv_sr;
+        let env = (u / 0.05).clamp(0.0, 1.0) * (-u * 2.3).exp() * ((0.96 - u) / 0.08).clamp(0.0, 1.0);
+        let tone = (phase.sin() * 0.30 + phase_h.sin() * 0.08) * env;
+
+        // Soft lab relay tick at u ~ 0.78
+        let relay_env = (-((u - 0.78) / 0.005).powi(2)).exp();
+        let relay = (rng.next_normal() * 0.14 + (TAU * 980.0 * t).sin() * 0.28) * relay_env;
+
+        // Faint analog floor disappearing with power
+        let hum = (TAU * 60.0 * t).sin() * 0.04 * (1.0 - u).max(0.0).powi(2);
+
+        samples.push(tone + relay + hum);
+    }
+
+    samples_to_wav(&samples, SAMPLE_RATE)
+}
+
 #[cfg(target_os = "windows")]
 mod win_audio {
     use std::ptr;

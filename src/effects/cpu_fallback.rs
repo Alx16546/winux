@@ -10,6 +10,40 @@ fn fast_hash(a: u32, b: u32) -> f32 {
 }
 
 #[inline]
+fn sd_rounded_box(px: f32, py: f32, bx: f32, by: f32, r_in: f32) -> f32 {
+    let r = r_in.min(bx.min(by)).max(0.0);
+    let qx = px.abs() - bx + r;
+    let qy = py.abs() - by + r;
+    let out = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt();
+    out + qx.max(qy).min(0.0) - r
+}
+
+#[inline]
+fn sd_segment(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
+    let pax = px - ax;
+    let pay = py - ay;
+    let bax = bx - ax;
+    let bay = by - ay;
+    let denom = (bax * bax + bay * bay).max(1e-6);
+    let h = ((pax * bax + pay * bay) / denom).clamp(0.0, 1.0);
+    let dx = pax - bax * h;
+    let dy = pay - bay * h;
+    (dx * dx + dy * dy).sqrt()
+}
+
+#[inline]
+fn aa_fill(sd: f32, edge: f32) -> f32 {
+    let e = edge.max(1e-4);
+    ((e - sd) / (2.0 * e)).clamp(0.0, 1.0)
+}
+
+#[inline]
+fn aa_stroke(sd: f32, half_w: f32, edge: f32) -> f32 {
+    let e = edge.max(1e-4);
+    (((half_w + e) - sd.abs()) / (2.0 * e)).clamp(0.0, 1.0)
+}
+
+#[inline]
 fn downsample_bilinear(src: &DesktopFrame, dst_w: usize, dst_h: usize) -> Vec<[f32; 3]> {
     let mut out = vec![[0.0f32; 3]; dst_w * dst_h];
     let sw = src.width.max(1) as f32;
@@ -160,6 +194,9 @@ impl CpuEffectRenderer {
             AnimationKind::GlitchVortex => self.render_glitch(t),
             AnimationKind::Supernova => self.render_supernova(t),
             AnimationKind::SystemdLinux => self.render_systemd_preview(t),
+            AnimationKind::MinimalIris => self.render_minimal_iris(t),
+            AnimationKind::RetroArcade => self.render_retro_arcade(t),
+            AnimationKind::RetroScope => self.render_retro_scope(t),
         }
         &self.out_rgba
     }
@@ -275,19 +312,29 @@ impl CpuEffectRenderer {
                     let mut fb = base[2];
 
                     if sx >= 0.0 && sx <= bw_f && sy >= 0.0 && sy <= bh_f {
-                        let edge = sx.min(bw_f - sx).min(sy.min(bh_f - sy));
-                        let alpha = (edge * (1.0 / 16.0)).clamp(0.0, 1.0) * desktop_fade;
-                        let xi = sx as usize;
-                        let yi = sy as usize;
-                        let s_px = src_rgb[yi * bw + xi];
-                        let hd = (r - r_bh).max(0.0) * heat_scale;
-                        let heat = (1.0 / (1.0 + hd * hd * 1.8)) * heat_amp;
-                        let hr = s_px[0] * (1.0 - 0.5 * heat) + heat_c[0] * (0.6 * heat);
-                        let hg = s_px[1] * (1.0 - 0.5 * heat) + heat_c[1] * (0.6 * heat);
-                        let hb = s_px[2] * (1.0 - 0.5 * heat) + heat_c[2] * (0.6 * heat);
-                        fr = fr * (1.0 - alpha) + hr * alpha;
-                        fg = fg * (1.0 - alpha) + hg * alpha;
-                        fb = fb * (1.0 - alpha) + hb * alpha;
+                        let u_s = sx / bw_f;
+                        let v_s = sy / bh_f;
+                        let sd_f = sd_rounded_box(
+                            (u_s - 0.5) * aspect,
+                            v_s - 0.5,
+                            0.495 * aspect,
+                            0.495,
+                            0.075 + 0.055 * open_e,
+                        );
+                        let alpha = aa_fill(sd_f, 0.012) * desktop_fade;
+                        if alpha > 0.001 {
+                            let xi = sx as usize;
+                            let yi = sy as usize;
+                            let s_px = src_rgb[yi * bw + xi];
+                            let hd = (r - r_bh).max(0.0) * heat_scale;
+                            let heat = (1.0 / (1.0 + hd * hd * 1.8)) * heat_amp;
+                            let hr = s_px[0] * (1.0 - 0.5 * heat) + heat_c[0] * (0.6 * heat);
+                            let hg = s_px[1] * (1.0 - 0.5 * heat) + heat_c[1] * (0.6 * heat);
+                            let hb = s_px[2] * (1.0 - 0.5 * heat) + heat_c[2] * (0.6 * heat);
+                            fr = fr * (1.0 - alpha) + hr * alpha;
+                            fg = fg * (1.0 - alpha) + hg * alpha;
+                            fb = fb * (1.0 - alpha) + hb * alpha;
+                        }
                     }
 
                     // Photon ring glow
@@ -353,49 +400,55 @@ impl CpuEffectRenderer {
                 for x in 0..bw {
                     let u = x as f32 / bw as f32;
                     let (mut r, mut g, mut b) = (0.0f32, 0.0f32, 0.0f32);
-                    if t < 0.42 {
-                        let ph = t / 0.42;
+                    if t < 0.44 {
+                        let ph = t / 0.44;
                         let ease = ph * ph;
-                        let scale_y = (1.0 - 0.992 * ease).max(0.008);
-                        let scale_x = 1.0 + 0.04 * ease;
-                        let su = (u - 0.5) / scale_x + 0.5;
-                        let sv = (v - 0.5) / scale_y + 0.5;
-                        if (0.0..=1.0).contains(&su) && (0.0..=1.0).contains(&sv) {
+                        let scale_y = (1.0 - 0.988 * ease).max(0.012);
+                        let scale_x = 1.0 + 0.03 * ease;
+                        let bx = 0.485 * aspect * scale_x;
+                        let by = 0.485 * scale_y;
+                        let rad = (0.075 + 0.03 * ph).min(bx.min(by));
+                        let sd = sd_rounded_box((u - 0.5) * aspect, v - 0.5, bx, by, rad);
+                        let mask = aa_fill(sd, 0.008);
+                        if mask > 0.001 {
+                            let su = ((u - 0.5) / scale_x + 0.5).clamp(0.0, 1.0);
+                            let sv = ((v - 0.5) / scale_y + 0.5).clamp(0.0, 1.0);
                             let sx = (su * (bw - 1) as f32) as usize;
                             let sy = (sv * (bh - 1) as f32) as usize;
                             let s = src_rgb[sy * bw + sx];
-                            let boost = ph.powf(1.3);
-                            let scan = if y % 3 == 0 { 0.72 } else { 1.0 };
-                            r = (s[0] + 190.0 * boost) * scan;
-                            g = (s[1] + 235.0 * boost) * scan;
-                            b = (s[2] + 255.0 * boost) * scan;
+                            let boost = ph.powf(1.45);
+                            let scan = if y % 3 == 0 { 0.78 } else { 1.0 };
+                            r = (s[0] + 165.0 * boost) * scan * mask;
+                            g = (s[1] + 225.0 * boost) * scan * mask;
+                            b = (s[2] + 255.0 * boost) * scan * mask;
                         }
+                        let rim = aa_stroke(sd, 0.004, 0.004);
+                        r += (90.0 + 110.0 * ph) * rim;
+                        g += (140.0 + 100.0 * ph) * rim;
+                        b += (170.0 + 85.0 * ph) * rim;
                     } else if t < 0.78 {
-                        let ph = (t - 0.42) / 0.36;
+                        let ph = (t - 0.44) / 0.34;
                         let ease = ph * ph;
-                        let half_w = (0.52 * (1.0 - 0.99 * ease)).max(0.008);
-                        let dx = (u - 0.5).abs();
-                        if dx <= half_w + 0.03 {
-                            let beam_h = 0.005 + 0.009 * (1.0 - ease);
-                            let dy = (v - 0.5).abs();
-                            let glow = (-((dy / (beam_h * 2.5)).powi(2))).exp();
-                            let core = (-((dy / beam_h).powi(2))).exp();
-                            let hfade = (1.0 - (dx / (half_w + 0.03)).powi(4)).max(0.0);
-                            r = (140.0 * glow + 255.0 * core) * hfade;
-                            g = (225.0 * glow + 255.0 * core) * hfade;
-                            b = (255.0 * glow + 255.0 * core) * hfade;
-                        }
+                        let half_w = (0.49 * aspect * (1.0 - 0.985 * ease)).max(0.008);
+                        let seg_sd = sd_segment((u - 0.5) * aspect, v - 0.5, -half_w, 0.0, half_w, 0.0);
+                        let core_w = 0.007 * (1.0 - 0.45 * ease);
+                        let core = aa_fill(seg_sd - core_w, 0.005);
+                        let halo = (-((seg_sd / (core_w * 3.4)).powi(2))).exp();
+                        r = 255.0 * core + 140.0 * halo * 0.75;
+                        g = 255.0 * core + 225.0 * halo * 0.75;
+                        b = 255.0 * core + 255.0 * halo * 0.75;
                     } else {
                         let ph = (t - 0.78) / 0.22;
                         let fade = (1.0 - ph).max(0.0).powi(2);
                         let dx = (u - 0.5) * aspect;
                         let dy = v - 0.5;
                         let d = (dx * dx + dy * dy).sqrt();
-                        let rad = (0.10 * (1.0 - 0.65 * ph)).max(0.01);
-                        let glow = (-((d / rad).powi(2)) * 2.4).exp() * fade;
-                        r = 255.0 * glow;
-                        g = 240.0 * glow;
-                        b = 255.0 * glow;
+                        let rad = (0.045 * (1.0 - 0.65 * ph)).max(0.008);
+                        let core = aa_fill(d - rad * 0.45, 0.006) * fade;
+                        let glow = (-((d / (rad * 2.4)).powi(2)) * 2.0).exp() * fade;
+                        r = 255.0 * core + 180.0 * glow;
+                        g = 255.0 * core + 235.0 * glow;
+                        b = 255.0 * core + 255.0 * glow;
                     }
                     let o = x * 4;
                     row[o] = r.clamp(0.0, 255.0) as u8;
@@ -558,12 +611,22 @@ impl CpuEffectRenderer {
                         let su = cx_f + dir_x * sr * inv_aspect;
                         let sv = cy_f + dir_y * sr;
                         if (0.0..=1.0).contains(&su) && (0.0..=1.0).contains(&sv) {
-                            let sx = (su * (bw - 1) as f32) as usize;
-                            let sy = (sv * (bh - 1) as f32) as usize;
-                            let s = src_rgb[sy * bw + sx];
-                            fr = s[0] * (1.0 - 0.55 * u1);
-                            fg = s[1] * (1.0 - 0.55 * u1);
-                            fb = s[2] * (1.0 - 0.55 * u1);
+                            let f_sd = sd_rounded_box(
+                                (su - 0.5) * aspect,
+                                sv - 0.5,
+                                0.49 * aspect,
+                                0.49,
+                                0.065 + 0.06 * u1,
+                            );
+                            let in_b = aa_fill(f_sd, 0.012);
+                            if in_b > 0.001 {
+                                let sx = (su * (bw - 1) as f32) as usize;
+                                let sy = (sv * (bh - 1) as f32) as usize;
+                                let s = src_rgb[sy * bw + sx];
+                                fr = fr * (1.0 - in_b) + s[0] * (1.0 - 0.50 * u1) * in_b;
+                                fg = fg * (1.0 - in_b) + s[1] * (1.0 - 0.50 * u1) * in_b;
+                                fb = fb * (1.0 - in_b) + s[2] * (1.0 - 0.50 * u1) * in_b;
+                            }
                         }
                         let core_r = 0.28 + (0.045 - 0.28) * u1;
                         let core = (-((r / core_r).powi(2)) * 3.0).exp() * (0.25 + 1.8 * u1.powf(2.4));
@@ -607,6 +670,343 @@ impl CpuEffectRenderer {
             });
     }
 
+    fn render_minimal_iris(&mut self, t: f32) {
+        if t >= 0.99 {
+            self.clear_black();
+            return;
+        }
+        let bw = self.bw;
+        let bh = self.bh;
+        let aspect = self.aspect;
+        let inv_aspect = self.inv_aspect;
+        let src_rgb = &self.src_rgb;
+        let p1 = (t / 0.32).clamp(0.0, 1.0);
+        let p1_e = 1.0 - (1.0 - p1).powi(3);
+        let card_scale = 1.0 + (0.84 - 1.0) * p1_e;
+        let card_bx = 0.495 * aspect * card_scale;
+        let card_by = 0.495 * card_scale;
+        let card_r = 0.018 + (0.095 - 0.018) * p1_e;
+        let iris_t = ((t - 0.24) / 0.54).clamp(0.0, 1.0);
+        let iris_e = iris_t * iris_t * (3.0 - 2.0 * iris_t);
+        let max_ap = ((0.52 * aspect).powi(2) + 0.52 * 0.52).sqrt();
+        let ap_r = max_ap * (1.0 - iris_e);
+        let rot_twist = iris_e * 0.68;
+        let end_fade = 1.0 - ((t - 0.90) / 0.09).max(0.0).powf(1.45);
+        let sym_alpha = ((t - 0.72) / 0.10).clamp(0.0, 1.0) * (1.0 - ((t - 0.88) / 0.105).clamp(0.0, 1.0));
+        let sym_scale = 1.12 + (0.65 - 1.12) * ((t - 0.78) / 0.20).clamp(0.0, 1.0);
+        let pr = 0.072 * sym_scale;
+
+        let mut normals = [(0.0f32, 0.0f32); 8];
+        for (i, n) in normals.iter_mut().enumerate() {
+            let a = i as f32 * (std::f32::consts::TAU / 8.0) + rot_twist;
+            *n = (a.cos(), a.sin());
+        }
+
+        self.out_rgba
+            .par_chunks_mut(bw * 4)
+            .enumerate()
+            .for_each(|(y, row)| {
+                let v = y as f32 / bh as f32;
+                let qy = v - 0.5;
+                for x in 0..bw {
+                    let u = x as f32 / bw as f32;
+                    let qx = (u - 0.5) * aspect;
+                    let (mut fr, mut fg, mut fb) = (5.0f32, 6.0f32, 8.0f32);
+
+                    let c_sd = sd_rounded_box(qx, qy, card_bx, card_by, card_r);
+                    let c_mask = aa_fill(c_sd, 0.008);
+                    if c_mask > 0.001 {
+                        let du = ((u - 0.5) / card_scale + 0.5).clamp(0.0, 1.0);
+                        let dv = ((v - 0.5) / card_scale + 0.5).clamp(0.0, 1.0);
+                        let s = src_rgb[(dv * (bh - 1) as f32) as usize * bw + (du * (bw - 1) as f32) as usize];
+                        let dim = 1.0 - 0.32 * p1_e;
+                        fr = fr * (1.0 - c_mask) + s[0] * dim * c_mask;
+                        fg = fg * (1.0 - c_mask) + s[1] * dim * c_mask;
+                        fb = fb * (1.0 - c_mask) + s[2] * dim * c_mask;
+                    }
+                    let c_rim = aa_stroke(c_sd, 0.003, 0.003) * (1.0 - ((t - 0.72) / 0.14).clamp(0.0, 1.0));
+                    fr += 225.0 * c_rim * 0.52;
+                    fg += 235.0 * c_rim * 0.52;
+                    fb += 245.0 * c_rim * 0.52;
+
+                    if iris_t > 0.001 {
+                        let mut min_sd = 10.0f32;
+                        let mut shade = 0.0f32;
+                        for (i, &(nx, ny)) in normals.iter().enumerate() {
+                            let d_plane = qx * nx + qy * ny - ap_r;
+                            let sd_b = -d_plane;
+                            if sd_b < min_sd {
+                                min_sd = sd_b;
+                            }
+                            if d_plane > 0.0 {
+                                shade = (i & 1) as f32;
+                            }
+                        }
+                        let in_b = aa_fill(min_sd, 0.007);
+                        if in_b > 0.001 {
+                            let br = 17.0 + shade * 6.0;
+                            let bg = 19.0 + shade * 6.0;
+                            let bb = 24.0 + shade * 7.0;
+                            fr = fr * (1.0 - in_b) + br * in_b;
+                            fg = fg * (1.0 - in_b) + bg * in_b;
+                            fb = fb * (1.0 - in_b) + bb * in_b;
+                        }
+                        let ap_rim = aa_stroke(min_sd, 0.003, 0.003) * (1.0 - ((iris_t - 0.90) / 0.10).clamp(0.0, 1.0));
+                        fr += 220.0 * ap_rim * 0.72;
+                        fg += 230.0 * ap_rim * 0.72;
+                        fb += 245.0 * ap_rim * 0.72;
+                    }
+
+                    if sym_alpha > 0.001 {
+                        let r = (qx * qx + qy * qy).sqrt();
+                        let ang = qy.atan2(qx);
+                        let gap = (((ang + std::f32::consts::FRAC_PI_2).abs() - 0.58) / 0.12).clamp(0.0, 1.0);
+                        let ring = aa_stroke(r - pr, 0.006 * sym_scale, 0.004) * gap;
+                        let stem = aa_fill(sd_segment(qx, qy, 0.0, -pr * 1.25, 0.0, -pr * 0.08) - 0.006 * sym_scale, 0.004);
+                        let sym = (ring + stem).clamp(0.0, 1.0) * sym_alpha;
+                        fr += 235.0 * sym;
+                        fg += 242.0 * sym;
+                        fb += 250.0 * sym;
+                    }
+
+                    let _ = inv_aspect;
+                    let o = x * 4;
+                    row[o] = (fr * end_fade).clamp(0.0, 255.0) as u8;
+                    row[o + 1] = (fg * end_fade).clamp(0.0, 255.0) as u8;
+                    row[o + 2] = (fb * end_fade).clamp(0.0, 255.0) as u8;
+                    row[o + 3] = 255;
+                }
+            });
+    }
+
+    fn render_retro_arcade(&mut self, t: f32) {
+        if t >= 0.99 {
+            self.clear_black();
+            return;
+        }
+        let bw = self.bw;
+        let bh = self.bh;
+        let aspect = self.aspect;
+        let src_rgb = &self.src_rgb;
+        let horizon_y = 0.04f32;
+        let end_fade = 1.0 - ((t - 0.90) / 0.09).max(0.0).powf(1.4);
+        let scene_fade = 1.0 - ((t - 0.76) / 0.14).clamp(0.0, 1.0);
+        let sun_in = ((t - 0.10) / 0.24).clamp(0.0, 1.0);
+        let ct = (t / 0.78).clamp(0.0, 1.0);
+        let card_scale = (1.0 - ct).max(0.001).powf(1.35);
+        let card_cy = horizon_y * ct.powf(1.2);
+        let card_bx = 0.495 * aspect * card_scale;
+        let card_by = 0.495 * card_scale;
+        let card_r = (0.025 + 0.070 * (ct / 0.30).clamp(0.0, 1.0)).min(card_bx.min(card_by));
+
+        self.out_rgba
+            .par_chunks_mut(bw * 4)
+            .enumerate()
+            .for_each(|(y, row)| {
+                let v = y as f32 / bh as f32;
+                let qy = v - 0.5;
+                for x in 0..bw {
+                    let u = x as f32 / bw as f32;
+                    let qx = (u - 0.5) * aspect;
+                    let sky_t = ((horizon_y - qy) / 0.55).clamp(0.0, 1.0);
+                    let mut fr = 28.0 * (1.0 - sky_t) + 6.0 * sky_t;
+                    let mut fg = 8.0 * (1.0 - sky_t) + 5.0 * sky_t;
+                    let mut fb = 36.0 * (1.0 - sky_t) + 18.0 * sky_t;
+
+                    // Sliced geometric vector sun
+                    if qy < horizon_y + 0.002 && sun_in > 0.01 {
+                        let sun_r = 0.215 * (0.85 + 0.15 * sun_in);
+                        let sy = horizon_y - 0.045;
+                        let sd = (qx * qx + (qy - sy) * (qy - sy)).sqrt() - sun_r;
+                        let mask = aa_fill(sd, 0.006);
+                        if mask > 0.001 {
+                            let sv = ((qy - (sy - sun_r)) / (2.0 * sun_r)).clamp(0.0, 1.0);
+                            let stripe = if sv > 0.42 {
+                                let band = ((sv - 0.42) * 12.0).fract();
+                                let cut = 0.10 + 0.38 * ((sv - 0.42) / 0.58);
+                                ((band - cut) / 0.06).clamp(0.0, 1.0)
+                            } else {
+                                1.0
+                            };
+                            let m = mask * stripe * sun_in * scene_fade;
+                            let sp = sv.powf(1.15);
+                            fr = fr * (1.0 - m) + (255.0 * (1.0 - sp) + 250.0 * sp) * m;
+                            fg = fg * (1.0 - m) + (199.0 * (1.0 - sp) + 71.0 * sp) * m;
+                            fb = fb * (1.0 - m) + (51.0 * (1.0 - sp) + 158.0 * sp) * m;
+                        }
+                    }
+
+                    // 3D perspective vector grid
+                    if qy >= horizon_y {
+                        let dy = (qy - horizon_y).max(0.006);
+                        let z = 0.24 / dy;
+                        let gx = (qx * z * 1.45).fract().abs();
+                        let gz = (z + t * 9.5).fract().abs();
+                        let lx = (gx - 0.5).abs();
+                        let lz = (gz - 0.5).abs();
+                        let hit = (lx > 0.46 || lz > 0.45) as i32 as f32;
+                        let gfade = ((t - 0.05) / 0.23).clamp(0.0, 1.0) * scene_fade;
+                        fr = fr * (1.0 - gfade) + 5.0 * gfade;
+                        fg = fg * (1.0 - gfade) + 3.0 * gfade;
+                        fb = fb * (1.0 - gfade) + 12.0 * gfade;
+                        if hit > 0.5 {
+                            let mix_c = ((dy - 0.04) / 0.31).clamp(0.0, 1.0);
+                            fr += (250.0 * (1.0 - mix_c) + 26.0 * mix_c) * gfade * 0.9;
+                            fg += (71.0 * (1.0 - mix_c) + 224.0 * mix_c) * gfade * 0.9;
+                            fb += (158.0 * (1.0 - mix_c) + 245.0 * mix_c) * gfade * 0.9;
+                        }
+                    }
+
+                    let hor_l = aa_stroke(qy - horizon_y, 0.003, 0.003) * ((t - 0.06) / 0.20).clamp(0.0, 1.0) * scene_fade;
+                    fr += 26.0 * hor_l;
+                    fg += 224.0 * hor_l;
+                    fb += 245.0 * hor_l;
+
+                    // Receding rounded arcade monitor card
+                    if t < 0.78 {
+                        let cpx = qx;
+                        let cpy = qy - card_cy;
+                        let c_sd = sd_rounded_box(cpx, cpy, card_bx, card_by, card_r);
+                        let c_mask = aa_fill(c_sd, 0.007);
+                        if c_mask > 0.001 {
+                            let du = (cpx / (aspect * card_scale).max(0.01) + 0.5).clamp(0.0, 1.0);
+                            let dv = (cpy / card_scale.max(0.01) + 0.5).clamp(0.0, 1.0);
+                            let s = src_rgb[(dv * (bh - 1) as f32) as usize * bw + (du * (bw - 1) as f32) as usize];
+                            let scan = if y % 3 == 0 { 0.84 } else { 1.0 };
+                            let dim = 1.0 - 0.3 * ct;
+                            fr = fr * (1.0 - c_mask) + s[0] * scan * dim * c_mask;
+                            fg = fg * (1.0 - c_mask) + s[1] * scan * dim * c_mask;
+                            fb = fb * (1.0 - c_mask) + s[2] * scan * dim * c_mask;
+                        }
+                        let rim = aa_stroke(c_sd, 0.004, 0.004);
+                        fr += 26.0 * rim;
+                        fg += 224.0 * rim;
+                        fb += 245.0 * rim;
+                    } else {
+                        let u3 = ((t - 0.76) / 0.23).clamp(0.0, 1.0);
+                        let hw = (0.49 * aspect * (1.0 - u3.powf(1.35))).max(0.004);
+                        let seg_sd = sd_segment(qx, qy, -hw, horizon_y, hw, horizon_y);
+                        let beam = aa_fill(seg_sd - 0.007, 0.005);
+                        let fade = 1.0 - ((u3 - 0.65) / 0.35).max(0.0).powf(1.6);
+                        fr += 240.0 * beam * fade;
+                        fg += 250.0 * beam * fade;
+                        fb += 255.0 * beam * fade;
+                    }
+
+                    let o = x * 4;
+                    row[o] = (fr * end_fade).clamp(0.0, 255.0) as u8;
+                    row[o + 1] = (fg * end_fade).clamp(0.0, 255.0) as u8;
+                    row[o + 2] = (fb * end_fade).clamp(0.0, 255.0) as u8;
+                    row[o + 3] = 255;
+                }
+            });
+    }
+
+    fn render_retro_scope(&mut self, t: f32) {
+        if t >= 0.99 {
+            self.clear_black();
+            return;
+        }
+        let bw = self.bw;
+        let bh = self.bh;
+        let aspect = self.aspect;
+        let src_rgb = &self.src_rgb;
+        let bezel_t = (t / 0.30).clamp(0.0, 1.0);
+        let bezel_e = 1.0 - (1.0 - bezel_t).powi(3);
+        let box_bx = 0.46 * aspect * (1.08 + (0.96 - 1.08) * bezel_e);
+        let box_by = 0.45 * (1.08 + (0.94 - 1.08) * bezel_e);
+        let box_r = 0.03 + (0.088 - 0.03) * bezel_e;
+        let scene_fade = 1.0 - ((t - 0.76) / 0.16).clamp(0.0, 1.0);
+        let fold_t = ((t - 0.04) / 0.44).clamp(0.0, 1.0);
+        let wave_in = ((t - 0.24) / 0.16).clamp(0.0, 1.0);
+        let collapse_x = ((t - 0.78) / 0.205).clamp(0.0, 1.0);
+        let span_half = (box_bx * 0.92 * (1.0 - collapse_x.powf(1.45))).max(0.004);
+        let damp = (1.0 - ((t - 0.34) / 0.48).clamp(0.0, 1.0)).powf(1.5);
+        let phase = t * 22.0;
+        let end_fade = 1.0 - ((t - 0.90) / 0.09).max(0.0).powf(1.45);
+
+        self.out_rgba
+            .par_chunks_mut(bw * 4)
+            .enumerate()
+            .for_each(|(y, row)| {
+                let v = y as f32 / bh as f32;
+                let qy = v - 0.5;
+                for x in 0..bw {
+                    let u = x as f32 / bw as f32;
+                    let qx = (u - 0.5) * aspect;
+                    let b_sd = sd_rounded_box(qx, qy, box_bx, box_by, box_r);
+                    let in_s = aa_fill(b_sd, 0.006);
+                    let (mut fr, mut fg, mut fb) = (0.0f32, 0.0f32, 0.0f32);
+
+                    if in_s > 0.001 {
+                        fr = 2.5;
+                        fg = 6.0;
+                        fb = 4.5;
+
+                        // Calibration graticule grid
+                        let gx = ((qx / 0.14) + 0.5).fract().abs();
+                        let gy = ((qy / 0.14) + 0.5).fract().abs();
+                        let gl = ((gx - 0.5).abs() < 0.025 || (gy - 0.5).abs() < 0.025) as i32 as f32;
+                        let ax = (qx.abs() < 0.004 || qy.abs() < 0.004) as i32 as f32;
+                        let g_amp = (gl * 0.42 + ax * 0.65) * bezel_e * scene_fade;
+                        fr += 20.0 * g_amp;
+                        fg += 86.0 * g_amp;
+                        fb += 61.0 * g_amp;
+
+                        // Folding desktop
+                        if fold_t < 0.99 {
+                            let fold_y = (1.0 - fold_t.powf(1.55)).max(0.006);
+                            let d_sd = sd_rounded_box(
+                                qx,
+                                qy,
+                                box_bx * 0.96,
+                                box_by * fold_y * 0.96,
+                                box_r.min(box_by * fold_y * 0.96),
+                            );
+                            let d_m = aa_fill(d_sd, 0.006) * (1.0 - ((fold_t - 0.75) / 0.25).clamp(0.0, 1.0));
+                            if d_m > 0.001 {
+                                let dv = ((v - 0.5) / fold_y + 0.5).clamp(0.0, 1.0);
+                                let s = src_rgb[(dv * (bh - 1) as f32) as usize * bw + x];
+                                let luma = 0.299 * s[0] + 0.587 * s[1] + 0.114 * s[2];
+                                let pm = ((fold_t - 0.15) / 0.60).clamp(0.0, 1.0);
+                                fr = fr * (1.0 - d_m) + (s[0] * 0.75 * (1.0 - pm) + luma * 0.20 * pm) * d_m;
+                                fg = fg * (1.0 - d_m) + (s[1] * 0.75 * (1.0 - pm) + luma * 1.15 * pm) * d_m;
+                                fb = fb * (1.0 - d_m) + (s[2] * 0.75 * (1.0 - pm) + luma * 0.75 * pm) * d_m;
+                            }
+                        }
+
+                        // Harmonic oscilloscope waveform
+                        if wave_in > 0.01 {
+                            let nx = qx / (box_bx * 0.92).max(0.001);
+                            let env_x = ((1.0 - nx.abs()) / 0.42).clamp(0.0, 1.0);
+                            let amp = 0.21 * damp * env_x * wave_in;
+                            let wy = amp * ((qx * 24.0 - phase).sin() + 0.32 * (qx * 52.0 + phase * 1.6).sin());
+                            let slope = amp * (24.0 * (qx * 24.0 - phase).cos() + 0.32 * 52.0 * (qx * 52.0 + phase * 1.6).cos());
+                            let d_wave = (qy - wy).abs() / (1.0 + slope * slope).sqrt();
+                            let in_sp = aa_fill(qx.abs() - span_half, 0.006);
+                            let trace = aa_fill(d_wave - 0.0055, 0.004) * in_sp;
+                            let halo = (-((d_wave / 0.016).powi(2))).exp() * in_sp;
+                            fr += 199.0 * trace + 46.0 * halo * 0.72;
+                            fg += 255.0 * trace + 245.0 * halo * 0.72;
+                            fb += 229.0 * trace + 158.0 * halo * 0.72;
+                        }
+                    }
+
+                    let rim_fade = 1.0 - ((t - 0.84) / 0.12).clamp(0.0, 1.0);
+                    let rim = aa_stroke(b_sd, 0.004, 0.004) * rim_fade;
+                    fr = fr * in_s + 46.0 * rim * 0.72;
+                    fg = fg * in_s + 245.0 * rim * 0.72;
+                    fb = fb * in_s + 158.0 * rim * 0.72;
+
+                    let o = x * 4;
+                    row[o] = (fr * end_fade).clamp(0.0, 255.0) as u8;
+                    row[o + 1] = (fg * end_fade).clamp(0.0, 255.0) as u8;
+                    row[o + 2] = (fb * end_fade).clamp(0.0, 255.0) as u8;
+                    row[o + 3] = 255;
+                }
+            });
+    }
+
     fn render_systemd_preview(&mut self, t: f32) {
         if t >= 0.99 {
             self.clear_black();
@@ -614,29 +1014,47 @@ impl CpuEffectRenderer {
         }
         let bw = self.bw;
         let bh = self.bh;
+        let aspect = self.aspect;
         let lines = ((t / 0.86).min(1.0) * 18.0) as usize + 1;
-        let fade = 1.0 - ((t - 0.90) / 0.10).max(0.0);
+        let fade = 1.0 - ((t - 0.90) / 0.09).max(0.0);
         let row_h = (bh / 22).max(6);
 
         self.out_rgba
             .par_chunks_mut(bw * 4)
             .enumerate()
             .for_each(|(y, row)| {
+                let v = y as f32 / bh as f32;
                 let line_idx = y / row_h;
                 let inside_bar = (y % row_h) > 1 && (y % row_h) + 2 < row_h;
                 let active_line = line_idx < lines && inside_bar;
                 for x in 0..bw {
+                    let u = x as f32 / bw as f32;
+                    let f_sd = sd_rounded_box(
+                        (u - 0.5) * aspect,
+                        v - 0.5,
+                        0.46 * aspect,
+                        0.45,
+                        0.05,
+                    );
+                    let in_frame = aa_fill(f_sd, 0.006);
+                    let rim = aa_stroke(f_sd, 0.003, 0.003) * 0.4;
                     let o = x * 4;
-                    let (r, g, b) = if active_line && (16..42).contains(&x) {
-                        (34.0, 197.0, 94.0) // [ OK ] badge
-                    } else if active_line && x >= 52 && x < bw / 2 + (line_idx * 17) % (bw / 3) {
+                    let (r, g, b) = if in_frame < 0.05 {
+                        (3.0 + 70.0 * rim, 4.0 + 95.0 * rim, 6.0 + 130.0 * rim)
+                    } else if active_line && (28..58).contains(&x) && line_idx >= 1 {
+                        (34.0, 197.0, 94.0) // [ OK ] capsule
+                    } else if active_line
+                        && line_idx >= 1
+                        && x >= 68
+                        && x < bw / 2 + (line_idx * 17) % (bw / 3)
+                    {
                         (210.0, 218.0, 226.0) // text line
                     } else {
-                        (4.0, 6.0, 8.0)
+                        (8.0 + 70.0 * rim, 10.0 + 95.0 * rim, 15.0 + 130.0 * rim)
                     };
-                    row[o] = (r * fade) as u8;
-                    row[o + 1] = (g * fade) as u8;
-                    row[o + 2] = (b * fade) as u8;
+                    row[o] = (r * fade).clamp(0.0, 255.0) as u8;
+                    row[o + 1] = (g * fade).clamp(0.0, 255.0) as u8;
+                    row[o + 2] = (b * fade).clamp(0.0, 255.0) as u8;
                     row[o + 3] = 255;
                 }
             });

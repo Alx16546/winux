@@ -1,7 +1,8 @@
 use crate::config::ShutdownFxConfig;
 use crate::core::sound_fx::{
-    generate_black_hole_wav, generate_crt_wav, generate_glitch_wav, generate_supernova_wav,
-    play_wav_async, stop_sound,
+    generate_black_hole_wav, generate_crt_wav, generate_glitch_wav, generate_minimal_iris_wav,
+    generate_retro_arcade_wav, generate_retro_scope_wav, generate_supernova_wav, play_wav_async,
+    stop_sound,
 };
 use crate::core::system_stats::list_top_process_names;
 use crate::effects::capture::capture_desktop;
@@ -29,7 +30,7 @@ use eframe::egui_wgpu::{self, wgpu};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub enum OverlayOutcome {
     Finished(PowerAction),
@@ -41,6 +42,7 @@ pub enum OverlayPhase {
     Preparing,
     ArmedConfirm,
     Playing,
+    HoldingBlackout,
 }
 
 struct PreparedAssets {
@@ -81,6 +83,13 @@ pub struct ShutdownOverlayState {
     pub require_confirm: bool,
     pub accent_hex: String,
     pub theme_mode: ThemeMode,
+    backend: Arc<dyn PlatformBackend>,
+    blackout_ts: Option<Instant>,
+    blackout_frames: u32,
+    power_dispatched: bool,
+    power_action_failed: bool,
+    power_done_rx: Option<Receiver<bool>>,
+    power_finished_at: Option<Instant>,
     motion: MotionEngine,
     prep_rx: Option<Receiver<PreparedAssets>>,
 }
@@ -99,12 +108,13 @@ impl ShutdownOverlayState {
         let kind = AnimationKind::from_key(&fx.animation);
         let palette = BlackHolePalette::from_key(&fx.black_hole_palette);
         let fx_bg = fx.clone();
+        let backend_bg = Arc::clone(&backend);
         let (tx, rx) = mpsc::channel::<PreparedAssets>();
 
         let spawned = thread::Builder::new()
             .name("winux-fx-prepare".to_string())
             .spawn(move || {
-                let monitors = backend.get_monitors();
+                let monitors = backend_bg.get_monitors();
                 let primary = monitors
                     .iter()
                     .copied()
@@ -118,7 +128,7 @@ impl ShutdownOverlayState {
                     });
 
                 let origin_norm = if fx_bg.origin == "cursor" {
-                    if let Some((cx, cy)) = backend.get_cursor_pos() {
+                    if let Some((cx, cy)) = backend_bg.get_cursor_pos() {
                         [
                             ((cx - primary.x) as f32 / primary.width.max(1) as f32)
                                 .clamp(0.15, 0.85),
@@ -133,7 +143,7 @@ impl ShutdownOverlayState {
                 };
 
                 let desktop = Arc::new(capture_desktop(
-                    backend.as_ref(),
+                    backend_bg.as_ref(),
                     primary.width.max(640) as u32,
                     primary.height.max(360) as u32,
                 ));
@@ -166,6 +176,9 @@ impl ShutdownOverlayState {
                         AnimationKind::CrtTv => Some(generate_crt_wav(dur)),
                         AnimationKind::Supernova => Some(generate_supernova_wav(dur)),
                         AnimationKind::GlitchVortex => Some(generate_glitch_wav(dur)),
+                        AnimationKind::MinimalIris => Some(generate_minimal_iris_wav(dur)),
+                        AnimationKind::RetroArcade => Some(generate_retro_arcade_wav(dur)),
+                        AnimationKind::RetroScope => Some(generate_retro_scope_wav(dur)),
                         _ => None,
                     }
                 } else {
@@ -224,6 +237,13 @@ impl ShutdownOverlayState {
             require_confirm,
             accent_hex,
             theme_mode,
+            backend,
+            blackout_ts: None,
+            blackout_frames: 0,
+            power_dispatched: false,
+            power_action_failed: false,
+            power_done_rx: None,
+            power_finished_at: None,
             motion: MotionEngine::new(),
             prep_rx: Some(rx),
         }
@@ -324,7 +344,108 @@ impl ShutdownOverlayState {
     pub fn cancel_and_cleanup(&mut self) {
         self.prep_rx = None;
         self.prepared_wav = None;
+        self.power_done_rx = None;
         stop_sound();
+    }
+
+    pub fn is_holding_blackout(&self) -> bool {
+        self.phase == OverlayPhase::HoldingBlackout
+    }
+
+    pub fn was_power_dispatched(&self) -> bool {
+        self.power_dispatched
+    }
+
+    pub fn is_power_shutdown_active(&self) -> bool {
+        self.phase == OverlayPhase::HoldingBlackout
+            && matches!(
+                self.action,
+                PowerAction::Shutdown | PowerAction::Restart | PowerAction::Logout
+            )
+    }
+
+    pub fn enter_blackout(&mut self) {
+        self.phase = OverlayPhase::HoldingBlackout;
+        self.progress = 1.0;
+        self.blackout_ts = Some(Instant::now());
+        self.blackout_frames = 0;
+        self.power_dispatched = false;
+        self.power_action_failed = false;
+        self.power_done_rx = None;
+        self.power_finished_at = None;
+    }
+
+    /// Advances the continuous pure-black hold after the animation finishes.
+    /// Returns `true` strictly when it is safe to dismiss the blackout overlay.
+    pub fn tick_blackout(&mut self, escape_pressed: bool) -> bool {
+        self.blackout_frames = self.blackout_frames.saturating_add(1);
+        let elapsed = self
+            .blackout_ts
+            .map(|t| t.elapsed().as_secs_f32())
+            .unwrap_or(0.0);
+
+        if self.action == PowerAction::Preview {
+            return elapsed >= 0.15;
+        }
+
+        // Wait until at least 2 pure-black frames have been presented before spawning OS power command.
+        if self.blackout_frames >= 2 && !self.power_dispatched {
+            self.power_dispatched = true;
+            let backend = Arc::clone(&self.backend);
+            let act = self.action;
+            let (tx, rx) = mpsc::channel::<bool>();
+            let spawned = thread::Builder::new()
+                .name("winux-power-exec".to_string())
+                .spawn(move || {
+                    let ok = backend.execute_power_action(act);
+                    let _ = tx.send(ok);
+                });
+            if spawned.is_ok() {
+                self.power_done_rx = Some(rx);
+            } else {
+                let ok = self.backend.execute_power_action(act);
+                self.power_finished_at = Some(Instant::now());
+                self.power_action_failed = !ok;
+            }
+        }
+
+        if let Some(rx) = self.power_done_rx.as_ref() {
+            match rx.try_recv() {
+                Ok(ok) => {
+                    self.power_done_rx = None;
+                    self.power_finished_at = Some(Instant::now());
+                    self.power_action_failed = !ok;
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.power_done_rx = None;
+                    self.power_finished_at = Some(Instant::now());
+                }
+            }
+        }
+
+        if !self.backend.is_windows() {
+            return self.power_dispatched && self.power_done_rx.is_none() && elapsed >= 0.45;
+        }
+
+        if self.power_action_failed && elapsed >= 0.8 {
+            return true;
+        }
+
+        match self.action {
+            PowerAction::Shutdown | PowerAction::Restart | PowerAction::Logout => {
+                // Keep screen continuously black until Windows terminates Winux during power-off.
+                // Only release after emergency timeout (blocked shutdown) or delayed manual ESC.
+                elapsed >= 45.0 || (escape_pressed && elapsed >= 5.0)
+            }
+            PowerAction::Lock => self.power_dispatched && elapsed >= 1.2,
+            PowerAction::Sleep => {
+                self.power_finished_at
+                    .is_some_and(|t| t.elapsed().as_secs_f32() >= 0.25)
+                    || (escape_pressed && elapsed >= 5.0)
+            }
+            PowerAction::Preview => elapsed >= 0.15,
+        }
     }
 }
 
@@ -481,6 +602,10 @@ pub fn show_shutdown_overlay(
     let elapsed = match overlay.phase {
         OverlayPhase::Playing => now.duration_since(overlay.start_ts).as_secs_f32(),
         OverlayPhase::ArmedConfirm => now.duration_since(overlay.armed_ts).as_secs_f32(),
+        OverlayPhase::HoldingBlackout => overlay
+            .blackout_ts
+            .map(|t| now.duration_since(t).as_secs_f32())
+            .unwrap_or(0.0),
         OverlayPhase::Preparing => 0.0,
     };
     let dur = overlay.fx.duration_seconds.max(0.5);
@@ -494,10 +619,17 @@ pub fn show_shutdown_overlay(
         } else {
             (0.045 + 0.014 * (elapsed * 2.2).sin()).clamp(0.025, 0.08)
         };
+    } else if overlay.phase == OverlayPhase::HoldingBlackout {
+        overlay.progress = 1.0;
     }
 
-    // Request continuous repaint for silky 60–240+ FPS animation and poised breathing pulse
-    ctx.request_repaint();
+    if overlay.phase == OverlayPhase::HoldingBlackout {
+        // Gentle repaint keeps Win32 message queue responsive to WM_QUERYENDSESSION / WM_ENDSESSION.
+        ctx.request_repaint_after(Duration::from_millis(33));
+    } else {
+        // Request continuous repaint for silky 60–240+ FPS animation and poised breathing pulse
+        ctx.request_repaint();
+    }
 
     let ppp = ctx.pixels_per_point().max(1.0);
 
@@ -540,9 +672,21 @@ pub fn show_shutdown_overlay(
 
     let mut cancelled = false;
     let mut confirmed_now = false;
+    let mut blackout_escape = false;
     let mut next_action: Option<PowerAction> = None;
 
     ctx.show_viewport_immediate(viewport_id(), primary_builder, |ui, _class| {
+        if overlay.phase == OverlayPhase::HoldingBlackout {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::None);
+            if ui.input(|i| i.key_pressed(Key::Escape)) {
+                blackout_escape = true;
+            }
+            egui::CentralPanel::default()
+                .frame(Frame::new().fill(Color32::BLACK))
+                .show(ui, |_ui| {});
+            return;
+        }
+
         if overlay.phase == OverlayPhase::ArmedConfirm {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Default);
             if ui.input(|i| i.key_pressed(Key::Escape)) {
@@ -768,7 +912,7 @@ pub fn show_shutdown_overlay(
                                                 fill,
                                                 border,
                                                 border_width: 1.0,
-                                                radius: 10,
+                                                radius: 14,
                                                 specular_alpha: if selected { 175 } else { 110 },
                                                 glow_color: if selected { Some(col) } else { None },
                                                 glow_alpha: if selected { 26 } else { 0 },
@@ -843,7 +987,7 @@ pub fn show_shutdown_overlay(
                                     fill: multiply_alpha(pal.modal_fill, ent),
                                     border: multiply_alpha(pal.border_hover, ent),
                                     border_width: 1.0,
-                                    radius: 20,
+                                    radius: 22,
                                     specular_alpha: (215.0 * ent).round() as u8,
                                     glow_color: Some(act_col),
                                     glow_alpha: (28.0 * ent).round() as u8,
@@ -859,7 +1003,7 @@ pub fn show_shutdown_overlay(
                     return;
                 }
 
-                // Live FPS & ms/frame HUD badge
+                // Live FPS & ms/frame HUD capsule badge
                 if overlay.fx.show_fps {
                     let engine_label = if overlay.kind == AnimationKind::SystemdLinux {
                         "TTY Nativo"
@@ -873,31 +1017,31 @@ pub fn show_shutdown_overlay(
                         overlay.fps_smoothed, overlay.frame_ms_smoothed, engine_label
                     );
                     let badge_rect = Rect::from_min_size(
-                        egui::pos2(rect.right() - 238.0, rect.top() + 18.0),
-                        Vec2::new(220.0, 30.0),
+                        egui::pos2(rect.right() - 242.0, rect.top() + 18.0),
+                        Vec2::new(224.0, 30.0),
                     );
                     let painter = ui.painter();
                     painter.rect_filled(
                         badge_rect,
-                        CornerRadius::same(10),
-                        Color32::from_rgba_unmultiplied(10, 14, 24, 200),
+                        CornerRadius::same(15),
+                        Color32::from_rgba_unmultiplied(10, 14, 24, 208),
                     );
                     painter.rect_stroke(
                         badge_rect,
-                        CornerRadius::same(10),
-                        Stroke::new(1.0, Color32::from_rgba_unmultiplied(0, 212, 255, 160)),
+                        CornerRadius::same(15),
+                        Stroke::new(1.0, Color32::from_rgba_unmultiplied(103, 232, 249, 145)),
                         egui::StrokeKind::Inside,
                     );
                     painter.text(
                         badge_rect.center(),
                         Align2::CENTER_CENTER,
                         badge_text,
-                        FontId::monospace(11.5),
+                        FontId::monospace(11.4),
                         Color32::from_rgb(0x67, 0xe8, 0xf9),
                     );
                 }
 
-                // Subtle bottom cancel hint during preview or grace window
+                // Subtle rounded glass bottom cancel hint pill during preview or grace window
                 if overlay.progress < 0.88
                     && (overlay.action == PowerAction::Preview || elapsed <= 1.2)
                 {
@@ -912,12 +1056,35 @@ pub fn show_shutdown_overlay(
                             overlay.action.spanish_label()
                         )
                     };
-                    ui.painter().text(
-                        egui::pos2(rect.center().x, rect.bottom() - 26.0),
-                        Align2::CENTER_CENTER,
+                    let painter = ui.painter();
+                    let galley = painter.layout_no_wrap(
                         hint,
-                        FontId::proportional(13.0),
-                        Color32::from_rgba_unmultiplied(241, 245, 249, 185),
+                        FontId::proportional(12.6),
+                        Color32::from_rgba_unmultiplied(241, 245, 249, 224),
+                    );
+                    let pill_w = (galley.size().x + 32.0).min(rect.width() - 32.0);
+                    let pill_rect = Rect::from_center_size(
+                        egui::pos2(rect.center().x, rect.bottom() - 30.0),
+                        Vec2::new(pill_w, 30.0),
+                    );
+                    painter.rect_filled(
+                        pill_rect,
+                        CornerRadius::same(15),
+                        Color32::from_rgba_unmultiplied(12, 15, 24, 184),
+                    );
+                    painter.rect_stroke(
+                        pill_rect,
+                        CornerRadius::same(15),
+                        Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 42)),
+                        egui::StrokeKind::Inside,
+                    );
+                    painter.galley(
+                        egui::pos2(
+                            pill_rect.center().x - galley.size().x * 0.5,
+                            pill_rect.center().y - galley.size().y * 0.5,
+                        ),
+                        galley,
+                        Color32::from_rgba_unmultiplied(241, 245, 249, 224),
                     );
                 }
             });
@@ -935,6 +1102,12 @@ pub fn show_shutdown_overlay(
         return None;
     }
     if overlay.phase == OverlayPhase::Playing && overlay.progress >= 1.0 && !overlay.completed {
+        overlay.enter_blackout();
+        return None;
+    }
+    if overlay.phase == OverlayPhase::HoldingBlackout && !overlay.completed
+        && overlay.tick_blackout(blackout_escape)
+    {
         overlay.completed = true;
         return Some(OverlayOutcome::Finished(overlay.action));
     }
@@ -943,76 +1116,180 @@ pub fn show_shutdown_overlay(
 
 fn paint_systemd_tty(ui: &egui::Ui, rect: Rect, lines: &[SystemdLine], progress: f32) {
     let p = ui.painter();
-    p.rect_filled(rect, CornerRadius::ZERO, Color32::from_rgb(4, 6, 8));
-    if progress >= 0.99 {
+    p.rect_filled(rect, CornerRadius::ZERO, Color32::from_rgb(3, 4, 6));
+    if progress >= 0.985 {
         p.rect_filled(rect, CornerRadius::ZERO, Color32::BLACK);
         return;
     }
 
-    let font_sz = (rect.height() / 44.0).clamp(13.0, 18.0);
-    let line_h = font_sz + 8.0;
-    let margin_x = 32.0;
-    let margin_y = 32.0;
+    let pad_x = (rect.width() * 0.045).clamp(20.0, 56.0);
+    let pad_y = (rect.height() * 0.055).clamp(20.0, 48.0);
+    let frame_rect = rect.shrink2(Vec2::new(pad_x, pad_y));
+    p.rect_filled(
+        frame_rect,
+        CornerRadius::same(18),
+        Color32::from_rgb(8, 11, 16),
+    );
+    p.rect_stroke(
+        frame_rect,
+        CornerRadius::same(18),
+        Stroke::new(1.0, Color32::from_rgba_unmultiplied(148, 163, 184, 52)),
+        egui::StrokeKind::Inside,
+    );
+
+    // Top status strip with rounded TTY pill + progress bar
+    let header_h = 36.0;
+    let header_rect = Rect::from_min_size(
+        frame_rect.left_top(),
+        Vec2::new(frame_rect.width(), header_h),
+    );
+    p.line_segment(
+        [
+            egui::pos2(header_rect.left() + 14.0, header_rect.bottom()),
+            egui::pos2(header_rect.right() - 14.0, header_rect.bottom()),
+        ],
+        Stroke::new(1.0, Color32::from_rgba_unmultiplied(148, 163, 184, 34)),
+    );
+    let tty_pill = Rect::from_min_size(
+        egui::pos2(header_rect.left() + 16.0, header_rect.center().y - 10.0),
+        Vec2::new(124.0, 20.0),
+    );
+    p.rect_filled(
+        tty_pill,
+        CornerRadius::same(10),
+        Color32::from_rgba_unmultiplied(34, 197, 94, 30),
+    );
+    p.rect_stroke(
+        tty_pill,
+        CornerRadius::same(10),
+        Stroke::new(1.0, Color32::from_rgba_unmultiplied(34, 197, 94, 105)),
+        egui::StrokeKind::Inside,
+    );
+    p.circle_filled(
+        egui::pos2(tty_pill.left() + 10.0, tty_pill.center().y),
+        3.0,
+        Color32::from_rgb(0x22, 0xc5, 0x5e),
+    );
+    p.text(
+        egui::pos2(tty_pill.left() + 19.0, tty_pill.center().y),
+        Align2::LEFT_CENTER,
+        "TTY1 • systemd",
+        FontId::monospace(10.2),
+        Color32::from_rgb(0x86, 0xef, 0xac),
+    );
+
+    let prog_w = (frame_rect.width() * 0.24).clamp(90.0, 210.0);
+    let prog_track = Rect::from_min_size(
+        egui::pos2(header_rect.right() - prog_w - 18.0, header_rect.center().y - 3.5),
+        Vec2::new(prog_w, 7.0),
+    );
+    p.rect_filled(
+        prog_track,
+        CornerRadius::same(4),
+        Color32::from_rgba_unmultiplied(255, 255, 255, 20),
+    );
+    let prog_fill_w = (prog_track.width() * (progress / 0.90).clamp(0.0, 1.0)).max(6.0);
+    p.rect_filled(
+        Rect::from_min_size(prog_track.min, Vec2::new(prog_fill_w, prog_track.height())),
+        CornerRadius::same(4),
+        Color32::from_rgb(0x22, 0xc5, 0x5e),
+    );
+
+    let font_sz = (frame_rect.height() / 38.0).clamp(12.5, 17.0);
+    let line_h = font_sz + 10.0;
+    let margin_x = 24.0;
+    let content_top = header_rect.bottom() + 16.0;
+    let content_h = (frame_rect.bottom() - content_top - 18.0).max(line_h * 4.0);
 
     let visible_frac = (progress / 0.86).min(1.0);
     let count = ((lines.len() as f32 * visible_frac) as usize)
         .max(1)
         .min(lines.len());
-    let max_rows = ((rect.height() - margin_y * 2.0) / line_h)
-        .floor()
-        .max(4.0) as usize;
+    let max_rows = (content_h / line_h).floor().max(4.0) as usize;
     let start_idx = count.saturating_sub(max_rows);
-    let mut y = rect.top() + margin_y;
+    let mut y = content_top;
     let font = FontId::monospace(font_sz);
+    let badge_font = FontId::monospace((font_sz * 0.78).max(9.5));
 
     for line in &lines[start_idx..count] {
-        let x = rect.left() + margin_x;
+        let x = frame_rect.left() + margin_x;
+        let row_cy = y + font_sz * 0.56;
         match line.tag {
             SystemdTag::Info => {
                 p.text(
-                    egui::pos2(x, y),
-                    Align2::LEFT_TOP,
+                    egui::pos2(x, row_cy),
+                    Align2::LEFT_CENTER,
                     &line.text,
                     font.clone(),
                     Color32::from_rgb(0x60, 0xa5, 0xfa),
                 );
             }
             SystemdTag::Ok => {
-                p.text(
-                    egui::pos2(x, y),
-                    Align2::LEFT_TOP,
-                    "[",
-                    font.clone(),
-                    Color32::from_rgb(0xd1, 0xd5, 0xdb),
+                let badge = Rect::from_min_size(
+                    egui::pos2(x, row_cy - (font_sz * 0.55)),
+                    Vec2::new(font_sz * 3.4, font_sz * 1.1),
+                );
+                p.rect_filled(
+                    badge,
+                    CornerRadius::same(6),
+                    Color32::from_rgba_unmultiplied(34, 197, 94, 34),
+                );
+                p.rect_stroke(
+                    badge,
+                    CornerRadius::same(6),
+                    Stroke::new(1.0, Color32::from_rgba_unmultiplied(34, 197, 94, 120)),
+                    egui::StrokeKind::Inside,
                 );
                 p.text(
-                    egui::pos2(x + font_sz * 0.95, y),
-                    Align2::LEFT_TOP,
-                    "  OK  ",
-                    font.clone(),
-                    Color32::from_rgb(0x22, 0xc5, 0x5e),
+                    badge.center(),
+                    Align2::CENTER_CENTER,
+                    "OK",
+                    badge_font.clone(),
+                    Color32::from_rgb(0x4a, 0xde, 0x80),
                 );
                 p.text(
-                    egui::pos2(x + font_sz * 4.8, y),
-                    Align2::LEFT_TOP,
-                    format!("] {}", line.text),
+                    egui::pos2(badge.right() + 12.0, row_cy),
+                    Align2::LEFT_CENTER,
+                    &line.text,
                     font.clone(),
-                    Color32::from_rgb(0xd1, 0xd5, 0xdb),
+                    Color32::from_rgb(0xd8, 0xe0, 0xea),
                 );
             }
             SystemdTag::Stop => {
+                let badge = Rect::from_min_size(
+                    egui::pos2(x, row_cy - (font_sz * 0.55)),
+                    Vec2::new(font_sz * 3.4, font_sz * 1.1),
+                );
+                p.rect_filled(
+                    badge,
+                    CornerRadius::same(6),
+                    Color32::from_rgba_unmultiplied(245, 158, 11, 34),
+                );
+                p.rect_stroke(
+                    badge,
+                    CornerRadius::same(6),
+                    Stroke::new(1.0, Color32::from_rgba_unmultiplied(245, 158, 11, 120)),
+                    egui::StrokeKind::Inside,
+                );
                 p.text(
-                    egui::pos2(x, y),
-                    Align2::LEFT_TOP,
-                    format!("         {}", line.text),
+                    badge.center(),
+                    Align2::CENTER_CENTER,
+                    "STOP",
+                    badge_font.clone(),
+                    Color32::from_rgb(0xfb, 0xbf, 0x24),
+                );
+                p.text(
+                    egui::pos2(badge.right() + 12.0, row_cy),
+                    Align2::LEFT_CENTER,
+                    &line.text,
                     font.clone(),
-                    Color32::from_rgb(0xf5, 0x9e, 0x0b),
+                    Color32::from_rgb(0xfd, 0xe6, 0x8a),
                 );
             }
             SystemdTag::Final => {
                 p.text(
-                    egui::pos2(x, y),
-                    Align2::LEFT_TOP,
+                    egui::pos2(x, row_cy),
+                    Align2::LEFT_CENTER,
                     &line.text,
                     font.clone(),
                     Color32::from_rgb(0xf8, 0xfa, 0xfc),
@@ -1022,17 +1299,17 @@ fn paint_systemd_tty(ui: &egui::Ui, rect: Rect, lines: &[SystemdLine], progress:
         y += line_h;
     }
 
-    // Blinking TTY block cursor
+    // Rounded blinking TTY cursor
     if ((progress * 14.0) as i32) % 2 == 0 && progress < 0.92 {
         let cur = Rect::from_min_size(
-            egui::pos2(rect.left() + margin_x, y + 2.0),
+            egui::pos2(frame_rect.left() + margin_x, y + 2.0),
             Vec2::new((font_sz * 0.58).max(8.0), font_sz),
         );
-        p.rect_filled(cur, CornerRadius::ZERO, Color32::from_rgb(0xe5, 0xe7, 0xeb));
+        p.rect_filled(cur, CornerRadius::same(3), Color32::from_rgb(0xe5, 0xe7, 0xeb));
     }
 
     if progress > 0.90 {
-        let alpha = (((progress - 0.90) / 0.10) * 255.0).clamp(0.0, 255.0) as u8;
+        let alpha = (((progress - 0.90) / 0.085) * 255.0).clamp(0.0, 255.0) as u8;
         p.rect_filled(
             rect,
             CornerRadius::ZERO,

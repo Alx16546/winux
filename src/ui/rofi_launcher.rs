@@ -8,10 +8,10 @@ use crate::ui::theme::{
     ThemePalette,
 };
 use crate::ui::widgets::{build_themed_glass_shapes, GlassSurfaceSpec};
-use eframe::egui::epaint::Shape;
+use eframe::egui::epaint::{RectShape, Shape};
 use eframe::egui::{
-    self, Color32, CornerRadius, Frame, Key, Margin, Rect, Sense, Vec2, ViewportBuilder,
-    ViewportCommand, ViewportId, WindowLevel,
+    self, Color32, CornerRadius, Frame, Key, Margin, Rect, Sense, Stroke, StrokeKind, Vec2,
+    ViewportBuilder, ViewportCommand, ViewportId, WindowLevel,
 };
 use std::process::Command;
 use std::time::Instant;
@@ -34,7 +34,10 @@ pub struct LauncherItem {
 
 pub const BUILTIN_COMMANDS: &[(&str, &str, &str)] = &[
     (":agujero", "Probar animación Agujero Negro", "preview:black_hole"),
-    (":supernova", "Probar animación Supernova Cósmica (v1.1)", "preview:supernova"),
+    (":supernova", "Probar animación Supernova Cósmica", "preview:supernova"),
+    (":iris", "Probar animación Iris Minimalista", "preview:minimal_iris"),
+    (":arcade", "Probar animación Retro Arcade Vector", "preview:retro_arcade"),
+    (":osciloscopio", "Probar animación Osciloscopio Vectorial", "preview:retro_scope"),
     (":systemd", "Probar apagado Systemd Linux", "preview:systemd_linux"),
     (":crt", "Probar apagado TV CRT Retro", "preview:crt_tv"),
     (":matrix", "Probar animación Matrix", "preview:matrix_dissolve"),
@@ -391,7 +394,7 @@ pub fn show_rofi(
                         fill: pal.control_fill,
                         border: pal.border,
                         border_width: 1.0,
-                        radius: (radius.saturating_sub(6)).max(6),
+                        radius: (radius.saturating_sub(5)).max(11),
                         specular_alpha: 90,
                         glow_color: None,
                         glow_alpha: 10,
@@ -496,11 +499,19 @@ pub fn show_rofi(
                             };
                             ui.painter().set(
                                 sel_slot,
-                                Shape::rect_filled(
+                                Shape::from(RectShape::new(
                                     glide_rect,
-                                    CornerRadius::same(8),
+                                    CornerRadius::same(12),
                                     sel_fill,
-                                ),
+                                    Stroke::new(
+                                        1.0,
+                                        with_alpha(
+                                            Color32::WHITE,
+                                            if light_rofi { 70 } else { 58 },
+                                        ),
+                                    ),
+                                    StrokeKind::Inside,
+                                )),
                             );
                         }
                     });

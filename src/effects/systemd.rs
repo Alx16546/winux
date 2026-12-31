@@ -14,7 +14,7 @@ pub struct SystemdLine {
 
 pub fn distro_header(distro: &str) -> &'static str {
     match distro {
-        "Winux OS" => "Winux OS 1.1 LTS (x86_64) — Native Rust GPU Engine",
+        "Winux OS" => "Winux OS 2.0 LTS (x86_64) — Native Rust GPU Engine",
         "Ubuntu 24.04" => "Ubuntu 24.04.1 LTS (GNU/Linux 6.8.0-generic x86_64)",
         "Fedora Workstation" => "Fedora Linux 41 (Workstation Edition) — shutdown target",
         "Debian GNU/Linux" => "Debian GNU/Linux 12 (bookworm) — halt sequence",

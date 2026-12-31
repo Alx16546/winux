@@ -3,7 +3,7 @@ fn generate_icon_rgba(size: u32) -> Vec<u8> {
     let mut buf = vec![0u8; (size * size * 4) as usize];
     let s = size as f32;
     let c = s * 0.5;
-    let rad = s * 0.28;
+    let rad = s * 0.30;
     let pad = (s * 0.04).max(1.5);
     let border_w = (s * 0.05).max(1.5);
 
@@ -185,13 +185,13 @@ fn main() {
         res.set("ProductName", "Winux");
         res.set(
             "FileDescription",
-            "Winux alpha 1.3.7 - Personalizacion nativa Flat Glass para Windows 10/11",
+            "Winux alpha 2.0.0 - Graficos vectoriales redondeados, 9 animaciones y apagado continuo",
         );
-        res.set("FileVersion", "1.3.7");
-        res.set("ProductVersion", "alpha 1.3.7");
+        res.set("FileVersion", "2.0.0");
+        res.set("ProductVersion", "alpha 2.0.0");
         res.set_manifest(
             r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0" xmlns:asmv3="urn:schemas-microsoft-com:asm.v3">
-  <assemblyIdentity version="1.3.7.0" processorArchitecture="*" name="Winux" type="win32"/>
+  <assemblyIdentity version="2.0.0.0" processorArchitecture="*" name="Winux" type="win32"/>
   <asmv3:application>
     <asmv3:windowsSettings>
       <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>

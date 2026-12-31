@@ -1,14 +1,16 @@
-use crate::effects::AnimationKind;
+use crate::effects::{AnimationKind, BlackHolePalette};
 use crate::platform::PowerAction;
+use crate::ui::anim_graphics::paint_animation_graphic;
 use crate::ui::icons::{paint_icon, Icon};
 use crate::ui::motion::{ease_out_expo, MotionEngine, SpringSpec};
 use crate::ui::theme::{
     hex_to_color32, lerp_color, multiply_alpha, with_alpha, ThemeMode,
 };
-use crate::ui::widgets::{paint_themed_glass_surface, GlassSurfaceSpec};
+use crate::ui::widgets::{build_themed_glass_shapes, paint_themed_glass_surface, GlassSurfaceSpec};
+use eframe::egui::epaint::Shape;
 use eframe::egui::{
-    self, Color32, Frame, Key, Rect, Sense, Vec2, ViewportBuilder, ViewportCommand, ViewportId,
-    WindowLevel,
+    self, Color32, Frame, Key, Margin, Rect, Sense, Vec2, ViewportBuilder, ViewportCommand,
+    ViewportId, WindowLevel,
 };
 use std::time::Instant;
 
@@ -217,7 +219,7 @@ pub fn show_power_menu(
                             fill,
                             border,
                             border_width: 1.0,
-                            radius: 14,
+                            radius: 18,
                             specular_alpha: ((95.0 + 35.0 * anim.hover) * ent.alpha).round() as u8,
                             glow_color: None,
                             glow_alpha: ((12.0 + 8.0 * anim.hover) * ent.alpha).round() as u8,
@@ -367,30 +369,68 @@ pub fn show_power_menu(
                     let current = AnimationKind::from_key(&state.selected_anim);
                     ui.scope(|ui| {
                         ui.set_opacity(foot_ent.alpha);
-                        let combo_total_w = avail_w.clamp(240.0, 330.0);
-                        let combo_box_w = (combo_total_w - 102.0).clamp(130.0, 224.0);
-                        let left_pad = ((ui.available_width() - combo_total_w) * 0.5).max(0.0);
-                        let foot_resp = ui.horizontal(|ui| {
+                        let cap_w = avail_w.clamp(280.0, 416.0);
+                        let combo_box_w = (cap_w - 196.0).clamp(120.0, 212.0);
+                        let left_pad = ((ui.available_width() - cap_w) * 0.5).max(0.0);
+                        ui.horizontal(|ui| {
                             ui.add_space(left_pad);
-                            ui.label(
-                                egui::RichText::new("Efecto visual:")
-                                    .size(13.0)
-                                    .color(pal.text_muted),
-                            );
-                            egui::ComboBox::from_id_salt("power_menu_anim_combo")
-                                .width(combo_box_w)
-                                .selected_text(current.spanish_name())
-                                .show_ui(ui, |ui| {
-                                    for kind in AnimationKind::ALL {
-                                        ui.selectable_value(
-                                            &mut state.selected_anim,
-                                            kind.as_key().to_string(),
-                                            kind.spanish_name(),
+                            let cap_slot = ui.painter().add(Shape::Noop);
+                            let cap_inner = Frame::NONE
+                                .inner_margin(Margin::symmetric(14, 8))
+                                .show(ui, |ui| {
+                                    ui.set_width((cap_w - 28.0).max(220.0));
+                                    ui.horizontal(|ui| {
+                                        let (mini_rect, _) = ui.allocate_exact_size(
+                                            Vec2::new(54.0, 32.0),
+                                            Sense::hover(),
                                         );
-                                    }
+                                        paint_animation_graphic(
+                                            ui.painter(),
+                                            current,
+                                            mini_rect,
+                                            hex_to_color32("#7c5cff"),
+                                            BlackHolePalette::Interstellar,
+                                            theme_mode,
+                                        );
+                                        ui.add_space(4.0);
+                                        ui.label(
+                                            egui::RichText::new("Efecto visual:")
+                                                .size(12.6)
+                                                .color(pal.text_muted),
+                                        );
+                                        egui::ComboBox::from_id_salt("power_menu_anim_combo")
+                                            .width(combo_box_w)
+                                            .selected_text(current.spanish_name())
+                                            .show_ui(ui, |ui| {
+                                                for kind in AnimationKind::ALL {
+                                                    ui.selectable_value(
+                                                        &mut state.selected_anim,
+                                                        kind.as_key().to_string(),
+                                                        kind.spanish_name(),
+                                                    );
+                                                }
+                                            });
+                                    });
                                 });
+                            let cap_rect = cap_inner.response.rect;
+                            let cap_shapes = build_themed_glass_shapes(
+                                cap_rect,
+                                GlassSurfaceSpec {
+                                    fill: multiply_alpha(pal.card_fill, foot_ent.alpha),
+                                    border: multiply_alpha(pal.border_hover, foot_ent.alpha),
+                                    border_width: 1.0,
+                                    radius: 14,
+                                    specular_alpha: (95.0 * foot_ent.alpha).round() as u8,
+                                    glow_color: None,
+                                    glow_alpha: (12.0 * foot_ent.alpha).round() as u8,
+                                    glow_blur: 6.0 * foot_ent.alpha,
+                                },
+                                theme_mode,
+                                state.motion.perf_tier(),
+                            );
+                            ui.painter().set(cap_slot, Shape::Vec(cap_shapes));
+                            interactive_rects.push(cap_rect);
                         });
-                        interactive_rects.push(foot_resp.response.rect);
 
                         ui.add_space(14.0);
                         ui.label(

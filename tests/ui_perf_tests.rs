@@ -116,7 +116,7 @@ fn control_center_all_pages_render_within_30fps_budget_and_settle() {
     apply_winux_theme(&ctx, &cfg.system.accent_color);
 
     let mut ui_state = ControlCenterUi::default();
-    ui_state.show_toast("Toast de prueba alpha 1.3.7");
+    ui_state.show_toast("Toast de prueba alpha 2.0.0");
     ui_state.confirm_restore_modal = false;
 
     let make_input = |time: f64| RawInput {
@@ -536,13 +536,13 @@ fn update_available_banner_and_system_card_render_within_budget_and_settle() {
     apply_winux_theme(&ctx, &cfg.system.accent_color);
     let mut ui_state = ControlCenterUi::default();
     ui_state.set_update_status(UpdateStatus::UpdateAvailable(ReleaseInfo {
-        tag_name: "v1.3.8".to_string(),
-        display_version: "alpha 1.3.8".to_string(),
-        release_name: "Winux alpha 1.3.8".to_string(),
-        html_url: "https://github.com/Alx16546/winux/releases/tag/v1.3.8".to_string(),
-        asset_name: Some("Winux-v1.3.8-Windows-x64.zip".to_string()),
+        tag_name: "v2.0.1".to_string(),
+        display_version: "alpha 2.0.1".to_string(),
+        release_name: "Winux alpha 2.0.1".to_string(),
+        html_url: "https://github.com/Alx16546/winux/releases/tag/v2.0.1".to_string(),
+        asset_name: Some("Winux-v2.0.1-Windows-x64.zip".to_string()),
         download_url: Some(
-            "https://github.com/Alx16546/winux/releases/download/v1.3.8/Winux-v1.3.8-Windows-x64.zip"
+            "https://github.com/Alx16546/winux/releases/download/v2.0.1/Winux-v2.0.1-Windows-x64.zip"
                 .to_string(),
         ),
         asset_size_bytes: Some(8_000_000),
@@ -601,5 +601,84 @@ fn update_available_banner_and_system_card_render_within_budget_and_settle() {
         !ui_state.motion().has_active_animations(),
         "UI with UpdateAvailable banner/card must settle to idle"
     );
+}
+
+#[test]
+fn all_animation_and_fetch_vector_graphics_render_within_bounds() {
+    use winux::effects::{AnimationKind, BlackHolePalette};
+    use winux::ui::anim_graphics::{paint_animation_graphic, paint_fetch_logo_graphic};
+    use winux::ui::theme::ThemeMode;
+
+    let ctx = egui::Context::default();
+    let accent = Color32::from_rgb(124, 92, 255);
+    let anim_rect = Rect::from_min_size(Pos2::new(16.0, 16.0), egui::vec2(160.0, 74.0));
+    let bounds = anim_rect.expand(3.0);
+
+    for theme in [ThemeMode::Dark, ThemeMode::Light] {
+        for &kind in AnimationKind::ALL {
+            let raw = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(240.0, 140.0))),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| {
+                paint_animation_graphic(
+                    ui.painter(),
+                    kind,
+                    anim_rect,
+                    accent,
+                    BlackHolePalette::Interstellar,
+                    theme,
+                );
+            });
+            out.textures_delta.clear();
+            let prims = ctx.tessellate(out.shapes, out.pixels_per_point);
+            assert!(
+                !prims.is_empty(),
+                "animation graphic {kind:?} ({theme:?}) emitted no primitives"
+            );
+            for clipped in &prims {
+                if let egui::epaint::Primitive::Mesh(mesh) = &clipped.primitive {
+                    for v in &mesh.vertices {
+                        assert!(v.pos.x.is_finite() && v.pos.y.is_finite());
+                        assert!(
+                            bounds.contains(v.pos),
+                            "animation graphic {kind:?} ({theme:?}) vertex {:?} escaped {bounds:?}",
+                            v.pos
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    let logo_rect = Rect::from_min_size(Pos2::new(20.0, 20.0), egui::vec2(78.0, 78.0));
+    let logo_bounds = logo_rect.expand(3.0);
+    for style in ["winux", "arch", "tux", "minimal"] {
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(160.0, 160.0))),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(raw, |ui| {
+            paint_fetch_logo_graphic(ui.painter(), style, logo_rect, accent);
+        });
+        out.textures_delta.clear();
+        let prims = ctx.tessellate(out.shapes, out.pixels_per_point);
+        assert!(
+            !prims.is_empty(),
+            "fetch logo graphic {style} emitted no primitives"
+        );
+        for clipped in &prims {
+            if let egui::epaint::Primitive::Mesh(mesh) = &clipped.primitive {
+                for v in &mesh.vertices {
+                    assert!(v.pos.x.is_finite() && v.pos.y.is_finite());
+                    assert!(
+                        logo_bounds.contains(v.pos),
+                        "fetch logo graphic {style} vertex {:?} escaped {logo_bounds:?}",
+                        v.pos
+                    );
+                }
+            }
+        }
+    }
 }
 

@@ -2,6 +2,7 @@ use crate::config::{cached_presets, WinuxConfig};
 use crate::core::hotkeys::parse_hotkey;
 use crate::core::updater::{UpdateStatus, CURRENT_DISPLAY_VERSION, GITHUB_RELEASES_WEB_URL};
 use crate::effects::{AnimationKind, BlackHolePalette};
+use crate::ui::anim_graphics::paint_animation_graphic;
 use crate::ui::icons::{paint_icon, Icon};
 use crate::ui::motion::{EntranceAnim, MotionEngine, SpringSpec};
 use crate::ui::theme::{
@@ -235,7 +236,7 @@ impl ControlCenterUi {
                             fill: with_alpha(accent, if is_light { 24 } else { 32 }),
                             border: with_alpha(accent, 96),
                             border_width: 1.0,
-                            radius: 9,
+                            radius: 12,
                             specular_alpha: 100,
                             glow_color: None,
                             glow_alpha: 0,
@@ -261,7 +262,7 @@ impl ControlCenterUi {
                                 .color(pal.text_primary),
                         );
                         ui.label(
-                            RichText::new("alpha 1.3.7")
+                            RichText::new(CURRENT_DISPLAY_VERSION)
                                 .size(10.2)
                                 .color(pal.text_muted),
                         );
@@ -301,7 +302,7 @@ impl ControlCenterUi {
                         if !active && anim.hover > 0.01 {
                             ui.painter().rect_filled(
                                 draw_rect,
-                                CornerRadius::same(9),
+                                CornerRadius::same(12),
                                 multiply_alpha(pal.hover_tint, anim.hover),
                             );
                         }
@@ -385,7 +386,7 @@ impl ControlCenterUi {
                             fill: pill_fill,
                             border: pal.border_hover,
                             border_width: 1.0,
-                            radius: 9,
+                            radius: 12,
                             specular_alpha: 95,
                             glow_color: None,
                             glow_alpha: 0,
@@ -431,7 +432,7 @@ impl ControlCenterUi {
                             fill: lerp_color(pal.control_fill, pal.control_hover, pill_anim.hover),
                             border: lerp_color(pal.border, pal.border_hover, pill_anim.hover),
                             border_width: 1.0,
-                            radius: 9,
+                            radius: 12,
                             specular_alpha: (80.0 + 30.0 * pill_anim.hover).round() as u8,
                             glow_color: None,
                             glow_alpha: 0,
@@ -598,7 +599,7 @@ impl ControlCenterUi {
                     fill: multiply_alpha(lerp_color(pal.card_fill, pal.card_hover, anim.hover), entrance.alpha),
                     border: multiply_alpha(lerp_color(pal.border, pal.border_hover, anim.hover), entrance.alpha),
                     border_width: 1.0,
-                    radius: 12,
+                    radius: 15,
                     specular_alpha: ((72.0 + 36.0 * anim.hover) * entrance.alpha).round() as u8,
                     glow_color: None,
                     glow_alpha: (10.0 * entrance.alpha).round() as u8,
@@ -800,7 +801,7 @@ impl ControlCenterUi {
                     fill: tint_glass(pal.card_active, banner_accent, if is_light { 0.08 } else { 0.11 }),
                     border: with_alpha(banner_accent, if is_light { 120 } else { 130 }),
                     border_width: 1.0,
-                    radius: 12,
+                    radius: 16,
                     specular_alpha: 95,
                     glow_color: None,
                     glow_alpha: 12,
@@ -929,7 +930,7 @@ impl ControlCenterUi {
                 fill: multiply_alpha(pal.card_active, e1.alpha),
                 border: multiply_alpha(pal.border_hover, e1.alpha),
                 border_width: 1.0,
-                radius: 14,
+                radius: 18,
                 specular_alpha: (110.0 * e1.alpha).round() as u8,
                 glow_color: None,
                 glow_alpha: (14.0 * e1.alpha).round() as u8,
@@ -1172,44 +1173,216 @@ impl ControlCenterUi {
         accent: Color32,
         actions: &mut ControlCenterActions,
     ) {
+        let theme = self.motion.theme_mode();
+        let pal = self.motion.palette();
+        let is_light = theme.is_light();
         let e0 = self.card_entrance(0);
         page_header(
             ui,
             "Efectos de energía",
-            "Configura la transición visual y el motor de renderizado para apagado, reinicio y vista previa.",
+            "Elige entre 9 animaciones vectoriales definidas y configura el motor y audio para apagado continuo.",
             e0,
         );
 
         let cur_anim = AnimationKind::from_key(&cfg.shutdown_fx.animation);
-        let e1 = self.card_entrance(1);
-        setting_card(
-            ui,
-            &mut self.motion,
-            "Animación principal",
-            "Efecto cinematográfico reproducido a pantalla completa.",
-            accent,
-            e1,
-            |ui, _| {
-                egui::ComboBox::from_id_salt("fx_anim")
-                    .width(210.0)
-                    .selected_text(cur_anim.spanish_name())
-                    .show_ui(ui, |ui| {
-                        for k in AnimationKind::ALL {
-                            if ui
-                                .selectable_value(
-                                    &mut cfg.shutdown_fx.animation,
-                                    k.as_key().to_string(),
-                                    k.spanish_name(),
-                                )
-                                .changed()
-                            {
-                                Self::mark_custom(cfg, actions);
-                            }
-                        }
-                    });
-            },
-        );
+        let cur_pal = BlackHolePalette::from_key(&cfg.shutdown_fx.black_hole_palette);
 
+        section_label(ui, "GALERÍA DE ANIMACIONES VECTORIALES (9 ESTILOS)");
+        let avail_w = ui.available_width().max(260.0);
+        let cols = if avail_w >= 620.0 { 3usize } else { 2usize };
+        let gap = 10.0f32;
+        let card_w = ((avail_w - gap * (cols - 1) as f32) / cols as f32).max(120.0);
+        let card_h = 128.0f32;
+        let total_items = AnimationKind::ALL.len();
+        let rows = total_items.div_ceil(cols);
+
+        for row in 0..rows {
+            let start = row * cols;
+            let end = (start + cols).min(total_items);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                for (col_off, &kind) in AnimationKind::ALL[start..end].iter().enumerate() {
+                    let idx = start + col_off;
+                    let selected = cur_anim == kind;
+                    let (card_rect, card_resp) =
+                        ui.allocate_exact_size(Vec2::new(card_w, card_h), Sense::click());
+
+                    let test_rect = Rect::from_min_size(
+                        egui::pos2(card_rect.right() - 68.0, card_rect.bottom() - 28.0),
+                        Vec2::new(58.0, 20.0),
+                    );
+                    let test_resp = ui.interact(
+                        test_rect,
+                        ui.make_persistent_id(("fx_gallery_test", idx)),
+                        Sense::click(),
+                    );
+                    let hovered = card_resp.hovered() || test_resp.hovered();
+                    let anim = self.motion.press_hover(
+                        ui.make_persistent_id(("fx_gallery_card", idx)),
+                        hovered,
+                        card_resp.is_pointer_button_down_on(),
+                        card_resp.clicked(),
+                    );
+                    let draw_rect = card_rect
+                        .translate(Vec2::new(0.0, -1.2 * anim.hover))
+                        .scale_from_center(anim.scale);
+
+                    if ui.is_rect_visible(draw_rect) {
+                        let base_fill = lerp_color(pal.card_fill, pal.card_hover, anim.hover);
+                        let fill = if selected {
+                            tint_glass(pal.card_active, accent, if is_light { 0.08 } else { 0.12 })
+                        } else {
+                            base_fill
+                        };
+                        let border = if selected {
+                            with_alpha(accent, if is_light { 195 } else { 205 })
+                        } else {
+                            lerp_color(pal.border, pal.border_hover, anim.hover)
+                        };
+                        paint_themed_glass_surface(
+                            ui.painter(),
+                            draw_rect,
+                            GlassSurfaceSpec {
+                                fill,
+                                border,
+                                border_width: if selected { 1.4 } else { 1.0 },
+                                radius: 16,
+                                specular_alpha: (82.0 + 36.0 * anim.hover.max(u8::from(selected) as f32))
+                                    .round() as u8,
+                                glow_color: if selected { Some(accent) } else { None },
+                                glow_alpha: if selected { 14 } else { 0 },
+                                glow_blur: if selected { 6.0 } else { 3.0 },
+                            },
+                            theme,
+                            self.motion.perf_tier(),
+                        );
+
+                        let p = ui.painter();
+                        let preview_rect = Rect::from_min_max(
+                            draw_rect.left_top() + Vec2::new(6.0, 6.0),
+                            egui::pos2(draw_rect.right() - 6.0, draw_rect.top() + 78.0),
+                        );
+                        paint_animation_graphic(p, kind, preview_rect, accent, cur_pal, theme);
+
+                        if selected {
+                            let badge_r = Rect::from_min_size(
+                                egui::pos2(preview_rect.right() - 24.0, preview_rect.top() + 8.0),
+                                Vec2::splat(16.0),
+                            );
+                            p.rect_filled(badge_r, CornerRadius::same(8), accent);
+                            paint_icon(
+                                p,
+                                Icon::Check,
+                                badge_r.center(),
+                                9.5,
+                                crate::ui::theme::contrast_text_on(accent),
+                            );
+                        }
+
+                        // Card title (bottom-left top line)
+                        p.text(
+                            egui::pos2(draw_rect.left() + 10.0, draw_rect.bottom() - 37.0),
+                            Align2::LEFT_CENTER,
+                            kind.short_label(),
+                            FontId::proportional(11.8),
+                            pal.text_primary,
+                        );
+
+                        // Category tag pill (bottom-left)
+                        let tag = kind.category_tag();
+                        let tag_galley = p.layout_no_wrap(
+                            tag.to_string(),
+                            FontId::proportional(9.4),
+                            if selected { accent } else { pal.text_muted },
+                        );
+                        let tag_w = (tag_galley.size().x + 12.0).min(draw_rect.width() - 80.0);
+                        let tag_rect = Rect::from_min_size(
+                            egui::pos2(draw_rect.left() + 10.0, draw_rect.bottom() - 26.0),
+                            Vec2::new(tag_w.max(38.0), 17.0),
+                        );
+                        p.rect_filled(
+                            tag_rect,
+                            CornerRadius::same(7),
+                            if selected {
+                                with_alpha(accent, if is_light { 24 } else { 32 })
+                            } else {
+                                pal.control_fill
+                            },
+                        );
+                        p.rect_stroke(
+                            tag_rect,
+                            CornerRadius::same(7),
+                            Stroke::new(
+                                1.0,
+                                if selected {
+                                    with_alpha(accent, 110)
+                                } else {
+                                    pal.border
+                                },
+                            ),
+                            eframe::egui::StrokeKind::Inside,
+                        );
+                        p.galley(
+                            egui::pos2(
+                                tag_rect.center().x - tag_galley.size().x * 0.5,
+                                tag_rect.center().y - tag_galley.size().y * 0.5,
+                            ),
+                            tag_galley,
+                            if selected { accent } else { pal.text_muted },
+                        );
+
+                        // Compact "Probar" pill button (bottom-right)
+                        let t_fill = if test_resp.hovered() {
+                            with_alpha(accent, 225)
+                        } else {
+                            pal.control_hover
+                        };
+                        let t_border = if test_resp.hovered() {
+                            accent
+                        } else {
+                            pal.border_hover
+                        };
+                        let t_fg = if test_resp.hovered() {
+                            Color32::WHITE
+                        } else {
+                            pal.text_primary
+                        };
+                        let draw_test = test_rect.translate(Vec2::new(0.0, -1.2 * anim.hover));
+                        p.rect_filled(draw_test, CornerRadius::same(8), t_fill);
+                        p.rect_stroke(
+                            draw_test,
+                            CornerRadius::same(8),
+                            Stroke::new(1.0, t_border),
+                            eframe::egui::StrokeKind::Inside,
+                        );
+                        paint_icon(
+                            p,
+                            Icon::Play,
+                            egui::pos2(draw_test.left() + 10.0, draw_test.center().y),
+                            8.5,
+                            t_fg,
+                        );
+                        p.text(
+                            egui::pos2(draw_test.left() + 19.0, draw_test.center().y),
+                            Align2::LEFT_CENTER,
+                            "Probar",
+                            FontId::proportional(9.8),
+                            t_fg,
+                        );
+                    }
+
+                    if test_resp.clicked() {
+                        actions.preview_animation = Some(kind.as_key().to_string());
+                    } else if card_resp.clicked() && cfg.shutdown_fx.animation != kind.as_key() {
+                        cfg.shutdown_fx.animation = kind.as_key().to_string();
+                        Self::mark_custom(cfg, actions);
+                    }
+                }
+            });
+            ui.add_space(8.0);
+        }
+
+        ui.add_space(4.0);
         let e2 = self.card_entrance(2);
         setting_card(
             ui,
@@ -1247,7 +1420,7 @@ impl ControlCenterUi {
             },
         );
 
-        let pal_label = match BlackHolePalette::from_key(&cfg.shutdown_fx.black_hole_palette) {
+        let pal_label = match cur_pal {
             BlackHolePalette::Interstellar => "Interstellar (Dorado)",
             BlackHolePalette::CosmicViolet => "Violeta Cósmico",
             BlackHolePalette::BlueStar => "Estrella Azul",
@@ -1315,7 +1488,7 @@ impl ControlCenterUi {
             ui,
             &mut self.motion,
             "Duración de la animación",
-            "Tiempo total antes de ejecutar la acción de energía.",
+            "Tiempo total antes de mantener negro continuo y ejecutar la acción de energía.",
             accent,
             e6,
             |ui, m| {
@@ -1364,7 +1537,7 @@ impl ControlCenterUi {
             ui,
             &mut self.motion,
             "Sonido cinematográfico sintetizado",
-            "Audio sub-grave (Agujero Negro, Supernova), Glitch o chasquido CRT.",
+            "Audio sintetizado para Agujero Negro, Supernova, Iris Minimalista, Retro Arcade, Osciloscopio, CRT y Glitch.",
             accent,
             e8,
             |ui, m| {
@@ -1429,22 +1602,32 @@ impl ControlCenterUi {
             },
         );
 
-        section_label(ui, "PROBAR AHORA (SEGURO — NO APAGA TU EQUIPO)");
+        section_label(ui, "ACCIONES RÁPIDAS (SEGURO — NO APAGA TU EQUIPO)");
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
-            for kind in AnimationKind::ALL {
-                let lbl = kind.short_label();
-                if *kind == AnimationKind::BlackHole || *kind == AnimationKind::Supernova {
-                    if primary_button_icon(ui, &mut self.motion, Icon::Play, lbl, accent, false)
-                        .clicked()
-                    {
-                        actions.preview_animation = Some(kind.as_key().to_string());
-                    }
-                } else if glass_button_icon(ui, &mut self.motion, Icon::Play, lbl, accent, false)
-                    .clicked()
-                {
-                    actions.preview_animation = Some(kind.as_key().to_string());
-                }
+            if primary_button_icon(
+                ui,
+                &mut self.motion,
+                Icon::Play,
+                "Probar animación activa",
+                accent,
+                false,
+            )
+            .clicked()
+            {
+                actions.preview_animation = Some(cur_anim.as_key().to_string());
+            }
+            if glass_button_icon(
+                ui,
+                &mut self.motion,
+                Icon::Power,
+                "Abrir Menú de Energía",
+                accent,
+                false,
+            )
+            .clicked()
+            {
+                actions.open_power_menu = true;
             }
         });
     }
@@ -3573,13 +3756,13 @@ impl ControlCenterUi {
                 Frame::new()
                     .fill(pal.control_fill)
                     .stroke(Stroke::new(1.0, pal.border))
-                    .corner_radius(CornerRadius::same(9))
+                    .corner_radius(CornerRadius::same(12))
                     .inner_margin(Margin::symmetric(12, 6))
                     .show(ui, |ui| {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 1.0;
                             ui.label(
-                                RichText::new("Winux alpha 1.3.7")
+                                RichText::new(format!("Winux {CURRENT_DISPLAY_VERSION}"))
                                     .size(11.0)
                                     .strong()
                                     .color(pal.text_primary),
@@ -3643,7 +3826,7 @@ impl ControlCenterUi {
                 fill: pal.card_fill,
                 border: pal.border,
                 border_width: 1.0,
-                radius: 12,
+                radius: 16,
                 specular_alpha: 75,
                 glow_color: None,
                 glow_alpha: 10,

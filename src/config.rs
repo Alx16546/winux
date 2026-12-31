@@ -11,6 +11,9 @@ pub const VALID_ANIMATIONS: &[&str] = &[
     "matrix_dissolve",
     "glitch_vortex",
     "supernova",
+    "minimal_iris",
+    "retro_arcade",
+    "retro_scope",
 ];
 
 pub const VALID_BH_PALETTES: &[&str] = &["interstellar", "cosmic_violet", "blue_star", "crimson"];
@@ -439,7 +442,7 @@ impl Default for TopBarConfig {
             bg_color: "#101624".to_string(),
             use_custom_accent: false,
             accent_color: "#7c5cff".to_string(),
-            corner_radius: 12,
+            corner_radius: 15,
             margin_x: 14,
             margin_y: 6,
             workspace_count: 4,
@@ -590,7 +593,7 @@ pub struct LinuxDetailsConfig {
     pub winuxfetch_show_ram: bool,
 }
 
-const DEFAULT_ROFI_PLACEHOLDER: &str = "Buscar app, '= 24*7', '> cmd' o ':supernova'...";
+const DEFAULT_ROFI_PLACEHOLDER: &str = "Buscar app, '= 24*7', '> cmd', ':iris' o ':arcade'...";
 
 impl Default for LinuxDetailsConfig {
     fn default() -> Self {
@@ -603,7 +606,7 @@ impl Default for LinuxDetailsConfig {
             rofi_opacity: 224,
             rofi_use_custom_accent: false,
             rofi_accent_color: "#7c5cff".to_string(),
-            rofi_corner_radius: 18,
+            rofi_corner_radius: 20,
             rofi_placeholder: DEFAULT_ROFI_PLACEHOLDER.to_string(),
             hyprland_borders_enabled: false,
             border_color: "#7c5cff".to_string(),
@@ -630,7 +633,7 @@ impl Default for LinuxDetailsConfig {
             winuxfetch_bg_color: "#101624".to_string(),
             winuxfetch_use_custom_accent: false,
             winuxfetch_accent_color: "#7c5cff".to_string(),
-            winuxfetch_corner_radius: 16,
+            winuxfetch_corner_radius: 18,
             winuxfetch_margin: 20,
             winuxfetch_show_os: true,
             winuxfetch_show_uptime: true,
@@ -1146,7 +1149,7 @@ pub fn all_presets() -> Vec<PresetMeta> {
         },
         PresetMeta {
             key: "supernova_ultra",
-            name: "Supernova Ultra (GPU v1.1)",
+            name: "Supernova Ultra (GPU WGSL)",
             subtitle: "Supernova Cósmica WGSL, dock acrílico neón y HUD FPS en vivo",
             colors: ["#00f0ff", "#ff4d94", "#090b16"],
             config: WinuxConfig {
@@ -1274,7 +1277,7 @@ pub fn all_presets() -> Vec<PresetMeta> {
         PresetMeta {
             key: "arch_minimal",
             name: "Arch Minimal / TTY",
-            subtitle: "Apagado systemd, barra fina sólida y esquinas cuadradas",
+            subtitle: "Apagado systemd, barra fina sólida y bordes finos redondeados",
             colors: ["#1793d1", "#10141d", "#94a3b8"],
             config: WinuxConfig {
                 active_preset: "arch_minimal".to_string(),
@@ -1314,7 +1317,7 @@ pub fn all_presets() -> Vec<PresetMeta> {
                     hyprland_borders_enabled: true,
                     border_color: "#1793d1".to_string(),
                     inactive_border_color: "#1f2937".to_string(),
-                    window_corners: "square".to_string(),
+                    window_corners: "round_small".to_string(),
                     tiling_enabled: true,
                     tiling_gap: 8,
                     winuxfetch_enabled: true,
@@ -1378,6 +1381,118 @@ pub fn all_presets() -> Vec<PresetMeta> {
                 },
                 system: SystemConfig {
                     accent_color: "#22c55e".to_string(),
+                    ..Default::default()
+                },
+            },
+        },
+        PresetMeta {
+            key: "minimal_studio",
+            name: "Estudio Minimalista",
+            subtitle: "Iris óptico minimalista, dock flotante limpio y bordes definidos",
+            colors: ["#f8fafc", "#0a84ff", "#111318"],
+            config: WinuxConfig {
+                active_preset: "minimal_studio".to_string(),
+                shutdown_fx: ShutdownFxConfig {
+                    animation: "minimal_iris".to_string(),
+                    duration_seconds: 2.6,
+                    intensity: 1.0,
+                    play_sound: true,
+                    render_mode: "gpu".to_string(),
+                    ..Default::default()
+                },
+                taskbar: TaskbarConfig {
+                    enabled: true,
+                    style: "acrylic".to_string(),
+                    dynamic_on_maximize: true,
+                    maximized_style: "solid".to_string(),
+                    color: "#111318".to_string(),
+                    opacity: 190,
+                    floating_dock: true,
+                    dock_margin_percent: 14,
+                    dock_corner_radius: 18,
+                    alignment: "center".to_string(),
+                    hide_search: true,
+                    hide_task_view: true,
+                    hide_widgets: true,
+                    ..Default::default()
+                },
+                top_bar: TopBarConfig {
+                    enabled: true,
+                    style: "floating_pill".to_string(),
+                    position: "top".to_string(),
+                    height: 32,
+                    opacity: 215,
+                    corner_radius: 16,
+                    ..Default::default()
+                },
+                linux_details: LinuxDetailsConfig {
+                    rofi_enabled: true,
+                    hyprland_borders_enabled: true,
+                    border_color: "#0a84ff".to_string(),
+                    inactive_border_color: "#272c38".to_string(),
+                    window_corners: "round".to_string(),
+                    winuxfetch_enabled: false,
+                    winuxfetch_logo_style: "minimal".to_string(),
+                    ..Default::default()
+                },
+                system: SystemConfig {
+                    accent_color: "#0a84ff".to_string(),
+                    ..Default::default()
+                },
+            },
+        },
+        PresetMeta {
+            key: "retro_arcade_80s",
+            name: "Retro Arcade Vector",
+            subtitle: "Horizonte vectorial 80s, osciloscopio HUD y bordes cian",
+            colors: ["#22d3ee", "#f472b6", "#0b0d19"],
+            config: WinuxConfig {
+                active_preset: "retro_arcade_80s".to_string(),
+                shutdown_fx: ShutdownFxConfig {
+                    animation: "retro_arcade".to_string(),
+                    duration_seconds: 3.0,
+                    intensity: 1.25,
+                    play_sound: true,
+                    render_mode: "gpu".to_string(),
+                    ..Default::default()
+                },
+                taskbar: TaskbarConfig {
+                    enabled: true,
+                    style: "blur".to_string(),
+                    dynamic_on_maximize: true,
+                    maximized_style: "solid".to_string(),
+                    color: "#0b0d19".to_string(),
+                    opacity: 195,
+                    floating_dock: true,
+                    dock_margin_percent: 12,
+                    dock_corner_radius: 16,
+                    alignment: "center".to_string(),
+                    hide_widgets: true,
+                    ..Default::default()
+                },
+                top_bar: TopBarConfig {
+                    enabled: true,
+                    style: "islands".to_string(),
+                    position: "top".to_string(),
+                    height: 34,
+                    opacity: 220,
+                    corner_radius: 16,
+                    ..Default::default()
+                },
+                linux_details: LinuxDetailsConfig {
+                    rofi_enabled: true,
+                    hyprland_borders_enabled: true,
+                    border_color: "#22d3ee".to_string(),
+                    inactive_border_color: "#1e293b".to_string(),
+                    window_corners: "round".to_string(),
+                    winuxfetch_enabled: true,
+                    winuxfetch_position: "top_right".to_string(),
+                    winuxfetch_opacity: 215,
+                    winuxfetch_logo_style: "winux".to_string(),
+                    ..Default::default()
+                },
+                system: SystemConfig {
+                    accent_color: "#22d3ee".to_string(),
                     ..Default::default()
                 },
             },

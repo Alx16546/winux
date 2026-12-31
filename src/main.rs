@@ -29,6 +29,12 @@ enum PreviewChoice {
     GlitchVortex,
     #[value(name = "supernova")]
     Supernova,
+    #[value(name = "minimal_iris")]
+    MinimalIris,
+    #[value(name = "retro_arcade")]
+    RetroArcade,
+    #[value(name = "retro_scope")]
+    RetroScope,
 }
 
 impl PreviewChoice {
@@ -40,6 +46,9 @@ impl PreviewChoice {
             PreviewChoice::MatrixDissolve => "matrix_dissolve",
             PreviewChoice::GlitchVortex => "glitch_vortex",
             PreviewChoice::Supernova => "supernova",
+            PreviewChoice::MinimalIris => "minimal_iris",
+            PreviewChoice::RetroArcade => "retro_arcade",
+            PreviewChoice::RetroScope => "retro_scope",
         }
     }
 }
@@ -47,8 +56,8 @@ impl PreviewChoice {
 #[derive(Debug, Parser)]
 #[command(
     name = "Winux",
-    version = "alpha 1.3.7",
-    about = "Winux alpha 1.3.7 (Flat Glass UI + Tray aislado + Auto-Update GitHub)"
+    version = "alpha 2.0.0",
+    about = "Winux alpha 2.0.0 (9 animaciones vectoriales + UI redondeada + apagado continuo)"
 )]
 struct Cli {
     /// Reproduce directamente una animación de apagado en modo vista previa segura.
@@ -79,13 +88,13 @@ struct Cli {
     #[arg(long)]
     simulate: bool,
 
-    /// Ejecuta un benchmark de la UI alpha 1.3.7 (Modo Oscuro y Modo Claro) y del motor multicore Rust.
+    /// Ejecuta un benchmark de la UI alpha 2.0.0 (Modo Oscuro y Modo Claro) y del motor multicore Rust.
     #[arg(long)]
     benchmark: bool,
 }
 
 fn run_ui_benchmark_mode(theme_key: &str, font_key: &str, mode_title: &str) {
-    println!("Winux alpha 1.3.7 — Benchmark UI ({mode_title}) @ 1040x680");
+    println!("Winux alpha 2.0.0 — Benchmark UI ({mode_title}) @ 1040x680");
     let ctx = egui::Context::default();
     let mut cfg = WinuxConfig::default();
     cfg.system.theme_mode = theme_key.to_string();
@@ -143,7 +152,7 @@ fn run_ui_benchmark() {
 fn run_benchmark() {
     run_ui_benchmark();
 
-    println!("Winux alpha 1.3.7 — Benchmark CPU Multicore (Rayon) @ 640x360");
+    println!("Winux alpha 2.0.0 — Benchmark CPU Multicore (Rayon) @ 640x360");
     println!("(Nota: En modo GPU WGSL nativo los efectos corren en la GPU a 60–240+ FPS)");
     let desktop = build_simulated_desktop(1280, 720);
     let mut renderer = CpuEffectRenderer::new(
@@ -157,6 +166,9 @@ fn run_benchmark() {
     for &kind in &[
         AnimationKind::BlackHole,
         AnimationKind::Supernova,
+        AnimationKind::MinimalIris,
+        AnimationKind::RetroArcade,
+        AnimationKind::RetroScope,
         AnimationKind::CrtTv,
         AnimationKind::MatrixDissolve,
         AnimationKind::GlitchVortex,

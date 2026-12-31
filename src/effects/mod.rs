@@ -11,6 +11,9 @@ pub enum AnimationKind {
     MatrixDissolve,
     GlitchVortex,
     Supernova,
+    MinimalIris,
+    RetroArcade,
+    RetroScope,
 }
 
 impl AnimationKind {
@@ -21,6 +24,9 @@ impl AnimationKind {
             "matrix_dissolve" => Self::MatrixDissolve,
             "glitch_vortex" => Self::GlitchVortex,
             "supernova" => Self::Supernova,
+            "minimal_iris" => Self::MinimalIris,
+            "retro_arcade" => Self::RetroArcade,
+            "retro_scope" => Self::RetroScope,
             _ => Self::BlackHole,
         }
     }
@@ -33,6 +39,9 @@ impl AnimationKind {
             Self::MatrixDissolve => "matrix_dissolve",
             Self::GlitchVortex => "glitch_vortex",
             Self::Supernova => "supernova",
+            Self::MinimalIris => "minimal_iris",
+            Self::RetroArcade => "retro_arcade",
+            Self::RetroScope => "retro_scope",
         }
     }
 
@@ -43,7 +52,10 @@ impl AnimationKind {
             Self::CrtTv => "TV CRT Retro",
             Self::MatrixDissolve => "Lluvia Matrix",
             Self::GlitchVortex => "Glitch Cyber RGB",
-            Self::Supernova => "Supernova Cósmica (Nuevo)",
+            Self::Supernova => "Supernova Cósmica",
+            Self::MinimalIris => "Iris Minimalista",
+            Self::RetroArcade => "Retro Arcade Vector",
+            Self::RetroScope => "Osciloscopio Vectorial",
         }
     }
 
@@ -55,6 +67,19 @@ impl AnimationKind {
             Self::MatrixDissolve => "Matrix",
             Self::GlitchVortex => "Glitch",
             Self::Supernova => "Supernova",
+            Self::MinimalIris => "Iris Minimal",
+            Self::RetroArcade => "Retro Arcade",
+            Self::RetroScope => "Osciloscopio",
+        }
+    }
+
+    pub fn category_tag(&self) -> &'static str {
+        match self {
+            Self::BlackHole | Self::Supernova => "Cósmico",
+            Self::MinimalIris => "Minimalista",
+            Self::RetroArcade | Self::RetroScope | Self::CrtTv => "Retro",
+            Self::SystemdLinux => "Linux",
+            Self::MatrixDissolve | Self::GlitchVortex => "Cyber",
         }
     }
 
@@ -65,6 +90,9 @@ impl AnimationKind {
             Self::MatrixDissolve => Some(2.0),
             Self::GlitchVortex => Some(3.0),
             Self::Supernova => Some(4.0),
+            Self::MinimalIris => Some(5.0),
+            Self::RetroArcade => Some(6.0),
+            Self::RetroScope => Some(7.0),
             Self::SystemdLinux => None,
         }
     }
@@ -72,8 +100,11 @@ impl AnimationKind {
     pub const ALL: &'static [AnimationKind] = &[
         Self::BlackHole,
         Self::Supernova,
-        Self::SystemdLinux,
+        Self::MinimalIris,
+        Self::RetroArcade,
+        Self::RetroScope,
         Self::CrtTv,
+        Self::SystemdLinux,
         Self::MatrixDissolve,
         Self::GlitchVortex,
     ];

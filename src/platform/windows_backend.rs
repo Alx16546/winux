@@ -1366,13 +1366,18 @@ impl PlatformBackend for WindowsBackend {
     }
 
     fn execute_power_action(&self, action: PowerAction) -> bool {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
         match action {
             PowerAction::Preview => true,
             PowerAction::Shutdown => Command::new("shutdown")
+                .creation_flags(CREATE_NO_WINDOW)
                 .args(["/s", "/t", "0"])
                 .spawn()
                 .is_ok(),
             PowerAction::Restart => Command::new("shutdown")
+                .creation_flags(CREATE_NO_WINDOW)
                 .args(["/r", "/t", "0"])
                 .spawn()
                 .is_ok(),

@@ -3,7 +3,7 @@ pub fn generate_winux_icon_rgba(size: u32) -> Vec<u8> {
     let mut buf = vec![0u8; (size * size * 4) as usize];
     let s = size as f32;
     let c = s * 0.5;
-    let rad = s * 0.28;
+    let rad = s * 0.30;
     let pad = (s * 0.04).max(1.5);
     let border_w = (s * 0.05).max(1.5);
     let angle = 18.0f32.to_radians();

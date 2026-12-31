@@ -89,8 +89,8 @@ jobs:
           Copy-Item "target\release\Winux.exe" -Destination "$pkgDir\Winux.exe" -Force
 
           $leeme = @"
-          Winux $displayVer — Flat Glass UI, Tray Menu Fix y Auto-Update GitHub
-          =====================================================================
+          Winux $displayVer — Graficos Vectoriales Redondeados, 9 Animaciones y Apagado Continuo
+          ====================================================================================
 
           Como instalar y abrir (NO requiere Python ni instalaciones extra):
           1. Extrae TODO el contenido de este archivo ZIP en una carpeta con permisos de escritura.
@@ -99,24 +99,27 @@ jobs:
              pulsa "Mas informacion" -> "Ejecutar de todas formas".
 
           Novedades de ${displayVer}:
-          - Correccion definitiva del menu contextual de la bandeja del sistema (hilo Win32 aislado + menu_on_left_click(false) + pausa durante flyouts/menus)
-          - Restauracion fiable desde ventana minimizada y despertar en bandeja incluso sin barra superior ni HUD
-          - Cierre automatico de Rofi al perder foco, foco inicial en Opciones de energia y contraste adaptativo sobre colores claros
-          - Diseno formal Flat UI + Glassmorphism sobrio estilo macOS / Apple / Google (grafito y porcelana, bordes 1px, sin halos neon)
-          - Conserva inicio automatico con Windows, actualizaciones desde GitHub (Alx16546/winux), Barra superior fijada al espacio reservado y animaciones fluidas
+          - 3 nuevas animaciones procedurales definidas (sin aspecto borroso / IA): Iris Minimalista (minimal_iris), Retro Arcade Vector (retro_arcade) y Osciloscopio Vectorial (retro_scope) con audio sintetizado
+          - Toda la interfaz renovada con bordes redondeados ultra definidos y graficos vectoriales (galeria 3x3, emblemas WinuxFetch, miniatura en Menu de Energia, capsulas de telemetria y ventanas redondeadas DWMWCP_ROUND)
+          - Apagado continuo en negro puro (#000000) en todos los monitores hasta que el equipo se apaga (sin parpadeo de 1 segundo al escritorio)
+          - 2 nuevos presets incluidos: minimal_studio y retro_arcade_80s (8 presets en total)
+          - Conserva menu de bandeja aislado (winux-tray-loop), inicio automatico con Windows, actualizaciones desde GitHub (Alx16546/winux) y barra superior AppBar fijada
 
           Atajos rapidos:
           - Ctrl+Alt+P       : Abrir Opciones de energia
-          - Alt+Space        : Abrir / cerrar Lanzador rapido (Rofi)
+          - Alt+Space        : Abrir / cerrar Lanzador rapido (Rofi: :iris, :arcade, :osciloscopio)
           - Ctrl+Alt+Flechas : Tiling respetando barra superior (y Ctrl+Alt+1..4 opcional para cuadrantes)
           - Esc              : Cancelar vista previa, confirmacion o cerrar menus flotantes
 
           Comandos utiles:
-          - Winux.exe --check-update : Verificar si hay una version nueva en GitHub
-          - Winux.exe --autostart    : Arrancar en modo inicio de Windows (reintenta conexion)
-          - Winux.exe --restore      : Restaurar barra y bordes originales de Windows
-          - Winux.exe --benchmark    : Medir rendimiento de la UI ($displayVer) y motor multicore
-          - Winux.exe --power-menu   : Abrir directamente Opciones de energia
+          - Winux.exe --check-update         : Verificar si hay una version nueva en GitHub
+          - Winux.exe --preview minimal_iris : Vista previa Iris Minimalista
+          - Winux.exe --preview retro_arcade : Vista previa Retro Arcade Vector
+          - Winux.exe --preview retro_scope  : Vista previa Osciloscopio Vectorial
+          - Winux.exe --autostart            : Arrancar en modo inicio de Windows (reintenta conexion)
+          - Winux.exe --restore              : Restaurar barra y bordes originales de Windows
+          - Winux.exe --benchmark            : Medir rendimiento de la UI ($displayVer) y motor multicore
+          - Winux.exe --power-menu           : Abrir directamente Opciones de energia
           "@
           Set-Content -Path "$pkgDir\LEEME.txt" -Value $leeme -Encoding UTF8
 
@@ -146,25 +149,25 @@ jobs:
           $zipPath = $env:ZIP_PATH
           $zipName = $env:ZIP_NAME
           $notes = @'
-          ## Winux __TAG__ — Menú de bandeja corregido y diseño formal Flat Glass
+          ## Winux __TAG__ — Gráficos vectoriales redondeados, 3 nuevas animaciones y apagado continuo
 
-          **Winux __TAG__** corrige definitivamente el cierre prematuro del menú contextual al mover el mouse desde el menú de aplicaciones en segundo plano (`^`), soluciona bugs de restauración y foco en menús flotantes, y renueva toda la interfaz hacia una estética formal **Flat UI + Glassmorphism sobrio** inspirada en **macOS System Settings / Apple / Google**.
+          **Winux __TAG__** añade **3 nuevas animaciones vectoriales definidas** (retro y minimalistas, sin aspecto borroso/IA), renueva **toda la interfaz con bordes redondeados nítidos y gráficos procedurales**, y soluciona el parpadeo al escritorio tras finalizar la animación manteniendo **negro continuo** hasta que el sistema termina de apagarse.
 
           Descarga únicamente el archivo **__ZIP__** (no necesitas instalar Python ni Rust).
 
           ### Novedades de __TAG__
-          - **Menú contextual de la bandeja corregido de raíz**:
-            - Ejecución aislada en un hilo Win32 dedicado (`winux-tray-loop`), separado del hilo principal de `eframe`/`winit`.
-            - Desactivación de `menu_on_left_click` para evitar conflicto entre clic izquierdo (abrir Centro de Control) y el menú emergente.
-            - Pausa automática del refuerzo en segundo plano (`Shell_TrayWnd`, `SetWindowRgn`, DWM y `HWND_TOPMOST`) mientras haya un menú contextual (`#32768`) o el flyout de iconos ocultos (`NotifyIconOverflowWindow` / `TopLevelWindowForOverflowXamlIsland`) activo.
-          - **Correcciones adicionales**:
-            - Despertar garantizado desde bandeja incluso sin barra superior ni WinuxFetch activos (`RequestPaintWhileHidden`).
-            - Restauración correcta desde ventana minimizada (`Minimized(false)` + `SW_RESTORE` + `SetForegroundWindow`).
-            - Foco inicial garantizado en *Opciones de energía* y *Lanzador rápido (Rofi)*, con cierre automático de Rofi al perder foco.
-            - Contraste adaptativo (`contrast_text_on`) sobre acentos claros, `DWMWA_CAPTION_COLOR` en Windows 11 y retiro inmediato del icono de bandeja al salir.
-          - **Estética formal Flat UI + Glassmorphism (macOS / Apple / Google)**:
-            - Paletas neutras grafito (Modo Oscuro) y porcelana (Modo Claro), fondo arquitectónico suave, bordes `1px` nítidos y reflejos ópticos neutros sin halos neón ni tinte prismático.
-            - Navegación lateral limpia, eliminación del contador FPS en vivo en la barra lateral, copy formal en español y tarjeta **Acerca de Winux**.
+          - **3 nuevas animaciones procedurales con audio sintetizado**:
+            - **Iris Minimalista (`minimal_iris`)**: obturador geométrico de 6 hojas de precisión con líneas calibradas.
+            - **Retro Arcade (`retro_arcade`)**: sol vectorial segmentado y cuadrícula en perspectiva años 80.
+            - **Osciloscopio (`retro_scope`)**: trazo de fósforo vectorial amortiguado con retícula analógica.
+            - Todas las animaciones previas (*Agujero Negro*, *Supernova*, *TV CRT*, *Systemd TTY*, *Matrix*, *Glitch*) ahora usan primitivas SDF redondeadas y anti-aliasing analítico en WGSL y CPU Rayon.
+          - **Interfaz 100% redondeada y gráficos vectoriales definidos**:
+            - Galería interactiva **3×3** en *Efectos de energía* con miniatura vectorial, categoría y prueba directa.
+            - Emblemas vectoriales redondeados en *WinuxFetch HUD* (sin ASCII), vista previa vectorial en vivo en el *Menú de Energía*, cápsulas de telemetría redondeadas en la barra superior y `DWMWCP_ROUND` en Windows 11.
+            - Nuevos perfiles **`minimal_studio`** y **`retro_arcade_80s`** (8 presets en total).
+          - **Apagado continuo en negro puro**:
+            - Nuevo estado `HoldingBlackout` que mantiene negro sólido `#000000` en todos los monitores hasta que Windows apaga el proceso (sin volver 1 segundo al escritorio).
+            - Comando `shutdown` con `CREATE_NO_WINDOW`, sin restaurar barra/AppBar durante apagado y permitiendo `WM_CLOSE` del SO sin bloqueos.
 
           ### Cómo usarlo
           1. Descarga **__ZIP__**.
@@ -175,8 +178,9 @@ jobs:
 
           ### Atajos y comandos principales
           - `Ctrl+Alt+P`: Opciones de energía
-          - `Alt+Space`: Lanzador rápido (Rofi)
+          - `Alt+Space`: Lanzador rápido (Rofi: `:iris`, `:arcade`, `:osciloscopio`)
           - `Ctrl+Alt+Flechas` / `Ctrl+Alt+1..4`: Tiling con huecos y cuadrantes
+          - `Winux.exe --preview minimal_iris` / `retro_arcade` / `retro_scope`: Probar nuevas animaciones
           - `Winux.exe --check-update`: Verificar actualizaciones en GitHub
           - `Winux.exe --restore`: Restaurar barra de tareas y bordes originales
           - `Winux.exe --benchmark`: Ejecutar benchmark de UI (Modo Oscuro/Claro + fuentes) y motor multicore
@@ -186,5 +190,5 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag $zipPath --clobber
           } else {
-            gh release create $tag $zipPath --title "Winux $displayVer (Flat Glass UI + Tray Menu Fix + Auto-Update)" --notes $notes
+            gh release create $tag $zipPath --title "Winux $displayVer (Vector Graphics UI + 3 New Animations + Continuous Shutdown)" --notes $notes
           }

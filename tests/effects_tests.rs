@@ -1,7 +1,8 @@
 use std::time::Instant;
 use winux::core::icon::generate_winux_icon_rgba;
 use winux::core::sound_fx::{
-    generate_black_hole_wav, generate_crt_wav, generate_glitch_wav, generate_supernova_wav,
+    generate_black_hole_wav, generate_crt_wav, generate_glitch_wav, generate_minimal_iris_wav,
+    generate_retro_arcade_wav, generate_retro_scope_wav, generate_supernova_wav,
 };
 use winux::effects::capture::{build_simulated_desktop, is_nearly_blank};
 use winux::effects::cpu_fallback::CpuEffectRenderer;
@@ -66,6 +67,9 @@ fn all_other_shutdown_effects_evolve_and_end_black() {
 
     for kind in [
         AnimationKind::Supernova,
+        AnimationKind::MinimalIris,
+        AnimationKind::RetroArcade,
+        AnimationKind::RetroScope,
         AnimationKind::CrtTv,
         AnimationKind::MatrixDissolve,
         AnimationKind::GlitchVortex,
@@ -91,6 +95,9 @@ fn procedural_wav_headers_and_audio_content_valid() {
         ("crt", generate_crt_wav(1.5)),
         ("supernova", generate_supernova_wav(2.2)),
         ("glitch", generate_glitch_wav(1.5)),
+        ("minimal_iris", generate_minimal_iris_wav(2.0)),
+        ("retro_arcade", generate_retro_arcade_wav(2.0)),
+        ("retro_scope", generate_retro_scope_wav(2.0)),
     ];
     for (name, bytes) in wavs {
         assert!(bytes.len() > 44 + 40_000, "{name} wav too small");
@@ -123,7 +130,7 @@ fn icon_and_systemd_builders() {
     assert_eq!(rgba[ci + 3], 255);
     assert!(rgba[ci] < 20);
 
-    assert!(distro_header("Winux OS").contains("1.1"));
+    assert!(distro_header("Winux OS").contains("2.0"));
     let lines = build_systemd_lines("Arch Linux", "Apagar sistema", &["explorer.exe".to_string()]);
     assert!(lines.len() >= 15);
     assert!(lines.iter().any(|l| l.text.contains("explorer.exe")));
@@ -183,4 +190,66 @@ fn async_prearmed_shutdown_overlay_lifecycle() {
     assert_eq!(state.phase, OverlayPhase::Playing);
     assert!(state.prepared_wav.is_none(), "pre-synthesized WAV must be consumed on confirm");
     state.cancel_and_cleanup();
+}
+
+#[test]
+fn continuous_blackout_holds_and_dispatches_power_action_once() {
+    use std::sync::Arc;
+    use std::time::Duration;
+    use winux::config::ShutdownFxConfig;
+    use winux::platform::simulated_backend::SimulatedBackend;
+    use winux::platform::PowerAction;
+    use winux::ui::shutdown_overlay::{OverlayPhase, ShutdownOverlayState};
+    use winux::ui::theme::ThemeMode;
+
+    let backend = Arc::new(SimulatedBackend::new());
+    let fx = ShutdownFxConfig {
+        animation: "minimal_iris".to_string(),
+        render_mode: "cpu_fast".to_string(),
+        play_sound: false,
+        duration_seconds: 1.5,
+        ..Default::default()
+    };
+
+    let mut state = ShutdownOverlayState::start_async(
+        fx,
+        PowerAction::Shutdown,
+        Arc::clone(&backend) as Arc<dyn winux::platform::PlatformBackend>,
+        false,
+        "#7c5cff".to_string(),
+        ThemeMode::Dark,
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !state.poll_prepared(None) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(state.phase, OverlayPhase::Playing);
+
+    state.enter_blackout();
+    assert!(state.is_holding_blackout());
+    assert!(state.is_fullscreen_visible());
+    assert!(state.is_power_shutdown_active());
+    assert!(!state.was_power_dispatched());
+
+    // First blackout frame presents black without spawning power command yet.
+    assert!(!state.tick_blackout(false));
+    assert!(!state.was_power_dispatched());
+    assert!(backend.snapshot().power_actions.is_empty());
+
+    // Second blackout frame spawns shutdown once and keeps holding until >= 0.45s.
+    assert!(!state.tick_blackout(false));
+    assert!(state.was_power_dispatched());
+
+    let release_deadline = Instant::now() + Duration::from_secs(2);
+    let mut released = false;
+    while Instant::now() < release_deadline {
+        if state.tick_blackout(false) {
+            released = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(released, "simulated blackout must release once dispatched and elapsed >= 0.45s");
+    assert!(state.was_power_dispatched());
+    assert_eq!(backend.snapshot().power_actions, vec![PowerAction::Shutdown]);
 }

@@ -34,7 +34,7 @@ impl Default for GlassSurfaceSpec {
             fill: GLASS_CARD_FILL,
             border: GLASS_BORDER,
             border_width: 1.0,
-            radius: 14,
+            radius: 16,
             specular_alpha: 150,
             glow_color: None,
             glow_alpha: 20,
@@ -98,7 +98,7 @@ pub fn build_themed_glass_shapes(
     let mut shapes = Vec::with_capacity(4);
     let min_dim = rect.width().min(rect.height());
     let radius_f = (spec.radius as f32).min(min_dim * 0.5);
-    let corner_steps = if perf_tier == PerfTier::Full { 5 } else { 3 };
+    let corner_steps = if perf_tier == PerfTier::Full { 10 } else { 6 };
 
     // 1. Soft architectural ambient drop shadow.
     if spec.glow_blur > 0.5 && perf_tier == PerfTier::Full {
@@ -384,7 +384,7 @@ impl<'a> ButtonSpec<'a> {
             accent,
             min_height: 34.0,
             full_width: false,
-            radius: 9,
+            radius: 12,
         }
     }
 
@@ -778,7 +778,7 @@ pub fn glass_segmented(
                 fill: pal.trough_fill,
                 border: pal.border,
                 border_width: 1.0,
-                radius: 9,
+                radius: 12,
                 specular_alpha: 60,
                 glow_color: None,
                 glow_alpha: 0,
@@ -818,7 +818,7 @@ pub fn glass_segmented(
                 fill: pill_fill,
                 border: pill_border,
                 border_width: 1.0,
-                radius: 7,
+                radius: 9,
                 specular_alpha: 105,
                 glow_color: None,
                 glow_alpha: 0,
@@ -963,7 +963,7 @@ pub fn glass_slider_f32(
                 fill: lerp_color(pal.control_fill, pal.control_hover, active_anim),
                 border: lerp_color(pal.border, pal.border_hover, active_anim),
                 border_width: 1.0,
-                radius: 8,
+                radius: 10,
                 specular_alpha: 140,
                 glow_color: if active_anim > 0.1 {
                     Some(accent)
@@ -1116,7 +1116,7 @@ pub fn setting_card<R: Default>(
                 fill: bg,
                 border,
                 border_width: 1.0,
-                radius: 12,
+                radius: 15,
                 specular_alpha: ((75.0 + 40.0 * hover_val) * entrance.alpha).round() as u8,
                 glow_color: None,
                 glow_alpha: ((10.0 + 8.0 * hover_val) * entrance.alpha).round() as u8,
@@ -1189,7 +1189,7 @@ pub fn color_swatch(
                         fill: pal.control_fill,
                         border: lerp_color(pal.border, pal.border_hover, anim.hover),
                         border_width: 1.0,
-                        radius: 8,
+                        radius: 10,
                         specular_alpha: 75,
                         glow_color: None,
                         glow_alpha: 0,
@@ -1278,7 +1278,7 @@ pub fn preset_card(
                 fill,
                 border,
                 border_width: 1.0,
-                radius: 12,
+                radius: 16,
                 specular_alpha: ((78.0 + 40.0 * anim.hover.max(active_clamped)) * entrance.alpha)
                     .round() as u8,
                 glow_color: None,
@@ -1482,7 +1482,7 @@ pub fn taskbar_preview(
             fill: Color32::TRANSPARENT,
             border: pal.border_hover,
             border_width: 1.0,
-            radius: 14,
+            radius: 16,
             specular_alpha: 165,
             glow_color: None,
             glow_alpha: 0,
@@ -1490,6 +1490,44 @@ pub fn taskbar_preview(
         },
         theme,
         motion.perf_tier(),
+    );
+
+    // Subtle crisp procedural vector window silhouettes over the mini-wallpaper.
+    let w1 = Rect::from_min_size(
+        rect.left_top() + Vec2::new(rect.width() * 0.14, 34.0),
+        Vec2::new((rect.width() * 0.34).max(40.0), 58.0),
+    );
+    let w2 = Rect::from_min_size(
+        rect.left_top() + Vec2::new(rect.width() * 0.52, 42.0),
+        Vec2::new((rect.width() * 0.30).max(36.0), 50.0),
+    );
+    for (wr, border_a) in [(w1, 46u8), (w2, 36u8)] {
+        p.rect_filled(
+            wr,
+            CornerRadius::same(7),
+            Color32::from_rgba_unmultiplied(15, 20, 32, 118),
+        );
+        p.rect_stroke(
+            wr,
+            CornerRadius::same(7),
+            Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, border_a)),
+            StrokeKind::Inside,
+        );
+    }
+    p.rect_filled(
+        Rect::from_min_size(w1.left_top() + Vec2::new(8.0, 9.0), Vec2::new(w1.width() * 0.45, 4.0)),
+        CornerRadius::same(2),
+        Color32::from_rgba_unmultiplied(255, 255, 255, 62),
+    );
+    p.rect_filled(
+        Rect::from_min_size(w1.left_top() + Vec2::new(8.0, 19.0), Vec2::new(w1.width() * 0.68, 3.0)),
+        CornerRadius::same(2),
+        Color32::from_rgba_unmultiplied(148, 163, 184, 52),
+    );
+    p.rect_filled(
+        Rect::from_min_size(w2.left_top() + Vec2::new(8.0, 9.0), Vec2::new(w2.width() * 0.56, 4.0)),
+        CornerRadius::same(2),
+        Color32::from_rgba_unmultiplied(255, 255, 255, 50),
     );
 
     let style_label = if !cfg.enabled {
@@ -1660,8 +1698,14 @@ pub fn taskbar_preview(
         );
         bar_clip.rect_filled(
             ir,
-            CornerRadius::same((icon_sz * 0.28).round().max(2.0) as u8),
+            CornerRadius::same((icon_sz * 0.34).round().max(3.0) as u8),
             *ic,
+        );
+        let glyph_w = (icon_sz * 0.42).max(3.0);
+        bar_clip.rect_filled(
+            Rect::from_center_size(ir.center(), Vec2::new(glyph_w, (icon_sz * 0.16).max(1.5))),
+            CornerRadius::same(2),
+            Color32::from_rgba_unmultiplied(255, 255, 255, 165),
         );
     }
 
@@ -1672,7 +1716,7 @@ pub fn taskbar_preview(
         );
         bar_clip.rect_filled(
             wr,
-            CornerRadius::same(4),
+            CornerRadius::same(6),
             Color32::from_rgba_unmultiplied(255, 255, 255, 76),
         );
     }
@@ -1749,7 +1793,7 @@ pub fn glass_toast(
                     fill: multiply_alpha(pal.toast_fill, alpha),
                     border: multiply_alpha(pal.border_hover, alpha),
                     border_width: 1.0,
-                    radius: 12,
+                    radius: 18,
                     specular_alpha: (100.0 * alpha).round() as u8,
                     glow_color: None,
                     glow_alpha: (12.0 * alpha).round() as u8,
@@ -1780,13 +1824,14 @@ pub fn glass_toast(
 
             let track_x0 = draw_rect.left() + 16.0;
             let track_w = (draw_rect.width() - 32.0).max(10.0);
-            let track_y = draw_rect.bottom() - 3.0;
-            p.line_segment(
-                [
-                    egui::pos2(track_x0, track_y),
-                    egui::pos2(track_x0 + track_w * progress_left, track_y),
-                ],
-                Stroke::new(2.0, multiply_alpha(with_alpha(accent, 175), alpha)),
+            let track_rect = Rect::from_min_size(
+                egui::pos2(track_x0, draw_rect.bottom() - 4.5),
+                Vec2::new((track_w * progress_left).max(3.0), 3.0),
+            );
+            p.rect_filled(
+                track_rect,
+                CornerRadius::same(2),
+                multiply_alpha(with_alpha(accent, 185), alpha),
             );
         });
 }
@@ -1857,7 +1902,7 @@ pub fn glass_confirm_modal(
                             fill: multiply_alpha(with_alpha(DANGER_RED, 28), eased),
                             border: multiply_alpha(with_alpha(DANGER_RED, 92), eased),
                             border_width: 1.0,
-                            radius: 9,
+                            radius: 12,
                             specular_alpha: (90.0 * eased).round() as u8,
                             glow_color: None,
                             glow_alpha: 0,
@@ -1909,7 +1954,7 @@ pub fn glass_confirm_modal(
                     fill: multiply_alpha(pal.modal_fill, eased),
                     border: multiply_alpha(pal.border_hover, eased),
                     border_width: 1.0,
-                    radius: 14,
+                    radius: 20,
                     specular_alpha: (110.0 * eased).round() as u8,
                     glow_color: None,
                     glow_alpha: (14.0 * eased).round() as u8,

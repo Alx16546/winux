@@ -1,6 +1,7 @@
 use crate::config::{LinuxDetailsConfig, TopBarConfig};
 use crate::core::system_stats::{StaticSystemInfo, SystemSnapshot};
 use crate::platform::win32_types::compute_appbar_reserved_height;
+use crate::ui::anim_graphics::paint_fetch_logo_graphic;
 use crate::ui::motion::{ease_out_expo, MotionEngine, PerfTier, SpringSpec};
 use crate::ui::theme::{
     contrast_text_on, hex_to_color32, is_light_color, multiply_alpha, with_alpha, ThemeMode,
@@ -9,15 +10,10 @@ use crate::ui::theme::{
 use crate::ui::widgets::{build_themed_glass_shapes, GlassSurfaceSpec};
 use eframe::egui::epaint::Shape;
 use eframe::egui::{
-    self, Color32, CornerRadius, Frame, Margin, Vec2, ViewportBuilder, ViewportCommand, ViewportId,
-    WindowLevel,
+    self, Color32, CornerRadius, Frame, Margin, Stroke, StrokeKind, Vec2, ViewportBuilder,
+    ViewportCommand, ViewportId, WindowLevel,
 };
 use std::time::Instant;
-
-const WINUX_ASCII: &str = " ▄██▄  ▄██▄\n ▀██▀  ▀██▀\n ▄██▄  ▄██▄\n ▀██▀  ▀██▀\n  \\ WINUX /";
-const ARCH_ASCII: &str = "     /\\\n    /  \\\n   /\\   \\\n  /  __  \\\n /__/  \\__\\";
-const TUX_ASCII: &str = "   .--.\n  |o_o |\n  |:_/ |\n //   \\ \\\n(|     | )";
-const MINIMAL_ASCII: &str = " ┌───┐\n │ W │\n └───┘\n  WINUX";
 
 #[derive(Default)]
 pub struct WinuxFetchRuntimeState {
@@ -29,16 +25,6 @@ pub struct WinuxFetchRuntimeState {
 
 pub fn viewport_id() -> ViewportId {
     ViewportId::from_hash_of("winux_fetch_hud")
-}
-
-fn logo_art(style: &str) -> Option<&'static str> {
-    match style {
-        "arch" => Some(ARCH_ASCII),
-        "tux" => Some(TUX_ASCII),
-        "minimal" => Some(MINIMAL_ASCII),
-        "none" => None,
-        _ => Some(WINUX_ASCII),
-    }
 }
 
 fn gauge_bar(
@@ -54,27 +40,34 @@ fn gauge_bar(
     let pct = motion
         .spring_from(egui::Id::unique(id_salt), target, target, SpringSpec::SMOOTH)
         .clamp(0.0, 1.0);
-    let text_color = ThemePalette::for_mode(if light_bg {
+    let pal = ThemePalette::for_mode(if light_bg {
         ThemeMode::Light
     } else {
         ThemeMode::Dark
-    })
-    .text_primary;
+    });
     let desired = Vec2::new(ui.available_width(), 14.0);
     let (rect, _) = ui.allocate_exact_size(desired, egui::Sense::hover());
     let p = ui.painter();
     p.rect_filled(
         rect,
-        CornerRadius::same(5),
+        CornerRadius::same(7),
         if light_bg {
             Color32::from_rgba_unmultiplied(15, 23, 42, 20)
         } else {
             Color32::from_rgba_unmultiplied(255, 255, 255, 20)
         },
     );
+    p.rect_stroke(
+        rect,
+        CornerRadius::same(7),
+        Stroke::new(1.0, pal.border),
+        StrokeKind::Inside,
+    );
     let fill_rect =
         egui::Rect::from_min_size(rect.min, Vec2::new(rect.width() * pct, rect.height()));
-    p.rect_filled(fill_rect, CornerRadius::same(5), accent);
+    if fill_rect.width() >= 2.0 {
+        p.rect_filled(fill_rect, CornerRadius::same(7), accent);
+    }
     p.text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
@@ -83,7 +76,7 @@ fn gauge_bar(
         if pct > 0.45 {
             contrast_text_on(accent)
         } else {
-            text_color
+            pal.text_primary
         },
     );
 }
@@ -111,16 +104,16 @@ pub fn show_winuxfetch(
     let enter_t = ease_out_expo((elapsed / 0.34).clamp(0.0, 1.0));
 
     let (sw, sh) = (screen_size.0.max(400.0), screen_size.1.max(260.0));
-    let ascii = logo_art(&cfg.winuxfetch_logo_style);
+    let show_logo = cfg.winuxfetch_logo_style != "none";
 
     let line_count = usize::from(cfg.winuxfetch_show_os)
         + usize::from(cfg.winuxfetch_show_uptime)
         + usize::from(cfg.winuxfetch_show_preset)
         + usize::from(cfg.winuxfetch_show_disk);
     let gauge_count = usize::from(cfg.winuxfetch_show_cpu) + usize::from(cfg.winuxfetch_show_ram);
-    let base_w = if ascii.is_some() { 376.0f32 } else { 256.0f32 };
+    let base_w = if show_logo { 376.0f32 } else { 256.0f32 };
     let content_h = 28.0 + 22.0 + line_count as f32 * 18.0 + gauge_count as f32 * 20.0 + 24.0;
-    let min_logo_h = if ascii.is_some() { 130.0 } else { 86.0 };
+    let min_logo_h = if show_logo { 130.0 } else { 86.0 };
 
     let w = base_w.min((sw - 24.0).max(220.0));
     let h = content_h.max(min_logo_h).clamp(88.0, (sh - 40.0).max(120.0));
@@ -245,13 +238,14 @@ pub fn show_winuxfetch(
                 ui.painter().set(bg_slot, Shape::Vec(shapes));
 
                 ui.horizontal_centered(|ui| {
-                    if let Some(art) = ascii {
-                        ui.label(
-                            egui::RichText::new(art)
-                                .monospace()
-                                .strong()
-                                .size(11.0)
-                                .color(accent),
+                    if show_logo {
+                        let (logo_rect, _) =
+                            ui.allocate_exact_size(Vec2::splat(78.0), egui::Sense::hover());
+                        paint_fetch_logo_graphic(
+                            ui.painter(),
+                            &cfg.winuxfetch_logo_style,
+                            logo_rect,
+                            accent,
                         );
                         ui.add_space(12.0);
                     }

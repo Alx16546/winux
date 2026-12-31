@@ -99,11 +99,13 @@ fn clamping_and_invalid_values() {
 }
 
 #[test]
-fn all_six_presets_valid_and_isolated() {
+fn all_eight_presets_and_nine_animations_valid_and_isolated() {
     let expected = [
         "windows_classic",
         "cosmic_black_hole",
         "supernova_ultra",
+        "minimal_studio",
+        "retro_arcade_80s",
         "hyprland_neon",
         "arch_minimal",
         "retro_crt",
@@ -124,6 +126,22 @@ fn all_six_presets_valid_and_isolated() {
     assert_eq!(sn.shutdown_fx.animation, "supernova");
     assert_eq!(sn.shutdown_fx.render_mode, "gpu");
     assert!(sn.shutdown_fx.show_fps);
+
+    let ms = get_preset_config("minimal_studio").unwrap();
+    assert_eq!(ms.shutdown_fx.animation, "minimal_iris");
+    let ra = get_preset_config("retro_arcade_80s").unwrap();
+    assert_eq!(ra.shutdown_fx.animation, "retro_arcade");
+
+    assert_eq!(winux::effects::AnimationKind::ALL.len(), 9);
+    for &kind in winux::effects::AnimationKind::ALL {
+        let k = kind.as_key();
+        let val = json!({ "shutdown_fx": { "animation": k } });
+        let parsed = WinuxConfig::from_json_value(&val);
+        assert_eq!(
+            parsed.shutdown_fx.animation, k,
+            "animation key {k} must round-trip without fallback"
+        );
+    }
 }
 
 #[test]

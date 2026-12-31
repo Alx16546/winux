@@ -1,36 +1,34 @@
-# Winux alpha 1.3.7 (Flat Glass UI + Tray Menu Fix + Auto-Update)
+# Winux alpha 2.0.0 (Vector Graphics UI + 3 New Animations + Continuous Shutdown)
 
-Utilidad de personalización nativa en **Rust** para **Windows 10/11** con estética **Flat UI + Glassmorphism sobrio** inspirada en **macOS System Settings / Google Material 3**, **menú de bandeja aislado en un hilo Win32 dedicado**, **inicio automático al arrancar Windows** y **verificación y actualización desde GitHub (`Alx16546/winux`)**.
+Utilidad de personalización nativa en **Rust** para **Windows 10/11** con **9 animaciones vectoriales definidas** (WGSL + CPU Rayon), **toda la interfaz con bordes redondeados y gráficos procedurales nítidos**, **apagado continuo en negro puro sin volver al escritorio**, **menú de bandeja aislado en un hilo Win32 dedicado**, **inicio automático con Windows** y **actualizaciones desde GitHub (`Alx16546/winux`)**.
 
-> **Novedad en alpha 1.3.7**: Se corrige de raíz el cierre del menú contextual al mover el mouse desde el menú de aplicaciones en segundo plano (`^`), se mejoran la restauración desde ventana minimizada y el foco de los menús flotantes, y la interfaz adopta un diseño formal, serio y profesional estilo Apple / Google.
+> **Novedad en alpha 2.0.0**: Llegan **3 nuevas animaciones procedurales** (`MinimalIris`, `RetroArcade` y `RetroScope`), se reemplazan las vistas cuadradas/ASCII por **gráficos vectoriales redondeados ultra definidos en toda la app** (incluyendo galería 3×3 interactiva, WinuxFetch y menú de energía), y las animaciones de energía mantienen **negro continuo en todos los monitores** hasta que el equipo se apaga (sin el parpadeo de 1 segundo al escritorio).
 
 ---
 
-## Novedades principales de Winux alpha 1.3.7
+## Novedades principales de Winux alpha 2.0.0
 
-- **Corrección definitiva del menú de bandeja en Windows 10/11**:
-  - El icono de bandeja y su menú contextual ahora se ejecutan en un **hilo Win32 dedicado (`winux-tray-loop`)**, completamente aislado del hilo principal de `eframe`/`winit`.
-  - Se desactiva `menu_on_left_click` para evitar que clic izquierdo abra simultáneamente el menú y robe el foco cerrándolo al instante.
-  - Los trabajadores en segundo plano pausan automáticamente sus ajustes (`Shell_TrayWnd`, `SetWindowRgn`, DWM, `HWND_TOPMOST`) mientras un menú contextual (`#32768`) o el flyout de iconos ocultos (`NotifyIconOverflowWindow` / `TopLevelWindowForOverflowXamlIsland`) está abierto.
-  - El despertar desde bandeja funciona aunque la barra superior y el HUD estén desactivados, y restaurar desde la ventana minimizada (`-`) ejecuta `Minimized(false)` + `SW_RESTORE` + `SetForegroundWindow`.
-- **Correcciones adicionales**:
-  - Foco inicial garantizado en **Opciones de energía** y **Lanzador rápido (Rofi)**, con cierre automático de Rofi al perder el foco.
-  - Contraste automático (`contrast_text_on`) en botones primarios, indicador de espacio de trabajo, Rofi y barras de WinuxFetch sobre colores de acento claros.
-  - Color nativo de barra de título DWM (`DWMWA_CAPTION_COLOR`) alineado con Modo Oscuro y Modo Claro en Windows 11, y limpieza inmediata del icono de bandeja al salir.
-- **Rediseño formal Flat UI + Glassmorphism (macOS / Apple / Google)**:
-  - Paletas neutras grafito (Oscuro) y porcelana (Claro), fondo ambiental arquitectónico, bordes `1px` nítidos y reflejos ópticos neutros sin halos neón ni dispersión prismática.
-  - Barra lateral simplificada, sección **Acerca de Winux** limpia y copy ejecutivo en español.
+- **3 nuevas animaciones vectoriales de alta definición (cero aspecto borroso / IA)**:
+  - **Iris Minimalista (`minimal_iris`)**: obturador geométrico de 6 hojas con líneas de precisión, anillo de acento y audio minimalista sintetizado.
+  - **Retro Arcade (`retro_arcade`)**: sol vectorial segmentado con perspectiva en cuadrícula años 80 y audio retro synth sintetizado.
+  - **Osciloscopio (`retro_scope`)**: trazo de fósforo vectorial con retícula analógica, onda amortiguada doble y audio de barrido sintetizado.
+  - Todas las animaciones existentes (*Agujero Negro*, *Supernova*, *TV CRT*, *Systemd TTY*, *Matrix*, *Glitch*) ahora usan primitivas SDF redondeadas y anti-aliasing analítico en WGSL y CPU Rayon.
+- **Toda la interfaz con bordes redondeados nítidos y gráficos vectoriales**:
+  - Galería interactiva **3×3 de gráficos vectoriales** en *Efectos de energía* con etiqueta de categoría, selección directa y vista previa rápida.
+  - Miniatura vectorial en vivo dentro del selector del *Menú de Energía*, emblemas vectoriales redondeados en *WinuxFetch HUD* (reemplazando el arte ASCII), cápsulas de telemetría en la barra superior, tarjetas y botones con curvas suaves (`corner_steps` aumentado, `feathering = 1.0`, `bezier_tolerance = 0.08`) y ventanas nativas Windows 11 con `DWMWCP_ROUND`.
+  - **8 perfiles incluidos**: se añaden `minimal_studio` y `retro_arcade_80s`.
+- **Apagado continuo sin parpadeo al escritorio**:
+  - Nuevo estado `OverlayPhase::HoldingBlackout` que mantiene negro sólido `#000000` en todos los monitores después de terminar la animación hasta que Windows completa el apagado/reinicio/cierre de sesión.
+  - El comando de apagado (`shutdown`) se ejecuta con `CREATE_NO_WINDOW`, sin restaurar la barra de tareas ni el AppBar antes del apagado, y sin bloquear `WM_CLOSE` durante el cierre del sistema.
 - **Funciones heredadas**:
-  - Inicio automático con Windows (`HKCU\...\Run` con migración única desde `alpha 1.0–1.3.5`).
-  - Verificación y actualización en 1 clic desde GitHub (`Alx16546/winux`).
-  - Barra superior fijada al espacio reservado (`ABM_QUERYPOS` → `ABM_SETPOS` + `pin_window_rect`), fuentes Apple/Google y animaciones fluidas (`0.97` press, `30+ FPS`).
+  - Menú de bandeja aislado en hilo Win32 dedicado (`winux-tray-loop`), inicio automático con Windows (`HKCU\...\Run`) y verificación/actualización en 1 clic desde GitHub (`Alx16546/winux`).
 
 ---
 
 ## Instalación y ejecución en Windows
 
 ### Opción recomendada (Release ZIP)
-1. Descarga **`Winux-v1.3.7-Windows-x64.zip`** desde GitHub Releases.
+1. Descarga **`Winux-v2.0.0-Windows-x64.zip`** desde GitHub Releases.
 2. Descomprime el ZIP en una carpeta con permisos de escritura (para permitir actualizaciones automáticas en 1 clic).
 3. Haz doble clic en **`Winux.exe`** (no requiere Python ni dependencias).
 
@@ -42,17 +40,20 @@ cargo build --release
 
 ### Línea de comandos útil
 ```powershell
-Winux.exe                        # Abrir Centro de Control
-Winux.exe --autostart            # Inicio automático (reintenta conexión con GitHub)
-Winux.exe --check-update         # Comprobar si hay nueva versión en GitHub y salir
-Winux.exe --preview black_hole   # Probar Agujero Negro (seguro)
-Winux.exe --preview supernova    # Probar Supernova Cósmica
-Winux.exe --preview systemd_linux
-Winux.exe --power-menu           # Abrir directamente el Menú de Energía
-Winux.exe --minimized            # Iniciar en la bandeja del sistema
-Winux.exe --restore              # Restaurar barra y bordes originales
-Winux.exe --benchmark            # Medir FPS/ms en Modo Oscuro/Claro y motor multicore
-Winux.exe --simulate             # Modo simulación (sin tocar Win32)
+Winux.exe                          # Abrir Centro de Control
+Winux.exe --autostart              # Inicio automático (reintenta conexión con GitHub)
+Winux.exe --check-update           # Comprobar si hay nueva versión en GitHub y salir
+Winux.exe --preview black_hole     # Probar Agujero Negro (seguro)
+Winux.exe --preview supernova      # Probar Supernova Cósmica
+Winux.exe --preview minimal_iris   # Probar Iris Minimalista (nuevo)
+Winux.exe --preview retro_arcade   # Probar Retro Arcade Vector (nuevo)
+Winux.exe --preview retro_scope    # Probar Osciloscopio Vectorial (nuevo)
+Winux.exe --preview systemd_linux  # Probar Systemd TTY
+Winux.exe --power-menu             # Abrir directamente el Menú de Energía
+Winux.exe --minimized              # Iniciar en la bandeja del sistema
+Winux.exe --restore                # Restaurar barra y bordes originales
+Winux.exe --benchmark              # Medir FPS/ms en Modo Oscuro/Claro y motor multicore
+Winux.exe --simulate               # Modo simulación (sin tocar Win32)
 ```
 
 ---
@@ -62,7 +63,7 @@ Winux.exe --simulate             # Modo simulación (sin tocar Win32)
 | Atajo | Acción |
 | --- | --- |
 | `Ctrl+Alt+P` | Abrir Menú de Energía Winux |
-| `Alt+Space` | Abrir / cerrar Lanzador rápido Rofi |
+| `Alt+Space` | Abrir / cerrar Lanzador rápido Rofi (`:iris`, `:arcade`, `:osciloscopio`) |
 | `Ctrl+Alt+Flechas` | Tiling de ventana activa (izquierda, derecha, arriba, abajo) |
 | `Ctrl+Alt+1..4` | Cuadrantes de tiling (si se activa en *Detalles Linux*) |
 | `Esc` | Cancelar vista previa, confirmación o cerrar menús flotantes |
@@ -75,4 +76,4 @@ Winux.exe --simulate             # Modo simulación (sin tocar Win32)
 cargo clippy --all-targets -- -D warnings
 cargo test --all-targets
 ```
-Incluye validación semántica del shader WGSL con `naga`, pruebas del ciclo asíncrono/prearmado de apagado, geometría AppBar/pinning/workarea/tiling (`top`/`bottom` y cuadrantes), filtros de clases de Shell/menús/flyouts en `win32_tests.rs`, compatibilidad retroactiva y migración única de `config.json` (`alpha 1.0–1.3.7`), parser/comparador SemVer/validador de URLs y script de actualización en `updater_tests.rs`, temas Oscuro/Claro y fuentes Apple/Google, 27 iconos vectoriales, estabilidad de resortes `FLUID`/`ELASTIC`, banner de actualización y presupuesto 30+ FPS en todas las páginas.
+Incluye validación semántica del shader WGSL con `naga` (128 bytes de `ShutdownUniforms`), evolución y cierre en negro de las 9 animaciones, síntesis WAV de 7 efectos de audio, ciclo de vida asíncrono y apagado continuo (`HoldingBlackout` con despacho único), verificación de límites de los 9 gráficos vectoriales de animación y 4 emblemas WinuxFetch, los 8 perfiles y validación de las 9 claves en `config_tests.rs`, comandos Rofi (`:iris`, `:arcade`, `:osciloscopio`), filtros Shell/AppBar/tiling en `win32_tests.rs`, `updater_tests.rs`, temas Oscuro/Claro + fuentes Apple/Google y presupuesto 30+ FPS / `< 250` primitivas en todas las páginas.

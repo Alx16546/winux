@@ -137,19 +137,21 @@ pub fn build_simulated_desktop(width: u32, height: u32) -> DesktopFrame {
                 )
             };
 
-            // Glowing nebula orb
-            let ox = (vx - 0.51) / 0.21;
-            let oy = (vy - 0.44) / 0.32;
-            let od2 = ox * ox + oy * oy;
-            if od2 < 1.0 {
-                let oa = (1.0 - od2).powi(2) * 0.46;
-                let mix_t = (vx * 0.6 + vy * 0.4).clamp(0.0, 1.0);
-                let or = 124.0 * (1.0 - mix_t);
-                let og = 92.0 * (1.0 - mix_t) + 212.0 * mix_t;
-                let ob = 255.0;
-                r = r * (1.0 - oa) + or * oa;
-                gr = gr * (1.0 - oa) + og * oa;
-                b = b * (1.0 - oa) + ob * oa;
+            // Subtle architectural diagonal contour band (crisp, non-blurry matte look)
+            let band = ((vx * 0.72 + vy * 0.28) - 0.52).abs();
+            if band < 0.008 {
+                let b_a = (1.0 - band / 0.008) * 0.28;
+                r = r * (1.0 - b_a) + 124.0 * b_a;
+                gr = gr * (1.0 - b_a) + 92.0 * b_a;
+                b = b * (1.0 - b_a) + 255.0 * b_a;
+            }
+            let ring_d = (((vx - 0.50) * (wf / hf)).powi(2) + (vy - 0.45).powi(2)).sqrt();
+            let ring_edge = (ring_d - 0.26).abs();
+            if ring_edge < 0.0045 {
+                let ra = (1.0 - ring_edge / 0.0045) * 0.32;
+                r = r * (1.0 - ra) + 56.0 * ra;
+                gr = gr * (1.0 - ra) + 189.0 * ra;
+                b = b * (1.0 - ra) + 248.0 * ra;
             }
 
             // Reference warp grid
@@ -227,7 +229,7 @@ pub fn build_simulated_desktop(width: u32, height: u32) -> DesktopFrame {
             ry: wy,
             rw: ww,
             rh: wh,
-            rad: 12.0,
+            rad: 16.0,
             rgb: [13, 15, 24],
             alpha: 0.92,
             border: Some(([124, 92, 255], 0.92, 2.0)),
@@ -240,7 +242,7 @@ pub fn build_simulated_desktop(width: u32, height: u32) -> DesktopFrame {
             ry: wy + 2,
             rw: ww - 4,
             rh: (wh / 9).clamp(14, 30),
-            rad: 8.0,
+            rad: 11.0,
             rgb: [30, 35, 54],
             alpha: 0.98,
             border: None,
@@ -297,7 +299,7 @@ pub fn build_simulated_desktop(width: u32, height: u32) -> DesktopFrame {
             ry: by,
             rw: bw,
             rh: bh,
-            rad: 12.0,
+            rad: 16.0,
             rgb: [22, 26, 42],
             alpha: 0.92,
             border: Some(([0, 212, 255], 0.9, 2.0)),

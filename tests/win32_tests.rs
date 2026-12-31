@@ -62,6 +62,15 @@ fn rofi_safe_calculator_and_queries() {
     let sn = query_items(":supernova", &apps);
     assert!(!sn.is_empty() && sn[0].payload == "preview:supernova");
 
+    let iris = query_items(":iris", &apps);
+    assert!(!iris.is_empty() && iris[0].payload == "preview:minimal_iris");
+
+    let arcade = query_items(":arcade", &apps);
+    assert!(!arcade.is_empty() && arcade[0].payload == "preview:retro_arcade");
+
+    let scope = query_items(":osciloscopio", &apps);
+    assert!(!scope.is_empty() && scope[0].payload == "preview:retro_scope");
+
     let term = query_items("term", &apps);
     assert!(term.iter().any(|a| a.label.contains("Terminal")));
 }

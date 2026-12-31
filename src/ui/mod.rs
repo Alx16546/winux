@@ -1,3 +1,4 @@
+pub mod anim_graphics;
 pub mod app;
 pub mod control_center;
 pub mod icons;

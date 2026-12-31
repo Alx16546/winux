@@ -22,7 +22,7 @@ pub const TEXT_BODY: Color32 = Color32::from_rgb(0xd8, 0xdc, 0xe3);
 pub const TEXT_MUTED: Color32 = Color32::from_rgb(0x8e, 0x95, 0xa3);
 pub const DANGER_RED: Color32 = Color32::from_rgb(0xff, 0x45, 0x3a);
 
-// Liquid Glassmorphism tokens (Winux alpha 1.3.7 App UI — Modo Oscuro).
+// Liquid Glassmorphism tokens (Winux alpha 2.0.0 App UI — Modo Oscuro).
 pub const GLASS_SIDEBAR_FILL: Color32 = Color32::from_rgba_unmultiplied_const(21, 24, 32, 224);
 pub const GLASS_SIDEBAR_QUALITY: Color32 = Color32::from_rgba_unmultiplied_const(21, 24, 32, 218);
 pub const GLASS_CARD_FILL: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 11);
@@ -648,35 +648,35 @@ pub fn apply_winux_theme_for_theme(ctx: &egui::Context, accent_hex: &str, theme:
     visuals.widgets.noninteractive.weak_bg_fill = pal.popup_fill;
     visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, pal.border);
     visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, pal.text_body);
-    visuals.widgets.noninteractive.corner_radius = CornerRadius::same(10);
+    visuals.widgets.noninteractive.corner_radius = CornerRadius::same(12);
 
     visuals.widgets.inactive.bg_fill = pal.control_fill;
     visuals.widgets.inactive.weak_bg_fill = pal.control_fill;
     visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, pal.border);
     visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, pal.text_body);
-    visuals.widgets.inactive.corner_radius = CornerRadius::same(9);
+    visuals.widgets.inactive.corner_radius = CornerRadius::same(11);
 
     visuals.widgets.hovered.bg_fill = pal.control_hover;
     visuals.widgets.hovered.weak_bg_fill = pal.control_hover;
     visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, pal.border_hover);
     visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, pal.text_primary);
-    visuals.widgets.hovered.corner_radius = CornerRadius::same(9);
+    visuals.widgets.hovered.corner_radius = CornerRadius::same(11);
 
     visuals.widgets.active.bg_fill = with_alpha(accent, 215);
     visuals.widgets.active.weak_bg_fill = accent;
     visuals.widgets.active.bg_stroke = Stroke::NONE;
     visuals.widgets.active.fg_stroke = Stroke::new(1.0, contrast_text_on(accent));
-    visuals.widgets.active.corner_radius = CornerRadius::same(9);
+    visuals.widgets.active.corner_radius = CornerRadius::same(11);
 
     visuals.widgets.open.bg_fill = pal.open_fill;
     visuals.widgets.open.weak_bg_fill = pal.open_fill;
     visuals.widgets.open.bg_stroke = Stroke::new(1.0, with_alpha(accent, 145));
     visuals.widgets.open.fg_stroke = Stroke::new(1.0, pal.text_primary);
-    visuals.widgets.open.corner_radius = CornerRadius::same(9);
+    visuals.widgets.open.corner_radius = CornerRadius::same(11);
 
     visuals.window_stroke = Stroke::new(1.0, pal.border_hover);
-    visuals.window_corner_radius = CornerRadius::same(12);
-    visuals.menu_corner_radius = CornerRadius::same(10);
+    visuals.window_corner_radius = CornerRadius::same(16);
+    visuals.menu_corner_radius = CornerRadius::same(14);
     visuals.window_shadow = Shadow {
         offset: [0, 8],
         blur: if theme.is_light() { 18 } else { 20 },
@@ -704,11 +704,14 @@ pub fn apply_winux_theme_for_theme(ctx: &egui::Context, accent_hex: &str, theme:
         style.spacing.scroll.floating_allocated_width = 0.0;
     });
 
-    // Maximize tessellation performance across all GPUs/CPUs.
+    // Maximize tessellation clarity and rounded-corner anti-aliasing across all GPUs/CPUs.
     ctx.tessellation_options_mut(|t| {
         t.coarse_tessellation_culling = true;
         t.prerasterized_discs = true;
         t.round_text_to_pixels = true;
         t.round_rects_to_pixels = true;
+        t.feathering = true;
+        t.feathering_size_in_pixels = 1.0;
+        t.bezier_tolerance = 0.08;
     });
 }

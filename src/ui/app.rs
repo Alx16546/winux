@@ -290,7 +290,7 @@ impl Drop for EnforcementWorker {
     }
 }
 
-pub const CONTROL_CENTER_TITLE: &str = "Winux alpha 1.3.7 — Centro de Control";
+pub const CONTROL_CENTER_TITLE: &str = "Winux alpha 2.0.0 — Centro de Control";
 
 #[cfg(target_os = "windows")]
 fn apply_titlebar_theme_if_windows(backend: &dyn PlatformBackend, is_dark: bool) {
@@ -299,6 +299,7 @@ fn apply_titlebar_theme_if_windows(backend: &dyn PlatformBackend, is_dark: bool)
         let dark: u32 = u32::from(is_dark);
         // COLORREF (0x00BBGGRR) matching BG_ROOT: #101217 (dark) / #f5f6f8 (light).
         let caption_color: u32 = if is_dark { 0x0017_1210 } else { 0x00F8_F6F5 };
+        let corner_pref: u32 = crate::platform::win32_types::DWMWCP_ROUND;
         unsafe {
             windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(
                 hwnd as windows_sys::Win32::Foundation::HWND,
@@ -310,6 +311,12 @@ fn apply_titlebar_theme_if_windows(backend: &dyn PlatformBackend, is_dark: bool)
                 hwnd as windows_sys::Win32::Foundation::HWND,
                 crate::platform::win32_types::DWMWA_CAPTION_COLOR,
                 (&caption_color as *const u32).cast::<std::ffi::c_void>(),
+                std::mem::size_of::<u32>() as u32,
+            );
+            windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(
+                hwnd as windows_sys::Win32::Foundation::HWND,
+                crate::platform::win32_types::DWMWA_WINDOW_CORNER_PREFERENCE,
+                (&corner_pref as *const u32).cast::<std::ffi::c_void>(),
                 std::mem::size_of::<u32>() as u32,
             );
         }
@@ -389,6 +396,8 @@ mod tray_mod {
                 let m_power = MenuItem::with_id("power", "Menú de energía", true, None);
                 let m_bh = MenuItem::with_id("bh", "Vista previa: Agujero Negro", true, None);
                 let m_sn = MenuItem::with_id("sn", "Vista previa: Supernova", true, None);
+                let m_iris = MenuItem::with_id("iris", "Vista previa: Iris Minimalista", true, None);
+                let m_arcade = MenuItem::with_id("arcade", "Vista previa: Retro Arcade", true, None);
                 let m_rofi = MenuItem::with_id("rofi", "Lanzador rápido", true, None);
                 let m_top = MenuItem::with_id("topbar", "Alternar barra superior", true, None);
                 let m_updates = MenuItem::with_id("updates", "Buscar actualizaciones", true, None);
@@ -401,6 +410,8 @@ mod tray_mod {
                 let _ = menu.append(&m_power);
                 let _ = menu.append(&m_bh);
                 let _ = menu.append(&m_sn);
+                let _ = menu.append(&m_iris);
+                let _ = menu.append(&m_arcade);
                 let _ = menu.append(&m_rofi);
                 let _ = menu.append(&m_top);
                 let _ = menu.append(&PredefinedMenuItem::separator());
@@ -417,6 +428,8 @@ mod tray_mod {
                         "power" => Some(AppEvent::OpenPowerMenu),
                         "bh" => Some(AppEvent::PreviewAnimation("black_hole".to_string())),
                         "sn" => Some(AppEvent::PreviewAnimation("supernova".to_string())),
+                        "iris" => Some(AppEvent::PreviewAnimation("minimal_iris".to_string())),
+                        "arcade" => Some(AppEvent::PreviewAnimation("retro_arcade".to_string())),
                         "rofi" => Some(AppEvent::ToggleRofi),
                         "topbar" => Some(AppEvent::ToggleTopBar),
                         "updates" => Some(AppEvent::CheckUpdates),
@@ -445,7 +458,7 @@ mod tray_mod {
                 // Disable menu_on_left_click so left click solely opens Control Center
                 // instead of opening the popup menu and immediately cancelling it by stealing focus.
                 let Ok(tray) = TrayIconBuilder::new()
-                    .with_tooltip("Winux alpha 1.3.7")
+                    .with_tooltip("Winux alpha 2.0.0")
                     .with_menu(Box::new(menu))
                     .with_menu_on_left_click(false)
                     .with_menu_on_right_click(true)
@@ -1198,14 +1211,20 @@ impl WinuxApp {
     }
 
     fn cleanup(&mut self) {
+        let shutting_down = self
+            .active_overlay
+            .as_ref()
+            .is_some_and(|o| o.is_power_shutdown_active());
         if let Some(overlay) = self.active_overlay.as_mut() {
             overlay.cancel_and_cleanup();
         }
         self._tray = None;
         self.flush_pending_config_save();
-        self.clear_appbar_state();
+        if !shutting_down {
+            self.clear_appbar_state();
+        }
         self.enforcer = None;
-        if !self.config.system.keep_changes_on_exit && !self.quit_when_overlay_done {
+        if !shutting_down && !self.config.system.keep_changes_on_exit && !self.quit_when_overlay_done {
             self.backend.restore_taskbar();
             self.backend.restore_window_effects();
         }
@@ -1229,8 +1248,13 @@ impl eframe::App for WinuxApp {
             }
         }
 
+        let shutting_down = self
+            .active_overlay
+            .as_ref()
+            .is_some_and(|o| o.is_power_shutdown_active());
         if self.has_tray
             && !self.quitting
+            && !shutting_down
             && ctx.input(|i| i.viewport().close_requested())
         {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
@@ -1269,8 +1293,12 @@ impl eframe::App for WinuxApp {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
 
-        if self.active_overlay.is_some() {
-            ctx.request_repaint();
+        if let Some(overlay) = self.active_overlay.as_ref() {
+            if overlay.is_holding_blackout() {
+                ctx.request_repaint_after(Duration::from_millis(33));
+            } else {
+                ctx.request_repaint();
+            }
         } else if self.config.top_bar.enabled || self.config.linux_details.winuxfetch_enabled {
             ctx.request_repaint_after(Duration::from_millis(1000));
         }
@@ -1488,7 +1516,7 @@ impl eframe::App for WinuxApp {
                 self.fetch_state = WinuxFetchRuntimeState::default();
                 match outcome {
                     OverlayOutcome::Finished(act) => {
-                        if act != PowerAction::Preview {
+                        if act != PowerAction::Preview && !overlay.was_power_dispatched() {
                             self.backend.execute_power_action(act);
                         }
                         if self.quit_when_overlay_done {

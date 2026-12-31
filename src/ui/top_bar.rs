@@ -331,12 +331,12 @@ pub fn show_top_bar(
                                     let bg_a = (46.0 + 48.0 * anim.hover) as u8;
                                     ui.painter().rect_filled(
                                         draw_logo,
-                                        CornerRadius::same(6),
+                                        CornerRadius::same(10),
                                         with_alpha(accent, bg_a),
                                     );
                                     ui.painter().rect_stroke(
                                         draw_logo,
-                                        CornerRadius::same(6),
+                                        CornerRadius::same(10),
                                         Stroke::new(1.0, with_alpha(accent, 130)),
                                         egui::StrokeKind::Inside,
                                     );
@@ -404,7 +404,7 @@ pub fn show_top_bar(
                                         if act_t < 0.9 {
                                             ui.painter().rect_filled(
                                                 draw_ws,
-                                                CornerRadius::same(5),
+                                                CornerRadius::same(9),
                                                 lerp_color(inactive_bg, pal.control_hover, w_anim.hover * 0.6),
                                             );
                                         }
@@ -430,7 +430,7 @@ pub fn show_top_bar(
                                         .expand2(Vec2::new(stretch * 0.5, 0.0));
                                         ui.painter().set(
                                             ws_slot,
-                                            Shape::rect_filled(pill, CornerRadius::same(5), accent),
+                                            Shape::rect_filled(pill, CornerRadius::same(9), accent),
                                         );
                                     }
                                 }
@@ -525,19 +525,19 @@ pub fn show_top_bar(
                                     if preparing_power {
                                         ui.painter().rect_filled(
                                             draw_pwr.expand(2.0 + 1.8 * pulse),
-                                            CornerRadius::same(8),
+                                            CornerRadius::same(12),
                                             with_alpha(WARNING_AMBER, (36.0 * (1.0 - pulse * 0.4)) as u8),
                                         );
                                     }
                                     let bg_a = (46.0 + 50.0 * p_anim.hover + 28.0 * pulse) as u8;
                                     ui.painter().rect_filled(
                                         draw_pwr,
-                                        CornerRadius::same(6),
+                                        CornerRadius::same(10),
                                         with_alpha(pwr_col, bg_a),
                                     );
                                     ui.painter().rect_stroke(
                                         draw_pwr,
-                                        CornerRadius::same(6),
+                                        CornerRadius::same(10),
                                         Stroke::new(1.0, with_alpha(pwr_col, 145)),
                                         egui::StrokeKind::Inside,
                                     );
@@ -570,6 +570,39 @@ pub fn show_top_bar(
                                         actions.power_clicked = true;
                                     }
                                 }
+                                let draw_telemetry_pill = |ui: &mut egui::Ui, label: String, col: Color32| {
+                                    let galley = ui.painter().layout_no_wrap(
+                                        label,
+                                        egui::FontId::proportional(10.2),
+                                        col,
+                                    );
+                                    let pill_w = galley.size().x + 12.0;
+                                    let (pill_r, _) =
+                                        ui.allocate_exact_size(Vec2::new(pill_w, 19.0), Sense::hover());
+                                    ui.painter().rect_filled(
+                                        pill_r,
+                                        CornerRadius::same(8),
+                                        with_alpha(col, if light_bar { 22 } else { 26 }),
+                                    );
+                                    ui.painter().rect_stroke(
+                                        pill_r,
+                                        CornerRadius::same(8),
+                                        Stroke::new(
+                                            1.0,
+                                            with_alpha(col, if light_bar { 72 } else { 84 }),
+                                        ),
+                                        egui::StrokeKind::Inside,
+                                    );
+                                    ui.painter().galley(
+                                        egui::pos2(
+                                            pill_r.center().x - galley.size().x * 0.5,
+                                            pill_r.center().y - galley.size().y * 0.5,
+                                        ),
+                                        galley,
+                                        col,
+                                    );
+                                };
+                                ui.spacing_mut().item_spacing.x = 6.0;
                                 if cfg.show_battery
                                     && let Some(pct) = snap.battery_percent
                                 {
@@ -578,54 +611,47 @@ pub fn show_top_bar(
                                     } else {
                                         ""
                                     };
-                                    ui.label(
-                                        egui::RichText::new(format!("BAT {pct}%{plug}"))
-                                            .size(10.6)
-                                            .strong()
-                                            .color(if light_bar {
-                                                Color32::from_rgb(0xb4, 0x53, 0x09)
-                                            } else {
-                                                Color32::from_rgb(0xfb, 0xbf, 0x24)
-                                            }),
-                                    );
+                                    let bat_col = if light_bar {
+                                        Color32::from_rgb(0xb4, 0x53, 0x09)
+                                    } else {
+                                        Color32::from_rgb(0xfb, 0xbf, 0x24)
+                                    };
+                                    draw_telemetry_pill(ui, format!("BAT {pct}%{plug}"), bat_col);
                                 }
                                 if cfg.show_network && right_rect.width() >= 250.0 {
-                                    ui.label(
-                                        egui::RichText::new(format!(
-                                            "RX {}",
-                                            format_rate(snap.net_rx_kbps)
-                                        ))
-                                        .size(10.6)
-                                        .strong()
-                                        .color(if light_bar {
-                                            Color32::from_rgb(0x15, 0x80, 0x3d)
-                                        } else {
-                                            Color32::from_rgb(0x4a, 0xde, 0x80)
-                                        }),
+                                    let rx_col = if light_bar {
+                                        Color32::from_rgb(0x15, 0x80, 0x3d)
+                                    } else {
+                                        Color32::from_rgb(0x4a, 0xde, 0x80)
+                                    };
+                                    draw_telemetry_pill(
+                                        ui,
+                                        format!("RX {}", format_rate(snap.net_rx_kbps)),
+                                        rx_col,
                                     );
                                 }
                                 if cfg.show_ram {
-                                    ui.label(
-                                        egui::RichText::new(format!("RAM {:.0}%", snap.ram_percent))
-                                            .size(10.6)
-                                            .strong()
-                                            .color(if light_bar {
-                                                Color32::from_rgb(0x7e, 0x22, 0xce)
-                                            } else {
-                                                Color32::from_rgb(0xc0, 0x84, 0xfc)
-                                            }),
+                                    let ram_col = if light_bar {
+                                        Color32::from_rgb(0x7e, 0x22, 0xce)
+                                    } else {
+                                        Color32::from_rgb(0xc0, 0x84, 0xfc)
+                                    };
+                                    draw_telemetry_pill(
+                                        ui,
+                                        format!("RAM {:.0}%", snap.ram_percent),
+                                        ram_col,
                                     );
                                 }
                                 if cfg.show_cpu {
-                                    ui.label(
-                                        egui::RichText::new(format!("CPU {:.0}%", snap.cpu_percent))
-                                            .size(10.6)
-                                            .strong()
-                                            .color(if light_bar {
-                                                Color32::from_rgb(0x03, 0x69, 0xa1)
-                                            } else {
-                                                Color32::from_rgb(0x38, 0xbd, 0xf8)
-                                            }),
+                                    let cpu_col = if light_bar {
+                                        Color32::from_rgb(0x03, 0x69, 0xa1)
+                                    } else {
+                                        Color32::from_rgb(0x38, 0xbd, 0xf8)
+                                    };
+                                    draw_telemetry_pill(
+                                        ui,
+                                        format!("CPU {:.0}%", snap.cpu_percent),
+                                        cpu_col,
                                     );
                                 }
                             });
