@@ -2,16 +2,17 @@ use crate::config::{get_backup_state_path, TaskbarConfig};
 use crate::platform::win32_types::{
     adapt_window_rect_for_workarea, clamp_appbar_rect_after_query, compute_tile_rect,
     corner_preference_code, hex_to_colorref, is_active_shell_overlay_class, is_shell_skip_class,
-    is_winux_window_title, rgba_to_abgr_u32, should_apply_floating_dock, AccentPolicy,
-    RegistryBackupEntry, WinRect, WindowCompositionAttribData, ACCENT_DISABLED,
-    ACCENT_ENABLE_ACRYLICBLURBEHIND, ACCENT_ENABLE_BLURBEHIND, ACCENT_ENABLE_GRADIENT,
-    ACCENT_ENABLE_TRANSPARENTGRADIENT, DWMNCRP_DISABLED, DWMNCRP_USEWINDOWSTYLE, DWMWCP_DEFAULT,
-    DWMWCP_DONOTROUND, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_COLOR_DEFAULT,
-    DWMWA_COLOR_NONE, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_NCRENDERING_POLICY,
-    DWMWA_WINDOW_CORNER_PREFERENCE, EWX_LOGOFF, GWL_EXSTYLE, LWA_ALPHA, SPI_GETWORKAREA,
-    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
-    SW_HIDE, SW_MAXIMIZE, SW_RESTORE, SW_SHOW, TASKBAR_REGISTRY_SPEC, WCA_ACCENT_POLICY,
-    WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
+    is_window_fullscreen_on_monitor, is_winux_window_title, rgba_to_abgr_u32,
+    should_apply_floating_dock, AccentPolicy, DesktopShellState, RegistryBackupEntry, WinRect,
+    WindowCompositionAttribData, ACCENT_DISABLED, ACCENT_ENABLE_ACRYLICBLURBEHIND,
+    ACCENT_ENABLE_BLURBEHIND, ACCENT_ENABLE_GRADIENT, ACCENT_ENABLE_TRANSPARENTGRADIENT,
+    DWMNCRP_DISABLED, DWMNCRP_USEWINDOWSTYLE, DWMWCP_DEFAULT, DWMWCP_DONOTROUND,
+    DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_CLOAKED, DWMWA_COLOR_DEFAULT, DWMWA_COLOR_NONE,
+    DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_NCRENDERING_POLICY, DWMWA_WINDOW_CORNER_PREFERENCE,
+    EWX_LOGOFF, GWL_EXSTYLE, LWA_ALPHA, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
+    SPI_GETWORKAREA, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SWP_SHOWWINDOW, SW_HIDE, SW_MAXIMIZE, SW_RESTORE, SW_SHOW, TASKBAR_REGISTRY_SPEC,
+    WCA_ACCENT_POLICY, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 use crate::platform::{
     AppEntry, HyprlandStyleOptions, MonitorRect, PicomStyleOptions, PlatformBackend, PowerAction,
@@ -60,6 +61,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowLongW, SetWindowLongW
 
 type SetWindowCompositionAttributeFn =
     unsafe extern "system" fn(HWND, *mut WindowCompositionAttribData) -> i32;
+type QueryUserNotificationStateFn = unsafe extern "system" fn(*mut i32) -> i32;
 
 fn to_wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -77,6 +79,22 @@ fn set_window_composition_fn() -> Option<SetWindowCompositionAttributeFn> {
         Some(std::mem::transmute::<
             unsafe extern "system" fn() -> isize,
             SetWindowCompositionAttributeFn,
+        >(proc))
+    })
+}
+
+fn query_user_notification_state_fn() -> Option<QueryUserNotificationStateFn> {
+    static FN_PTR: OnceLock<Option<QueryUserNotificationStateFn>> = OnceLock::new();
+    *FN_PTR.get_or_init(|| unsafe {
+        let shell32_name = to_wide("shell32.dll");
+        let hmod = GetModuleHandleW(shell32_name.as_ptr());
+        if hmod.is_null() {
+            return None;
+        }
+        let proc = GetProcAddress(hmod, c"SHQueryUserNotificationState".as_ptr().cast())?;
+        Some(std::mem::transmute::<
+            unsafe extern "system" fn() -> isize,
+            QueryUserNotificationStateFn,
         >(proc))
     })
 }
@@ -268,12 +286,68 @@ fn is_system_menu_or_flyout_active() -> bool {
     false
 }
 
+fn is_window_cloaked(hwnd: HWND) -> bool {
+    let mut cloaked: u32 = 0;
+    let hr = unsafe {
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            (&mut cloaked as *mut u32).cast::<c_void>(),
+            std::mem::size_of::<u32>() as u32,
+        )
+    };
+    hr == 0 && cloaked != 0
+}
+
+fn is_desktop_shell_window(hwnd: HWND) -> bool {
+    let cls = window_class(hwnd);
+    if cls != "Progman" && cls != "WorkerW" {
+        return false;
+    }
+    let def_view = to_wide("SHELLDLL_DefView");
+    let child = unsafe { FindWindowExW(hwnd, ptr::null_mut(), def_view.as_ptr(), ptr::null()) };
+    !child.is_null()
+}
+
+fn primary_monitor_info() -> Option<(HMONITOR, MONITORINFO)> {
+    let mut primary_info: Option<(HMONITOR, MONITORINFO)> = None;
+    unsafe extern "system" fn find_primary_cb(
+        hmon: HMONITOR,
+        _hdc: HDC,
+        _rect: *mut RECT,
+        lparam: LPARAM,
+    ) -> BOOL {
+        let slot = unsafe { &mut *(lparam as *mut Option<(HMONITOR, MONITORINFO)>) };
+        let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if unsafe { GetMonitorInfoW(hmon, &mut info) } != 0
+            && (info.dwFlags & MONITORINFOF_PRIMARY) != 0
+        {
+            *slot = Some((hmon, info));
+            return 0;
+        }
+        1
+    }
+    unsafe {
+        EnumDisplayMonitors(
+            ptr::null_mut(),
+            ptr::null(),
+            Some(find_primary_cb),
+            &mut primary_info as *mut Option<(HMONITOR, MONITORINFO)> as LPARAM,
+        );
+    }
+    primary_info
+}
+
 fn is_candidate_window(hwnd: HWND, own_pid: u32) -> bool {
     if hwnd.is_null() {
         return false;
     }
     unsafe {
         if IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
+            return false;
+        }
+        if is_window_cloaked(hwnd) {
             return false;
         }
         if window_pid(hwnd) == own_pid {
@@ -300,6 +374,11 @@ fn is_candidate_window(hwnd: HWND, own_pid: u32) -> bool {
         if GetWindowRect(hwnd, &mut rect) == 0 {
             return false;
         }
+        let w = rect.right - rect.left;
+        let h = rect.bottom - rect.top;
+        if w <= 4 || h <= 4 {
+            return false;
+        }
         let (mon_w, mon_h) = {
             let hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
             let mut info: MONITORINFO = std::mem::zeroed();
@@ -313,12 +392,8 @@ fn is_candidate_window(hwnd: HWND, own_pid: u32) -> bool {
                 (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN))
             }
         };
-        if mon_w > 0 && mon_h > 0 {
-            let w = rect.right - rect.left;
-            let h = rect.bottom - rect.top;
-            if w >= mon_w && h >= mon_h && IsZoomed(hwnd) == 0 {
-                return false; // Skip borderless fullscreen apps/games on this monitor
-            }
+        if mon_w > 0 && mon_h > 0 && w >= mon_w && h >= mon_h && IsZoomed(hwnd) == 0 {
+            return false; // Skip borderless fullscreen apps/games on this monitor
         }
     }
     true
@@ -1649,13 +1724,18 @@ impl PlatformBackend for WindowsBackend {
         if is_system_menu_or_flyout_active() {
             return true;
         }
+        let h = hwnd as HWND;
         let mut cur = RECT {
             left: 0,
             top: 0,
             right: 0,
             bottom: 0,
         };
-        if unsafe { GetWindowRect(hwnd as HWND, &mut cur) } != 0
+        let is_topmost = (get_exstyle(h) & WS_EX_TOPMOST) != 0;
+        let is_visible = unsafe { IsWindowVisible(h) != 0 };
+        if is_topmost
+            && is_visible
+            && unsafe { GetWindowRect(h, &mut cur) } != 0
             && (cur.left - rect.left).abs() <= 1
             && (cur.top - rect.top).abs() <= 1
             && (cur.right - rect.right).abs() <= 1
@@ -1665,7 +1745,7 @@ impl PlatformBackend for WindowsBackend {
         }
         unsafe {
             SetWindowPos(
-                hwnd as HWND,
+                h,
                 (-1isize) as HWND, // HWND_TOPMOST
                 rect.left,
                 rect.top,
@@ -1826,6 +1906,236 @@ impl PlatformBackend for WindowsBackend {
             }
         }
         true
+    }
+
+    fn query_desktop_shell_state(&self) -> DesktopShellState {
+        let Some((primary_hmon, primary_info)) = primary_monitor_info() else {
+            return DesktopShellState::default();
+        };
+        let primary_rect = WinRect {
+            left: primary_info.rcMonitor.left,
+            top: primary_info.rcMonitor.top,
+            right: primary_info.rcMonitor.right,
+            bottom: primary_info.rcMonitor.bottom,
+        };
+
+        let mut has_fullscreen_app = false;
+
+        // 1. Check foreground window first (including borderless fullscreen games with empty titles).
+        let fg = unsafe { GetForegroundWindow() };
+        if !fg.is_null()
+            && unsafe { IsWindowVisible(fg) != 0 && IsIconic(fg) == 0 }
+            && !is_window_cloaked(fg)
+            && window_pid(fg) != self.own_pid
+        {
+            let cls = window_class(fg);
+            let title = window_title(fg);
+            if !is_shell_skip_class(&cls) && !is_winux_window_title(&title) {
+                let hmon = unsafe { MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) };
+                if hmon == primary_hmon {
+                    if let Some((_outer, ext)) = window_visible_rect(fg) {
+                        let vis = WinRect {
+                            left: ext.left,
+                            top: ext.top,
+                            right: ext.right,
+                            bottom: ext.bottom,
+                        };
+                        let zoomed = unsafe { IsZoomed(fg) != 0 };
+                        let has_caption = (get_style(fg) as u32 & WS_CAPTION) == WS_CAPTION;
+                        if is_window_fullscreen_on_monitor(vis, primary_rect, zoomed, has_caption) {
+                            has_fullscreen_app = true;
+                        }
+                    }
+                    if !has_fullscreen_app
+                        && let Some(query_fn) = query_user_notification_state_fn()
+                    {
+                        let mut quns = 0i32;
+                        let hr = unsafe { query_fn(&mut quns) };
+                        if hr == 0
+                            && (quns == QUNS_RUNNING_D3D_FULL_SCREEN
+                                || quns == QUNS_PRESENTATION_MODE)
+                        {
+                            has_fullscreen_app = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        if has_fullscreen_app {
+            return DesktopShellState {
+                is_desktop_empty: false,
+                has_fullscreen_app: true,
+            };
+        }
+
+        // 2. Walk Z-order from top to bottom until the desktop shell container (handles Win+D).
+        struct ShellScanCtx {
+            own_pid: u32,
+            primary_hmon: HMONITOR,
+            primary_rect: WinRect,
+            has_visible_user_window: bool,
+            has_fullscreen_app: bool,
+        }
+
+        unsafe extern "system" fn scan_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            let ctx = unsafe { &mut *(lparam as *mut ShellScanCtx) };
+            if hwnd.is_null() || unsafe { IsWindowVisible(hwnd) == 0 } {
+                return 1;
+            }
+            if is_desktop_shell_window(hwnd) {
+                // Everything below the desktop container in Z-order is covered by the desktop (Win+D).
+                return 0;
+            }
+            if unsafe { IsIconic(hwnd) != 0 } || is_window_cloaked(hwnd) {
+                return 1;
+            }
+            if window_pid(hwnd) == ctx.own_pid {
+                return 1;
+            }
+            let ex = get_exstyle(hwnd);
+            if (ex & WS_EX_TOOLWINDOW) != 0 && (ex & WS_EX_APPWINDOW) == 0 {
+                return 1;
+            }
+            let cls = window_class(hwnd);
+            if is_shell_skip_class(&cls) {
+                return 1;
+            }
+            let title = window_title(hwnd);
+            if title.is_empty() || is_winux_window_title(&title) {
+                return 1;
+            }
+            let hmon = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+            if hmon != ctx.primary_hmon {
+                return 1;
+            }
+            let Some((_outer, ext)) = window_visible_rect(hwnd) else {
+                return 1;
+            };
+            let w = ext.right - ext.left;
+            let h = ext.bottom - ext.top;
+            if w <= 4 || h <= 4 {
+                return 1;
+            }
+            let intersects = ext.right > ctx.primary_rect.left
+                && ext.left < ctx.primary_rect.right
+                && ext.bottom > ctx.primary_rect.top
+                && ext.top < ctx.primary_rect.bottom;
+            if !intersects {
+                return 1;
+            }
+            let vis = WinRect {
+                left: ext.left,
+                top: ext.top,
+                right: ext.right,
+                bottom: ext.bottom,
+            };
+            let zoomed = unsafe { IsZoomed(hwnd) != 0 };
+            let has_caption = (get_style(hwnd) as u32 & WS_CAPTION) == WS_CAPTION;
+            if is_window_fullscreen_on_monitor(vis, ctx.primary_rect, zoomed, has_caption) {
+                ctx.has_fullscreen_app = true;
+                ctx.has_visible_user_window = true;
+                return 0;
+            }
+            ctx.has_visible_user_window = true;
+            1
+        }
+
+        let mut scan = ShellScanCtx {
+            own_pid: self.own_pid,
+            primary_hmon,
+            primary_rect,
+            has_visible_user_window: false,
+            has_fullscreen_app,
+        };
+        unsafe {
+            EnumWindows(Some(scan_cb), &mut scan as *mut ShellScanCtx as LPARAM);
+        }
+
+        let fs = scan.has_fullscreen_app;
+        DesktopShellState {
+            is_desktop_empty: !fs && !scan.has_visible_user_window,
+            has_fullscreen_app: fs,
+        }
+    }
+
+    fn set_window_visible(&self, hwnd: isize, visible: bool) -> bool {
+        if hwnd == 0 || unsafe { IsWindow(hwnd as HWND) == 0 } {
+            return false;
+        }
+        let h = hwnd as HWND;
+        let currently_visible = unsafe { IsWindowVisible(h) != 0 };
+        if visible {
+            if !currently_visible || (get_exstyle(h) & WS_EX_TOPMOST) == 0 {
+                unsafe {
+                    SetWindowPos(
+                        h,
+                        (-1isize) as HWND, // HWND_TOPMOST
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                    );
+                }
+            }
+        } else if currently_visible {
+            unsafe {
+                ShowWindow(h, SW_HIDE);
+            }
+        }
+        true
+    }
+
+    fn ensure_window_topmost(&self, hwnd: isize) -> bool {
+        if hwnd == 0 || unsafe { IsWindow(hwnd as HWND) == 0 } {
+            return false;
+        }
+        if is_system_menu_or_flyout_active() {
+            return true;
+        }
+        let h = hwnd as HWND;
+        let is_topmost = (get_exstyle(h) & WS_EX_TOPMOST) != 0;
+        let is_visible = unsafe { IsWindowVisible(h) != 0 };
+        if is_topmost && is_visible {
+            return true;
+        }
+        unsafe {
+            SetWindowPos(
+                h,
+                (-1isize) as HWND, // HWND_TOPMOST
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            ) != 0
+        }
+    }
+
+    fn raise_window_non_activating(&self, hwnd: isize) -> bool {
+        if hwnd == 0 || unsafe { IsWindow(hwnd as HWND) == 0 } {
+            return false;
+        }
+        if is_system_menu_or_flyout_active() {
+            return true;
+        }
+        let h = hwnd as HWND;
+        unsafe {
+            SetWindowPos(
+                h,
+                ptr::null_mut(), // HWND_TOP (non-topmost: stays above WorkerW/desktop, below real TopMost overlays)
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            ) != 0
+        }
+    }
+
+    fn is_window_minimized(&self, hwnd: isize) -> bool {
+        hwnd != 0 && unsafe { IsWindow(hwnd as HWND) != 0 && IsIconic(hwnd as HWND) != 0 }
     }
 
     fn capture_primary_screen_rgba(&self) -> Option<(u32, u32, Vec<u8>)> {

@@ -56,8 +56,8 @@ impl PreviewChoice {
 #[derive(Debug, Parser)]
 #[command(
     name = "Winux",
-    version = "alpha 2.5.0",
-    about = "Winux alpha 2.5.0 (Widgets estéticos + Barra Linux corregida + 9 animaciones vectoriales)"
+    version = "alpha 2.6.0",
+    about = "Winux alpha 2.6.0 (Reloj Liquid Glass + Barra Linux inteligente + WinuxFetch fusionado)"
 )]
 struct Cli {
     /// Reproduce directamente una animación de apagado en modo vista previa segura.
@@ -88,13 +88,13 @@ struct Cli {
     #[arg(long)]
     simulate: bool,
 
-    /// Ejecuta un benchmark de la UI alpha 2.5.0 (Modo Oscuro y Modo Claro) y del motor multicore Rust.
+    /// Ejecuta un benchmark de la UI alpha 2.6.0 (Modo Oscuro y Modo Claro) y del motor multicore Rust.
     #[arg(long)]
     benchmark: bool,
 }
 
 fn run_ui_benchmark_mode(theme_key: &str, font_key: &str, mode_title: &str) {
-    println!("Winux alpha 2.5.0 — Benchmark UI ({mode_title}) @ 1040x680");
+    println!("Winux alpha 2.6.0 — Benchmark UI ({mode_title}) @ 1040x680");
     let ctx = egui::Context::default();
     let mut cfg = WinuxConfig::default();
     cfg.system.theme_mode = theme_key.to_string();
@@ -152,7 +152,7 @@ fn run_ui_benchmark() {
 fn run_benchmark() {
     run_ui_benchmark();
 
-    println!("Winux alpha 2.5.0 — Benchmark CPU Multicore (Rayon) @ 640x360");
+    println!("Winux alpha 2.6.0 — Benchmark CPU Multicore (Rayon) @ 640x360");
     println!("(Nota: En modo GPU WGSL nativo los efectos corren en la GPU a 60–240+ FPS)");
     let desktop = build_simulated_desktop(1280, 720);
     let mut renderer = CpuEffectRenderer::new(

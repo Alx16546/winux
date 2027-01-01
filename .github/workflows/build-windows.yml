@@ -89,8 +89,8 @@ jobs:
           Copy-Item "target\release\Winux.exe" -Destination "$pkgDir\Winux.exe" -Force
 
           $leeme = @"
-          Winux $displayVer — Widgets Esteticos de Escritorio y Correcciones de Barra Linux
-          =================================================================================
+          Winux $displayVer — Reloj Liquid Glass en Escritorio, Barra Linux Inteligente y WinuxFetch Fusionado
+          ====================================================================================================
 
           Como instalar y abrir (NO requiere Python ni instalaciones extra):
           1. Extrae TODO el contenido de este archivo ZIP en una carpeta con permisos de escritura.
@@ -99,10 +99,10 @@ jobs:
              pulsa "Mas informacion" -> "Ejecutar de todas formas".
 
           Novedades de ${displayVer}:
-          - Correccion de Barra Linux duplicada: guarda de instancia unica Win32 (mutex/eventos) para que abrir Winux.exe o --power-menu no cree una segunda barra peleando con la primera
-          - Modo Islas flotantes limpio: se elimina la linea superior de 1 px y el marco DWM de las ventanas transparentes (sin efecto de "islas entre islas")
-          - 5 nuevos widgets esteticos Liquid Glass en la pestana Widgets (y comando Rofi :widgets): Reloj (Digital/Analogico), Calendario mensual, Anillos de sistema (CPU/RAM/Disco/Red), Saludo con nota y Visualizador ambiental (Aurora/Barras/Orbita)
-          - Conserva las 9 animaciones vectoriales definidas, apagado continuo en negro puro, menu de bandeja aislado (winux-tray-loop), inicio automatico con Windows y actualizaciones desde GitHub (Alx16546/winux)
+          - Transformacion suave a Reloj Liquid Glass en escritorio vacio: cuando no hay ventanas abiertas (o al pulsar Win+D), el reloj central de la Barra Linux se transforma con fisica fluida en un reloj grande estilo cristal con fecha (Vie 1 de ene) y digitos translúcidos con contorno nitido
+          - Barra Linux siempre visible con auto-ocultado en pantalla completa: permanece fijada y siempre visible sobre ventanas normales/maximizadas, y se oculta automaticamente ante juegos, videos o apps en pantalla completa (F11 / Direct3D / sin bordes)
+          - WinuxFetch fusionado con la barra de rendimiento al ir al escritorio: reemplaza y unifica CPU, RAM, red (RX/TX) y bateria de la Barra Linux dentro de un solo HUD Liquid Glass anclado a la barra
+          - Conserva los 5 widgets esteticos Liquid Glass, instancia unica Win32, islas sin bordes, 9 animaciones vectoriales definidas, apagado continuo en negro puro, menu de bandeja aislado, inicio automatico y actualizaciones desde GitHub (Alx16546/winux)
 
           Atajos rapidos:
           - Ctrl+Alt+P       : Abrir Opciones de energia
@@ -148,28 +148,25 @@ jobs:
           $zipPath = $env:ZIP_PATH
           $zipName = $env:ZIP_NAME
           $notes = @'
-          ## Winux __TAG__ — Widgets estéticos de escritorio y correcciones de Barra Linux
+          ## Winux __TAG__ — Reloj Liquid Glass en Escritorio, Barra Linux Inteligente y WinuxFetch Fusionado
 
-          **Winux __TAG__** corrige el bug de las **dos barras Linux que se trababan entre sí**, elimina la **línea y marco exterior en modo islas flotantes ("islas entre islas")**, y añade **5 widgets estéticos Liquid Glass** configurables desde la nueva pestaña **Widgets**.
+          **Winux __TAG__** incorpora la **transformación fluida del reloj de la Barra Linux a reloj grande estilo Liquid Glass** cuando estás en el escritorio sin ventanas, **permanencia siempre visible de la Barra Linux con auto-ocultado en pantalla completa**, y la **fusión de WinuxFetch con la barra de rendimiento** al ir al escritorio.
 
           Descarga únicamente el archivo **__ZIP__** (no necesitas instalar Python ni Rust).
 
-          ### Correcciones clave en __TAG__
-          - **Sin barras Linux duplicadas ni bloqueos**:
-            - Guarda de instancia única Win32 con mutex/eventos nombrados: abrir `Winux.exe` o el acceso directo `--power-menu` enfoca la instancia en ejecución en lugar de crear una segunda barra.
-            - Los modos standalone (`--preview`, `--power-menu`) ya no muestran barra superior ni widgets, y el backend omite todos los títulos propios de Winux incluso entre procesos distintos.
-            - `sync_appbar` y los helpers de ventana usan `find_own_window_by_title` y el ajuste de deriva de la barra superior se limita para evitar oscilaciones.
-          - **Modo islas flotantes limpio (sin línea superior ni "islas entre islas")**:
-            - Se quitan los estilos de borde/caption y la franja `WM_NCCALCSIZE` de 1 px de Windows (`strip_frameless_window_chrome` + `DWMNCRP_DISABLED` + `DWMWCP_DONOTROUND`) en todas las ventanas flotantes transparentes de Winux.
-            - Las islas izquierda, central y derecha ahora comparten altura uniforme, margen vertical sin recortes y telemetría inline con punto de color (sin píldoras ni bordes anidados).
-
-          ### Nuevos widgets estéticos (pestaña **Widgets** / Rofi `:widgets`)
-          - **Reloj estético**: modo **Digital** editorial con barra de minutos o **Analógico** vectorial minimalista.
-          - **Calendario minimalista**: cuadrícula mensual en español con el día actual resaltado.
-          - **Anillos de sistema**: CPU, RAM y disco animados con tira opcional de red y batería.
-          - **Saludo y nota**: saludo dinámico según hora con emblema solar/atardecer/lunar, nombre, nota personalizada y uptime.
-          - **Visualizador ambiental**: 3 estilos procedurales (*Aurora*, *Barras* y *Órbita*) modulados suavemente por la carga de CPU.
-          - Apilamiento automático cuando dos widgets (o WinuxFetch) comparten esquina y respeto automático a la Barra Linux y la barra de tareas.
+          ### Novedades clave en __TAG__
+          - **Transformación suave a Reloj Liquid Glass en escritorio vacío**:
+            - Al cerrar/minimizar tus ventanas o pulsar `Win+D`, el reloj central de la Barra Linux se disuelve suavemente y se transforma en un reloj grande estilo pantalla de bloqueo con encabezado de fecha (`Vie 1 de ene`) y tipografía cristalina translúcida con bisel óptico y borde fino nítido.
+            - 100% *click-through* (no bloquea iconos ni clics del escritorio) y regresa suavemente a la barra al abrir cualquier ventana.
+            - Detección Win32 mejorada que filtra ventanas UWP ocultas (`DWMWA_CLOAKED`) y respeta `Win+D`.
+          - **Barra Linux siempre visible + auto-ocultado en pantalla completa**:
+            - Se asegura que la Barra Linux se mantenga siempre visible y fijada (`HWND_TOPMOST`) cuando no hay nada en pantalla completa (incluso con reserva AppBar desactivada).
+            - Detecta juegos Direct3D/sin bordes, videos en pantalla completa y ventanas `F11` en el monitor principal para ocultarla automáticamente y restaurarla al instante al salir.
+          - **WinuxFetch integrado con la barra de rendimiento al ir al escritorio**:
+            - Al ir al escritorio sin ventanas, la telemetría de la Barra Linux (`CPU`, `RAM`, `RX`, `BAT`) se desvanece y se unifica dentro de **WinuxFetch**, anclado junto a la barra con logo vectorial, barras animadas y tira integrada de red (`RX`/`TX`) y batería.
+          - **Nuevos ajustes en el Centro de Control**:
+            - *Barra Linux*: «Siempre visible (ocultar en pantalla completa)» y «Reloj Liquid Glass al ir al escritorio».
+            - *Detalles Linux -> WinuxFetch*: «Integrar con la barra de rendimiento al ir al escritorio».
 
           ### Cómo usarlo
           1. Descarga **__ZIP__**.
@@ -191,5 +188,5 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag $zipPath --clobber
           } else {
-            gh release create $tag $zipPath --title "Winux $displayVer (Aesthetic Desktop Widgets + Linux Bar Fixes)" --notes $notes
+            gh release create $tag $zipPath --title "Winux $displayVer (Liquid Glass Desktop Clock + Smart Bar + Unified WinuxFetch)" --notes $notes
           }

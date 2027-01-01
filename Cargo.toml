@@ -1,8 +1,8 @@
 [package]
 name = "winux"
-version = "2.5.0"
+version = "2.6.0"
 edition = "2024"
-description = "Utilidad nativa en Rust para Windows 10/11 con 5 widgets estéticos Liquid Glass, Barra Linux corregida (instancia única e islas sin borde), 9 animaciones vectoriales definidas, apagado continuo y actualizaciones desde GitHub (Alx16546/winux)."
+description = "Utilidad nativa en Rust para Windows 10/11 con transformación fluida del reloj de Barra Linux a reloj Liquid Glass de escritorio, auto-ocultado en pantalla completa, integración de WinuxFetch con la barra de rendimiento, 5 widgets estéticos y 9 animaciones vectoriales."
 
 [[bin]]
 name = "Winux"

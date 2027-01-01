@@ -11,9 +11,10 @@ pub const ACCENT_ENABLE_TRANSPARENTGRADIENT: i32 = 2;
 pub const ACCENT_ENABLE_BLURBEHIND: i32 = 3;
 pub const ACCENT_ENABLE_ACRYLICBLURBEHIND: i32 = 4;
 
-// DWM window attributes (Windows 11 build 22000+)
+// DWM window attributes (Windows 10/11)
 pub const DWMWA_NCRENDERING_POLICY: u32 = 2;
 pub const DWMWA_EXTENDED_FRAME_BOUNDS: u32 = 9;
+pub const DWMWA_CLOAKED: u32 = 14;
 pub const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
 pub const DWMWA_BORDER_COLOR: u32 = 34;
 pub const DWMWA_CAPTION_COLOR: u32 = 35;
@@ -43,6 +44,7 @@ pub const ABS_ALWAYSONTOP: isize = 0x0000_0002;
 
 // Window styles and flags
 pub const GWL_EXSTYLE: i32 = -20;
+pub const WS_EX_TOPMOST: isize = 0x0000_0008;
 pub const WS_EX_TOOLWINDOW: isize = 0x0000_0080;
 pub const WS_EX_APPWINDOW: isize = 0x0004_0000;
 pub const WS_EX_LAYERED: isize = 0x0008_0000;
@@ -58,6 +60,19 @@ pub const SWP_NOZORDER: u32 = 0x0004;
 pub const SWP_NOACTIVATE: u32 = 0x0010;
 pub const SWP_FRAMECHANGED: u32 = 0x0020;
 pub const SWP_SHOWWINDOW: u32 = 0x0040;
+pub const SWP_HIDEWINDOW: u32 = 0x0080;
+
+pub const QUNS_RUNNING_D3D_FULL_SCREEN: i32 = 3;
+pub const QUNS_PRESENTATION_MODE: i32 = 4;
+
+/// Snapshot of desktop window state on the primary monitor.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DesktopShellState {
+    /// True when no visible non-minimized user windows sit above the desktop on the primary monitor.
+    pub is_desktop_empty: bool,
+    /// True when a fullscreen game, video, or F11 application covers the primary monitor.
+    pub has_fullscreen_app: bool,
+}
 
 pub const SPI_GETWORKAREA: u32 = 0x0030;
 pub const EWX_LOGOFF: u32 = 0x0000_0000;
@@ -175,12 +190,34 @@ pub fn is_winux_window_title(title: &str) -> bool {
     matches!(
         title,
         "Winux Top Bar"
+            | "Winux Desktop Clock"
             | "WinuxFetch HUD"
             | "Winux Rofi"
             | "Winux Power Menu"
             | "Winux Shutdown FX"
     ) || title.starts_with("Winux Widget:")
         || title.starts_with("Winux alpha ")
+}
+
+/// Returns true when a visible user window covers the full monitor bounds as a true fullscreen
+/// app (exclusive/borderless game, video player, or F11 browser) rather than a normal maximized
+/// desktop window with a caption bar.
+pub fn is_window_fullscreen_on_monitor(
+    vis_rect: WinRect,
+    monitor_rect: WinRect,
+    is_zoomed: bool,
+    has_caption: bool,
+) -> bool {
+    let mon_w = monitor_rect.right - monitor_rect.left;
+    let mon_h = monitor_rect.bottom - monitor_rect.top;
+    if mon_w <= 0 || mon_h <= 0 {
+        return false;
+    }
+    let covers_monitor = vis_rect.left <= monitor_rect.left + 2
+        && vis_rect.top <= monitor_rect.top + 2
+        && vis_rect.right >= monitor_rect.right - 2
+        && vis_rect.bottom >= monitor_rect.bottom - 2;
+    covers_monitor && (!is_zoomed || !has_caption)
 }
 
 

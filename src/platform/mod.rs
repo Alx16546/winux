@@ -186,6 +186,21 @@ pub trait PlatformBackend: Send + Sync {
     fn strip_frameless_window_chrome(&self, _hwnd: isize) -> bool {
         false
     }
+    fn query_desktop_shell_state(&self) -> crate::platform::win32_types::DesktopShellState {
+        crate::platform::win32_types::DesktopShellState::default()
+    }
+    fn set_window_visible(&self, _hwnd: isize, _visible: bool) -> bool {
+        false
+    }
+    fn ensure_window_topmost(&self, _hwnd: isize) -> bool {
+        false
+    }
+    fn raise_window_non_activating(&self, _hwnd: isize) -> bool {
+        false
+    }
+    fn is_window_minimized(&self, _hwnd: isize) -> bool {
+        false
+    }
     fn capture_primary_screen_rgba(&self) -> Option<(u32, u32, Vec<u8>)>;
 }
 

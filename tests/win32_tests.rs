@@ -447,13 +447,14 @@ fn winux_window_title_filter_and_frameless_chrome_simulated() {
 
     for t in [
         "Winux Top Bar",
+        "Winux Desktop Clock",
         "WinuxFetch HUD",
         "Winux Rofi",
         "Winux Power Menu",
         "Winux Shutdown FX",
         "Winux Widget: Clock",
         "Winux Widget: Visualizer",
-        "Winux alpha 2.5.0 — Centro de Control",
+        "Winux alpha 2.6.0 — Centro de Control",
     ] {
         assert!(is_winux_window_title(t), "expected Winux title match for {t}");
     }
@@ -509,4 +510,64 @@ fn desktop_widget_layout_all_anchors_clearance_and_stacking() {
     assert!(second_br.1 + second_br.3 <= first_br.1 - 11.9);
 }
 
+#[test]
+fn fullscreen_detector_and_desktop_shell_state_simulated() {
+    use winux::platform::win32_types::{is_window_fullscreen_on_monitor, DesktopShellState};
 
+    let mon = WinRect {
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1080,
+    };
+
+    // Borderless fullscreen game or video (unzoomed, full monitor) -> true
+    assert!(is_window_fullscreen_on_monitor(mon, mon, false, false));
+    assert!(is_window_fullscreen_on_monitor(mon, mon, false, true));
+
+    // F11 browser / player (zoomed, caption stripped, full monitor) -> true
+    assert!(is_window_fullscreen_on_monitor(mon, mon, true, false));
+
+    // Normal maximized desktop window with caption (even if taskbar hidden) -> false
+    assert!(!is_window_fullscreen_on_monitor(mon, mon, true, true));
+
+    // Normal maximized window respecting AppBar & taskbar -> false
+    let work_max = WinRect {
+        left: 0,
+        top: 44,
+        right: 1920,
+        bottom: 1032,
+    };
+    assert!(!is_window_fullscreen_on_monitor(work_max, mon, true, true));
+    assert!(!is_window_fullscreen_on_monitor(work_max, mon, false, false));
+
+    // Normal floating window -> false
+    let floating = WinRect {
+        left: 120,
+        top: 90,
+        right: 1120,
+        bottom: 790,
+    };
+    assert!(!is_window_fullscreen_on_monitor(floating, mon, false, true));
+
+    // SimulatedBackend shell state and visibility/topmost tracking
+    let backend = SimulatedBackend::new();
+    assert_eq!(backend.query_desktop_shell_state(), DesktopShellState::default());
+
+    let empty = DesktopShellState {
+        is_desktop_empty: true,
+        has_fullscreen_app: false,
+    };
+    backend.set_desktop_shell_state(empty);
+    assert_eq!(backend.query_desktop_shell_state(), empty);
+
+    assert!(backend.set_window_visible(42, false));
+    assert!(backend.set_window_visible(42, true));
+    assert!(backend.ensure_window_topmost(42));
+    assert!(backend.raise_window_non_activating(99));
+
+    let snap = backend.snapshot();
+    assert_eq!(snap.window_visibility_log, vec![(42, false), (42, true)]);
+    assert_eq!(snap.topmost_enforced_hwnds, vec![42]);
+    assert_eq!(snap.raised_hwnds, vec![99]);
+}

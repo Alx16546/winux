@@ -440,6 +440,10 @@ pub struct TopBarConfig {
     pub show_power_button: bool,
     #[serde(default = "default_true")]
     pub confirm_power_action: bool,
+    #[serde(default = "default_true")]
+    pub hide_on_fullscreen: bool,
+    #[serde(default = "default_true")]
+    pub desktop_clock_morph: bool,
 }
 
 impl Default for TopBarConfig {
@@ -473,6 +477,8 @@ impl Default for TopBarConfig {
             show_battery: true,
             show_power_button: true,
             confirm_power_action: true,
+            hide_on_fullscreen: true,
+            desktop_clock_morph: true,
         }
     }
 }
@@ -547,6 +553,14 @@ impl TopBarConfig {
                 obj.get("confirm_power_action"),
                 def.confirm_power_action,
             ),
+            hide_on_fullscreen: coerce_bool(
+                obj.get("hide_on_fullscreen"),
+                def.hide_on_fullscreen,
+            ),
+            desktop_clock_morph: coerce_bool(
+                obj.get("desktop_clock_morph"),
+                def.desktop_clock_morph,
+            ),
         }
     }
 }
@@ -582,6 +596,8 @@ pub struct LinuxDetailsConfig {
     pub tiling_outer_gap: i32,
     pub tiling_quadrants_enabled: bool,
     pub winuxfetch_enabled: bool,
+    #[serde(default = "default_true")]
+    pub winuxfetch_merge_topbar: bool,
     pub winuxfetch_position: String,
     pub winuxfetch_opacity: i32,
     pub winuxfetch_click_through: bool,
@@ -638,6 +654,7 @@ impl Default for LinuxDetailsConfig {
             tiling_outer_gap: 12,
             tiling_quadrants_enabled: false,
             winuxfetch_enabled: false,
+            winuxfetch_merge_topbar: true,
             winuxfetch_position: "top_right".to_string(),
             winuxfetch_opacity: 205,
             winuxfetch_click_through: false,
@@ -779,6 +796,10 @@ impl LinuxDetailsConfig {
                 def.tiling_quadrants_enabled,
             ),
             winuxfetch_enabled: coerce_bool(obj.get("winuxfetch_enabled"), def.winuxfetch_enabled),
+            winuxfetch_merge_topbar: coerce_bool(
+                obj.get("winuxfetch_merge_topbar"),
+                def.winuxfetch_merge_topbar,
+            ),
             winuxfetch_position: choice(
                 obj.get("winuxfetch_position"),
                 VALID_FETCH_POSITIONS,

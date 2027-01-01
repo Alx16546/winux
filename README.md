@@ -1,34 +1,32 @@
-# Winux alpha 2.5.0 (Aesthetic Desktop Widgets + Linux Bar Fixes)
+# Winux alpha 2.6.0 (Liquid Glass Desktop Clock + Smart Fullscreen Bar + Unified WinuxFetch)
 
-Utilidad de personalización nativa en **Rust** para **Windows 10/11** con **5 widgets estéticos Liquid Glass para el escritorio**, **Barra Linux sin duplicados ni borde superior molesto en modo islas**, **9 animaciones vectoriales definidas** (WGSL + CPU Rayon), **apagado continuo en negro puro**, **menú de bandeja aislado** y **actualizaciones desde GitHub (`Alx16546/winux`)**.
+Utilidad de personalización nativa en **Rust** para **Windows 10/11** con **transformación fluida del reloj de la Barra Linux a reloj Liquid Glass estilo pantalla de bloqueo en escritorio vacío**, **Barra Linux siempre visible que se oculta automáticamente en pantalla completa**, **integración de WinuxFetch con la barra de rendimiento al ir al escritorio**, **5 widgets estéticos**, **9 animaciones vectoriales definidas** y **actualizaciones desde GitHub (`Alx16546/winux`)**.
 
-> **Novedad en alpha 2.5.0**: Se corrige el bug que abría **dos barras Linux que se trababan entre sí** (guarda de instancia única Win32 + aislamiento de modos standalone), se elimina la **línea/marco exterior de Windows en modo islas flotantes** (`strip_frameless_window_chrome` + diseño limpio sin cajas anidadas) y se añaden **5 widgets estéticos Liquid Glass** con nueva página **Widgets** en el Centro de Control.
+> **Novedad en alpha 2.6.0**: Al ir al escritorio sin ventanas abiertas (o pulsar `Win+D`), el reloj central de la Barra Linux se **transforma suavemente** en un **reloj grande estilo Liquid Glass** con fecha (`Vie 1 de ene`) y tipografía cristalina translúcida con contorno nítido; la Barra Linux permanece **siempre visible** cuando no hay apps en pantalla completa y **se oculta automáticamente** al abrir juegos, videos o ventanas `F11` en pantalla completa; y **WinuxFetch se fusiona con la barra de rendimiento** de la Barra Linux al ir al escritorio.
 
 ---
 
-## Novedades principales de Winux alpha 2.5.0
+## Novedades principales de Winux alpha 2.6.0
 
-- **Corrección de Barra Linux duplicada (instancia única)**:
-  - Mutex y eventos Win32 con nombre (`Local\Winux_SingleInstance_Mutex_v1`): volver a abrir `Winux.exe` o el acceso directo `--power-menu` enfoca la instancia existente en lugar de lanzar una segunda barra.
-  - Los modos standalone (`--preview`, `--power-menu`) ya no renderizan ni fijan la barra superior ni widgets; además el backend filtra todos los títulos propios de Winux incluso entre procesos.
-- **Modo islas flotantes limpio (sin línea ni "islas entre islas")**:
-  - Se elimina el estilo `WS_CAPTION | WS_BORDER` y la tira no cliente de 1 px (`WM_NCCALCSIZE = 0` + `DWMNCRP_DISABLED` + `DWMWCP_DONOTROUND`) de las ventanas transparentes flotantes de Winux.
-  - En modo **Islas**, la barra superior tiene altura uniforme, margen vertical de 1 px sin recortes y métricas inline con punto de color (sin píldoras ni bordes anidados dentro de cada isla).
-- **5 nuevos widgets estéticos Liquid Glass** (nueva pestaña **Widgets** + comando Rofi `:widgets`):
-  - **Reloj estético**: modo **Digital** editorial con barra de progreso de minutos o **Analógico** vectorial minimalista.
-  - **Calendario minimalista**: cuadrícula mensual en español con el día actual resaltado.
-  - **Anillos de sistema**: CPU, RAM y disco con arcos animados y tira opcional de red y batería.
-  - **Saludo y nota**: *Buenos días / tardes / noches* con emblema solar/atardecer/lunar, nombre, nota personal y uptime.
-  - **Visualizador ambiental**: 3 estilos vectoriales (*Aurora*, *Barras* y *Órbita*) modulados suavemente por la carga de CPU.
+- **Transformación fluida a Reloj Liquid Glass en escritorio vacío**:
+  - Detecta automáticamente cuándo estás en el escritorio sin ventanas visibles (ignorando ventanas UWP ocultas `DWMWA_CLOAKED` y soportando `Win+D`).
+  - El reloj central de la Barra Linux se desvanece y se transforma con física de resorte suave en un reloj grande centrado con encabezado de fecha (`Vie 1 de ene`) y dígitos vectoriales SDF estilo Liquid Glass translúcido con bisel óptico y borde fino nítido (100% *click-through* para no bloquear iconos del escritorio).
+  - Al abrir o restaurar cualquier ventana, regresa suavemente a la Barra Linux.
+- **Barra Linux siempre visible con auto-ocultado en pantalla completa**:
+  - Mantiene la Barra Linux siempre fijada (`HWND_TOPMOST`) y visible mientras no haya aplicaciones en pantalla completa (incluso sin reserva AppBar).
+  - Detecta juegos en pantalla completa (Direct3D / sin bordes), videos y navegadores en `F11` en el monitor principal para ocultar la barra limpiamente y devolverla al salir.
+- **WinuxFetch fusionado con la barra de rendimiento en el escritorio**:
+  - Al ir al escritorio sin ventanas, la telemetría de la Barra Linux (`CPU`, `RAM`, `RX`, `BAT`) se desvanece suavemente y se unifica dentro del HUD de **WinuxFetch**, anclado directamente junto a la barra con logo vectorial, estado del sistema, barras animadas y tira integrada de red (`RX`/`TX`) y batería.
+  - Configurable desde el Centro de Control (*Barra Linux* y *Detalles Linux -> WinuxFetch*).
 - **Funciones heredadas**:
-  - 9 animaciones vectoriales definidas (*Agujero Negro*, *Supernova*, *Iris Minimalista*, *Retro Arcade*, *Osciloscopio*, *TV CRT*, *Systemd TTY*, *Matrix*, *Glitch*) con apagado continuo en negro puro `#000000`, 8 perfiles, bandeja Win32 aislada, inicio automático y autoactualización desde GitHub.
+  - 5 widgets estéticos Liquid Glass (*Reloj*, *Calendario*, *Anillos de sistema*, *Saludo*, *Visualizador ambiental*), guarda de instancia única Win32, modo islas limpio sin borde superior, 9 animaciones vectoriales definidas con apagado continuo en negro puro `#000000`, 8 perfiles, bandeja Win32 aislada, inicio automático y autoactualización desde GitHub.
 
 ---
 
 ## Instalación y ejecución en Windows
 
 ### Opción recomendada (Release ZIP)
-1. Descarga **`Winux-v2.5.0-Windows-x64.zip`** desde GitHub Releases.
+1. Descarga **`Winux-v2.6.0-Windows-x64.zip`** desde GitHub Releases.
 2. Descomprime el ZIP en una carpeta con permisos de escritura (para permitir actualizaciones automáticas en 1 clic).
 3. Haz doble clic en **`Winux.exe`** (no requiere Python ni dependencias).
 

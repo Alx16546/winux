@@ -116,7 +116,7 @@ fn control_center_all_pages_render_within_30fps_budget_and_settle() {
     apply_winux_theme(&ctx, &cfg.system.accent_color);
 
     let mut ui_state = ControlCenterUi::default();
-    ui_state.show_toast("Toast de prueba alpha 2.5.0");
+    ui_state.show_toast("Toast de prueba alpha 2.6.0");
     ui_state.confirm_restore_modal = false;
 
     let make_input = |time: f64| RawInput {
@@ -959,4 +959,232 @@ fn all_five_aesthetic_desktop_widgets_render_within_bounds_and_budget() {
     }
 }
 
+#[test]
+fn desktop_liquid_glass_clock_renders_all_digits_date_and_morph_cleanly() {
+    use winux::config::TopBarConfig;
+    use winux::ui::desktop_clock::{
+        compute_desktop_clock_viewport_rect, format_desktop_date_parts,
+        paint_desktop_clock_contents, render_liquid_glass_digits_image, DesktopClockRuntimeState,
+    };
+    use winux::ui::theme::ThemeMode;
 
+    // Exact Spanish lockscreen date format matching photo-1.jpg ("Vie 1 de ene")
+    assert_eq!(format_desktop_date_parts(4, 1, 1), "Vie 1 de ene");
+    assert_eq!(format_desktop_date_parts(0, 15, 12), "Lun 15 de dic");
+    assert_eq!(format_desktop_date_parts(6, 9, 3), "Dom 9 de mar");
+
+    // Verify every digit 0-9 and ':' renders translucent glass + crisp rim in light & dark mode
+    for light in [true, false] {
+        let img = render_liquid_glass_digits_image("0123456789:", 96, light);
+        let [w, h] = img.resolution();
+        assert!(w > 200 && h > 96, "unexpected glyph sheet size {w}x{h}");
+        let visible_px = img.pixels().iter().filter(|c| c.a() > 20).count();
+        let translucent_px = img
+            .pixels()
+            .iter()
+            .filter(|c| c.a() > 40 && c.a() < 245)
+            .count();
+        assert!(visible_px > 500, "too few visible pixels: {visible_px}");
+        assert!(
+            translucent_px > 300,
+            "Liquid Glass digits should have translucent interior pixels, got {translucent_px}"
+        );
+    }
+
+    let ctx = egui::Context::default();
+    let cfg = TopBarConfig {
+        enabled: true,
+        show_clock: true,
+        clock_show_date: true,
+        desktop_clock_morph: true,
+        ..Default::default()
+    };
+    let (_, _, vw, vh) = compute_desktop_clock_viewport_rect((1920.0, 1080.0), &cfg);
+    let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(vw, vh));
+    let bounds = rect.expand(4.0);
+    let mut rt = DesktopClockRuntimeState::default();
+
+    for theme in [ThemeMode::Dark, ThemeMode::Light] {
+        for &morph_t in &[0.0f32, 0.35, 0.72, 1.0] {
+            let raw = RawInput {
+                screen_rect: Some(rect),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| {
+                paint_desktop_clock_contents(
+                    ui,
+                    rect,
+                    &cfg,
+                    "12:00",
+                    None,
+                    "Vie 1 de ene",
+                    theme,
+                    morph_t,
+                    &mut rt,
+                );
+            });
+            out.textures_delta.clear();
+            let prims = ctx.tessellate(out.shapes, out.pixels_per_point);
+            if morph_t == 0.0 {
+                assert!(prims.is_empty(), "morph_t=0.0 should emit no clock primitives");
+            } else {
+                assert!(!prims.is_empty(), "morph_t={morph_t} emitted no primitives");
+                for clipped in &prims {
+                    if let egui::epaint::Primitive::Mesh(mesh) = &clipped.primitive {
+                        for v in &mesh.vertices {
+                            assert!(v.pos.x.is_finite() && v.pos.y.is_finite());
+                            assert!(
+                                bounds.contains(v.pos),
+                                "clock vertex {:?} escaped {bounds:?} at morph_t={morph_t}",
+                                v.pos
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn top_bar_morph_and_winuxfetch_merged_hud_render_cleanly() {
+    use winux::config::{LinuxDetailsConfig, TopBarConfig};
+    use winux::core::system_stats::{StaticSystemInfo, SystemSnapshot};
+    use winux::ui::theme::ThemeMode;
+    use winux::ui::top_bar::{render_top_bar_contents, TopBarRuntimeState};
+    use winux::ui::winuxfetch::{
+        compute_winuxfetch_rect, is_winuxfetch_merged_with_topbar, render_winuxfetch_contents,
+        WinuxFetchRuntimeState,
+    };
+
+    let ctx = egui::Context::default();
+    let static_info = StaticSystemInfo {
+        os_name: "Windows 11".to_string(),
+        hostname: "winux-pc".to_string(),
+        kernel: "10.0".to_string(),
+        cpu_count: 8,
+        ram_total_gb: 16.0,
+    };
+    let snap = SystemSnapshot {
+        cpu_percent: 28.0,
+        ram_percent: 54.0,
+        disk_used_gb: 180.0,
+        disk_total_gb: 512.0,
+        disk_percent: 35.0,
+        net_rx_kbps: 820.0,
+        net_tx_kbps: 140.0,
+        battery_percent: Some(88),
+        battery_plugged: Some(true),
+        uptime_str: "2h 15m".to_string(),
+        ..Default::default()
+    };
+
+    let bar_cfg = TopBarConfig {
+        enabled: true,
+        style: "islands".to_string(),
+        ..Default::default()
+    };
+    let fetch_cfg = LinuxDetailsConfig {
+        winuxfetch_enabled: true,
+        winuxfetch_merge_topbar: true,
+        ..Default::default()
+    };
+    assert!(is_winuxfetch_merged_with_topbar(&fetch_cfg, &bar_cfg));
+
+    // Top bar during full desktop morph (clock & telemetry dissolved into desktop clock & WinuxFetch)
+    let bar_rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(1240.0, 34.0));
+    for theme in [ThemeMode::Dark, ThemeMode::Light] {
+        let mut tb_rt = TopBarRuntimeState::default();
+        tb_rt.clock_morph_t = 1.0;
+        tb_rt.perf_morph_t = 1.0;
+        let mut ws = 1u8;
+        let mut out = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(bar_rect),
+                time: Some(0.5),
+                predicted_dt: 1.0 / 60.0,
+                ..Default::default()
+            },
+            |ui| {
+                let _ = render_top_bar_contents(
+                    ui,
+                    &bar_cfg,
+                    "#7c5cff",
+                    &snap,
+                    "Escritorio",
+                    &mut ws,
+                    theme,
+                    &mut tb_rt,
+                    false,
+                );
+            },
+        );
+        out.textures_delta.clear();
+        let prims = ctx.tessellate(out.shapes, out.pixels_per_point);
+        assert!(!prims.is_empty());
+        for clipped in &prims {
+            if let egui::epaint::Primitive::Mesh(mesh) = &clipped.primitive {
+                for v in &mesh.vertices {
+                    assert!(v.pos.x.is_finite() && v.pos.y.is_finite());
+                    assert!(bar_rect.expand(3.0).contains(v.pos));
+                }
+            }
+        }
+    }
+
+    // Merged WinuxFetch docks right underneath the top bar (and above bottom bar) and renders cleanly.
+    let (fx, fy, fw, fh) = compute_winuxfetch_rect(&fetch_cfg, &bar_cfg, (1920.0, 1080.0), true);
+    assert!(fx + fw <= 1920.0 && fx > 1400.0, "merged fetch should dock right: x={fx}, w={fw}");
+    assert!(
+        (40.0..=70.0).contains(&fy),
+        "merged fetch should sit right below top bar: y={fy}"
+    );
+
+    let mut bot_bar = bar_cfg.clone();
+    bot_bar.position = "bottom".to_string();
+    let (_, by, _, bh) = compute_winuxfetch_rect(&fetch_cfg, &bot_bar, (1920.0, 1080.0), true);
+    assert!(by + bh < 1080.0 - 30.0, "bottom-bar merged fetch should sit above bottom bar");
+
+    let fetch_rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(fw, fh));
+    let mut fetch_rt = WinuxFetchRuntimeState::default();
+    for theme in [ThemeMode::Dark, ThemeMode::Light] {
+        let mut out = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(fetch_rect),
+                time: Some(0.5),
+                predicted_dt: 1.0 / 60.0,
+                ..Default::default()
+            },
+            |ui| {
+                render_winuxfetch_contents(
+                    ui,
+                    &fetch_cfg,
+                    &bar_cfg,
+                    "hyprland_neon",
+                    "#7c5cff",
+                    &static_info,
+                    &snap,
+                    theme,
+                    true,
+                    1.0,
+                    &mut fetch_rt,
+                );
+            },
+        );
+        out.textures_delta.clear();
+        let prims = ctx.tessellate(out.shapes, out.pixels_per_point);
+        assert!(!prims.is_empty(), "merged WinuxFetch emitted no primitives");
+        for clipped in &prims {
+            if let egui::epaint::Primitive::Mesh(mesh) = &clipped.primitive {
+                for v in &mesh.vertices {
+                    assert!(v.pos.x.is_finite() && v.pos.y.is_finite());
+                    assert!(
+                        fetch_rect.expand(4.0).contains(v.pos),
+                        "merged WinuxFetch vertex {:?} escaped {fetch_rect:?}",
+                        v.pos
+                    );
+                }
+            }
+        }
+    }
+}

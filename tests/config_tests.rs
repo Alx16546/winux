@@ -437,4 +437,34 @@ fn desktop_widgets_config_defaults_clamping_dirty_json_and_roundtrip() {
     assert_eq!(loaded, custom);
 }
 
+#[test]
+fn v2_6_desktop_morph_fullscreen_and_winuxfetch_merge_defaults_and_roundtrip() {
+    let def = WinuxConfig::default();
+    assert!(def.top_bar.hide_on_fullscreen);
+    assert!(def.top_bar.desktop_clock_morph);
+    assert!(def.linux_details.winuxfetch_merge_topbar);
 
+    // Pre-2.6 JSON missing the new fields inherits true defaults cleanly.
+    let pre_26 = json!({
+        "top_bar": { "enabled": true, "style": "islands" },
+        "linux_details": { "winuxfetch_enabled": true }
+    });
+    let parsed = WinuxConfig::from_json_value(&pre_26);
+    assert!(parsed.top_bar.hide_on_fullscreen);
+    assert!(parsed.top_bar.desktop_clock_morph);
+    assert!(parsed.linux_details.winuxfetch_merge_topbar);
+
+    // Explicit false values persist across save/load roundtrip.
+    let dir = tempdir().expect("tempdir");
+    let path = dir.path().join("v26_flags.json");
+    let mut custom = WinuxConfig::default();
+    custom.top_bar.hide_on_fullscreen = false;
+    custom.top_bar.desktop_clock_morph = false;
+    custom.linux_details.winuxfetch_merge_topbar = false;
+    save_config(&custom, Some(&path)).expect("save");
+    let loaded = load_config(Some(&path));
+    assert!(!loaded.top_bar.hide_on_fullscreen);
+    assert!(!loaded.top_bar.desktop_clock_morph);
+    assert!(!loaded.linux_details.winuxfetch_merge_topbar);
+    assert_eq!(loaded, custom);
+}

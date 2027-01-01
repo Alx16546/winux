@@ -12,17 +12,22 @@ use crate::core::updater::{
 };
 use crate::effects::shader::init_gpu_pipeline;
 use crate::platform::win32_types::{
-    compute_appbar_reserved_height, compute_top_bar_rect_in_appbar, WinRect,
+    compute_appbar_reserved_height, compute_top_bar_rect_in_appbar, DesktopShellState, WinRect,
 };
 use crate::platform::{HyprlandStyleOptions, PicomStyleOptions, PlatformBackend, PowerAction};
 use crate::ui::control_center::ControlCenterUi;
+use crate::ui::desktop_clock::{
+    show_desktop_clock, DesktopClockRuntimeState, DESKTOP_CLOCK_TITLE,
+};
 use crate::ui::desktop_widgets::{show_desktop_widgets, DesktopWidgetsRuntimeState};
 use crate::ui::power_menu::{show_power_menu, PowerMenuState};
 use crate::ui::rofi_launcher::{show_rofi, RofiState};
 use crate::ui::shutdown_overlay::{show_shutdown_overlay, OverlayOutcome, ShutdownOverlayState};
 use crate::ui::theme::{apply_winux_fonts, apply_winux_theme_for_theme, FontStyle, ThemeMode};
 use crate::ui::top_bar::{show_top_bar, TopBarRuntimeState};
-use crate::ui::winuxfetch::{show_winuxfetch, WinuxFetchRuntimeState};
+use crate::ui::winuxfetch::{
+    is_winuxfetch_merged_with_topbar, show_winuxfetch, WinuxFetchRuntimeState, WINUXFETCH_TITLE,
+};
 use eframe::egui::{self, ViewportCommand};
 use eframe::egui_wgpu;
 use eframe::wgpu;
@@ -73,6 +78,9 @@ struct EnforcerShared {
     cfg: WinuxConfig,
     ppp: f32,
     pinned_topbar: Option<(isize, WinRect)>,
+    topbar_hwnd: Option<isize>,
+    control_center_open: bool,
+    desktop_shell: DesktopShellState,
     config_gen: u64,
     active_title: String,
     stop: bool,
@@ -83,6 +91,7 @@ fn any_window_transform_active(cfg: &WinuxConfig) -> bool {
         || cfg.linux_details.hyprland_borders_enabled
         || cfg.linux_details.picom_opacity_enabled
         || cfg.top_bar.enabled
+        || cfg.linux_details.winuxfetch_enabled
 }
 
 struct EnforcementWorker {
@@ -91,12 +100,19 @@ struct EnforcementWorker {
 }
 
 impl EnforcementWorker {
-    fn start(backend: Arc<dyn PlatformBackend>, initial_cfg: WinuxConfig) -> Self {
+    fn start(
+        backend: Arc<dyn PlatformBackend>,
+        initial_cfg: WinuxConfig,
+        egui_ctx: egui::Context,
+    ) -> Self {
         let ctrl = Arc::new((
             Mutex::new(EnforcerShared {
                 cfg: initial_cfg,
                 ppp: 1.0,
                 pinned_topbar: None,
+                topbar_hwnd: None,
+                control_center_open: false,
+                desktop_shell: DesktopShellState::default(),
                 config_gen: 1,
                 active_title: "Escritorio".to_string(),
                 stop: false,
@@ -113,10 +129,11 @@ impl EnforcementWorker {
                 let mut taskbar_restored = false;
                 let mut borders_restored = false;
                 let mut picom_restored = false;
+                let mut last_reported_shell = DesktopShellState::default();
 
                 let (lock, cvar) = &*ctrl_bg;
                 loop {
-                    let (stop, updated_cfg, ppp_now, pinned_now) = {
+                    let (stop, updated_cfg, ppp_now, pinned_now, topbar_hwnd_now, cc_open_now) = {
                         let Ok(mut guard) = lock.lock() else {
                             return;
                         };
@@ -125,7 +142,14 @@ impl EnforcementWorker {
                         }
                         if guard.config_gen != local_gen {
                             local_gen = guard.config_gen;
-                            (false, Some(guard.cfg.clone()), guard.ppp, guard.pinned_topbar)
+                            (
+                                false,
+                                Some(guard.cfg.clone()),
+                                guard.ppp,
+                                guard.pinned_topbar,
+                                guard.topbar_hwnd,
+                                guard.control_center_open,
+                            )
                         } else {
                             let all_idle = local_cfg
                                 .as_ref()
@@ -139,11 +163,19 @@ impl EnforcementWorker {
                                     Err(_) => return,
                                 };
                             } else {
-                                let (g, _) =
-                                    match cvar.wait_timeout(guard, Duration::from_millis(350)) {
-                                        Ok(res) => res,
-                                        Err(_) => return,
-                                    };
+                                let poll_ms = if local_cfg.as_ref().is_some_and(|c| {
+                                    c.top_bar.enabled || c.linux_details.winuxfetch_enabled
+                                }) {
+                                    180
+                                } else {
+                                    350
+                                };
+                                let (g, _) = match cvar
+                                    .wait_timeout(guard, Duration::from_millis(poll_ms))
+                                {
+                                    Ok(res) => res,
+                                    Err(_) => return,
+                                };
                                 guard = g;
                             }
                             if guard.stop {
@@ -151,9 +183,23 @@ impl EnforcementWorker {
                             }
                             if guard.config_gen != local_gen {
                                 local_gen = guard.config_gen;
-                                (false, Some(guard.cfg.clone()), guard.ppp, guard.pinned_topbar)
+                                (
+                                    false,
+                                    Some(guard.cfg.clone()),
+                                    guard.ppp,
+                                    guard.pinned_topbar,
+                                    guard.topbar_hwnd,
+                                    guard.control_center_open,
+                                )
                             } else {
-                                (false, None, guard.ppp, guard.pinned_topbar)
+                                (
+                                    false,
+                                    None,
+                                    guard.ppp,
+                                    guard.pinned_topbar,
+                                    guard.topbar_hwnd,
+                                    guard.control_center_open,
+                                )
                             }
                         }
                     };
@@ -216,26 +262,66 @@ impl EnforcementWorker {
                             picom_restored = true;
                         }
 
-                        if cfg.top_bar.enabled {
-                            // Keep Linux Bar physically pinned inside its reserved AppBar strip
-                            // BEFORE adapting other windows, preventing asynchronous shell pushback.
-                            if let Some((hwnd, rect)) = pinned_now {
-                                backend.pin_window_rect(hwnd, rect);
+                        if cfg.top_bar.enabled || ld.winuxfetch_enabled {
+                            let raw_shell = backend.query_desktop_shell_state();
+                            let effective_shell = DesktopShellState {
+                                is_desktop_empty: raw_shell.is_desktop_empty && !cc_open_now,
+                                has_fullscreen_app: raw_shell.has_fullscreen_app,
+                            };
+                            if effective_shell != last_reported_shell {
+                                last_reported_shell = effective_shell;
+                                if let Ok(mut guard) = lock.lock() {
+                                    guard.desktop_shell = effective_shell;
+                                }
+                                egui_ctx.request_repaint();
                             }
-                            if cfg.top_bar.reserve_screen_space && cfg.top_bar.adapt_open_windows {
-                                let reserved =
-                                    compute_appbar_reserved_height(&cfg.top_bar, local_ppp);
-                                backend.adapt_windows_to_workarea(
-                                    &cfg.top_bar.position,
-                                    reserved,
-                                );
-                            }
-                            let (_h, title) = backend.get_active_window_info();
-                            if !title.is_empty()
-                                && let Ok(mut guard) = lock.lock()
-                                && guard.active_title != title
-                            {
-                                guard.active_title = title;
+
+                            if cfg.top_bar.enabled {
+                                let hide_for_fs = cfg.top_bar.hide_on_fullscreen
+                                    && effective_shell.has_fullscreen_app;
+                                let bar_hwnd = pinned_now.map(|(h, _)| h).or(topbar_hwnd_now);
+
+                                if hide_for_fs {
+                                    if let Some(hwnd) = bar_hwnd {
+                                        backend.set_window_visible(hwnd, false);
+                                    }
+                                } else {
+                                    // Keep Linux Bar ALWAYS visible and pinned topmost whenever no
+                                    // fullscreen application is active.
+                                    if let Some((hwnd, rect)) = pinned_now {
+                                        backend.pin_window_rect(hwnd, rect);
+                                    } else if let Some(hwnd) = bar_hwnd {
+                                        backend.ensure_window_topmost(hwnd);
+                                    }
+                                    if cfg.top_bar.reserve_screen_space
+                                        && cfg.top_bar.adapt_open_windows
+                                    {
+                                        let reserved = compute_appbar_reserved_height(
+                                            &cfg.top_bar,
+                                            local_ppp,
+                                        );
+                                        backend.adapt_windows_to_workarea(
+                                            &cfg.top_bar.position,
+                                            reserved,
+                                        );
+                                    }
+                                }
+
+                                let next_title = if effective_shell.is_desktop_empty {
+                                    "Escritorio".to_string()
+                                } else {
+                                    let (_h, title) = backend.get_active_window_info();
+                                    if title.trim().is_empty() {
+                                        "Escritorio".to_string()
+                                    } else {
+                                        title
+                                    }
+                                };
+                                if let Ok(mut guard) = lock.lock()
+                                    && guard.active_title != next_title
+                                {
+                                    guard.active_title = next_title;
+                                }
                             }
                         }
                     }
@@ -269,7 +355,36 @@ impl EnforcementWorker {
         let (lock, _cvar) = &*self.ctrl;
         if let Ok(mut g) = lock.lock() {
             g.pinned_topbar = pinned;
+            if let Some((h, _)) = pinned {
+                g.topbar_hwnd = Some(h);
+            }
         }
+    }
+
+    fn set_topbar_hwnd(&self, hwnd: Option<isize>) {
+        let (lock, _cvar) = &*self.ctrl;
+        if let Ok(mut g) = lock.lock()
+            && g.topbar_hwnd != hwnd
+        {
+            g.topbar_hwnd = hwnd;
+        }
+    }
+
+    fn set_control_center_open(&self, open: bool) {
+        let (lock, _cvar) = &*self.ctrl;
+        if let Ok(mut g) = lock.lock()
+            && g.control_center_open != open
+        {
+            g.control_center_open = open;
+        }
+    }
+
+    fn desktop_shell(&self) -> DesktopShellState {
+        self.ctrl
+            .0
+            .lock()
+            .map(|g| g.desktop_shell)
+            .unwrap_or_default()
     }
 
     fn active_title(&self) -> String {
@@ -294,7 +409,7 @@ impl Drop for EnforcementWorker {
     }
 }
 
-pub const CONTROL_CENTER_TITLE: &str = "Winux alpha 2.5.0 — Centro de Control";
+pub const CONTROL_CENTER_TITLE: &str = "Winux alpha 2.6.0 — Centro de Control";
 
 #[cfg(target_os = "windows")]
 fn apply_titlebar_theme_if_windows(backend: &dyn PlatformBackend, is_dark: bool) {
@@ -462,7 +577,7 @@ mod tray_mod {
                 // Disable menu_on_left_click so left click solely opens Control Center
                 // instead of opening the popup menu and immediately cancelling it by stealing focus.
                 let Ok(tray) = TrayIconBuilder::new()
-                    .with_tooltip("Winux alpha 2.5.0")
+                    .with_tooltip("Winux alpha 2.6.0")
                     .with_menu(Box::new(menu))
                     .with_menu_on_left_click(false)
                     .with_menu_on_right_click(true)
@@ -532,8 +647,12 @@ pub struct WinuxApp {
     visibility_dirty: bool,
     workspace: u8,
     top_bar_state: TopBarRuntimeState,
+    desktop_clock_state: DesktopClockRuntimeState,
     fetch_state: WinuxFetchRuntimeState,
     desktop_widgets_state: DesktopWidgetsRuntimeState,
+    desktop_clock_raised: bool,
+    merged_fetch_raised: bool,
+    was_fullscreen_hidden: bool,
     rofi: RofiState,
     power_menu: PowerMenuState,
     power_menu_was_open: bool,
@@ -632,7 +751,11 @@ impl WinuxApp {
         let enforcer = if standalone {
             None
         } else {
-            Some(EnforcementWorker::start(Arc::clone(&backend), config.clone()))
+            Some(EnforcementWorker::start(
+                Arc::clone(&backend),
+                config.clone(),
+                cc.egui_ctx.clone(),
+            ))
         };
 
         let initial_screen = Self::query_primary_screen_size(backend.as_ref());
@@ -662,8 +785,12 @@ impl WinuxApp {
             visibility_dirty: true,
             workspace: 1,
             top_bar_state: TopBarRuntimeState::default(),
+            desktop_clock_state: DesktopClockRuntimeState::default(),
             fetch_state: WinuxFetchRuntimeState::default(),
             desktop_widgets_state: DesktopWidgetsRuntimeState::default(),
+            desktop_clock_raised: false,
+            merged_fetch_raised: false,
+            was_fullscreen_hidden: false,
             rofi: RofiState::default(),
             power_menu,
             power_menu_was_open: matches!(mode, LaunchMode::PowerMenu),
@@ -780,7 +907,16 @@ impl WinuxApp {
             }
         }
 
+        let fullscreen_hide = self.config.top_bar.hide_on_fullscreen
+            && self
+                .enforcer
+                .as_ref()
+                .is_some_and(|e| e.desktop_shell().has_fullscreen_app);
+
         if self.config.top_bar.enabled && self.config.top_bar.reserve_screen_space {
+            if fullscreen_hide {
+                return;
+            }
             let desired_edge = self.config.top_bar.position.as_str();
             let desired_h = compute_appbar_reserved_height(&self.config.top_bar, bar_ppp);
             if let Some(rc) = self.approved_appbar_rc
@@ -1498,6 +1634,17 @@ impl eframe::App for WinuxApp {
             .as_ref()
             .is_some_and(|o| o.is_preparing());
 
+        let cc_minimized = self.control_center_visible
+            && (ctx.input(|i| i.viewport().minimized).unwrap_or(false)
+                || self
+                    .backend
+                    .find_own_window_by_title(CONTROL_CENTER_TITLE)
+                    .is_some_and(|h| self.backend.is_window_minimized(h)));
+        let cc_open = self.control_center_visible && !cc_minimized;
+        if let Some(enf) = &self.enforcer {
+            enf.set_control_center_open(cc_open);
+        }
+
         if !self.standalone
             && !overlay_fullscreen
             && (self.config.top_bar.enabled
@@ -1505,6 +1652,54 @@ impl eframe::App for WinuxApp {
                 || self.config.widgets.any_enabled())
         {
             let snap = self.stats.snapshot_arc();
+            let shell = self
+                .enforcer
+                .as_ref()
+                .map(|e| e.desktop_shell())
+                .unwrap_or_default();
+            let effective_desktop_empty = shell.is_desktop_empty && !cc_open;
+            let fullscreen_hide_bar = self.config.top_bar.enabled
+                && self.config.top_bar.hide_on_fullscreen
+                && shell.has_fullscreen_app;
+            let fetch_merged = is_winuxfetch_merged_with_topbar(
+                &self.config.linux_details,
+                &self.config.top_bar,
+            );
+            let want_desktop_morph = effective_desktop_empty && !shell.has_fullscreen_app;
+            let desktop_morph_t = if self.config.top_bar.enabled
+                && ((self.config.top_bar.show_clock && self.config.top_bar.desktop_clock_morph)
+                    || fetch_merged)
+            {
+                self.desktop_clock_state
+                    .step_morph(&ctx, want_desktop_morph)
+            } else {
+                self.desktop_clock_state.morph_t = 0.0;
+                0.0
+            };
+
+            let clock_morph_t = if self.config.top_bar.enabled
+                && self.config.top_bar.show_clock
+                && self.config.top_bar.desktop_clock_morph
+                && !fullscreen_hide_bar
+                && !shell.has_fullscreen_app
+            {
+                desktop_morph_t
+            } else {
+                0.0
+            };
+            let perf_morph_t = if fetch_merged && !fullscreen_hide_bar && !shell.has_fullscreen_app {
+                desktop_morph_t
+            } else {
+                0.0
+            };
+            self.top_bar_state.clock_morph_t = clock_morph_t;
+            self.top_bar_state.perf_morph_t = perf_morph_t;
+
+            if !want_desktop_morph {
+                self.desktop_clock_raised = false;
+                self.merged_fetch_raised = false;
+            }
+
             if self.config.top_bar.enabled {
                 let active_title = self
                     .enforcer
@@ -1524,8 +1719,27 @@ impl eframe::App for WinuxApp {
                     ppp,
                     &mut self.top_bar_state,
                     preparing_power,
+                    fullscreen_hide_bar,
                 );
-                self.strip_own_overlay_chrome("Winux Top Bar");
+                let bar_hwnd = self.backend.find_own_window_by_title("Winux Top Bar");
+                if let Some(enf) = &self.enforcer {
+                    enf.set_topbar_hwnd(bar_hwnd);
+                }
+                if fullscreen_hide_bar {
+                    if let Some(hwnd) = bar_hwnd {
+                        self.backend.set_window_visible(hwnd, false);
+                    }
+                    self.was_fullscreen_hidden = true;
+                } else {
+                    self.strip_own_overlay_chrome("Winux Top Bar");
+                    if self.was_fullscreen_hidden {
+                        if let Some(hwnd) = bar_hwnd {
+                            self.backend.set_window_visible(hwnd, true);
+                        }
+                        self.was_fullscreen_hidden = false;
+                    }
+                    self.sync_appbar(ppp);
+                }
                 if tb_actions.launcher_clicked {
                     self.rofi.open(self.backend.as_ref());
                 }
@@ -1540,11 +1754,38 @@ impl eframe::App for WinuxApp {
                         self.power_menu_was_open = true;
                     }
                 }
-                self.sync_appbar(ppp);
+            } else {
+                self.was_fullscreen_hidden = false;
+                self.top_bar_state = TopBarRuntimeState::default();
+                self.desktop_clock_state.reset();
+                if let Some(enf) = &self.enforcer {
+                    enf.set_topbar_hwnd(None);
+                }
             }
 
-            if self.config.linux_details.winuxfetch_enabled {
-                show_winuxfetch(
+            let clock_visible = show_desktop_clock(
+                &ctx,
+                &self.config.top_bar,
+                logical_screen,
+                theme_mode,
+                clock_morph_t,
+                &mut self.desktop_clock_state,
+            );
+            if clock_visible {
+                self.strip_own_overlay_chrome(DESKTOP_CLOCK_TITLE);
+                if want_desktop_morph
+                    && !self.desktop_clock_raised
+                    && let Some(hwnd) = self.backend.find_own_window_by_title(DESKTOP_CLOCK_TITLE)
+                {
+                    self.backend.raise_window_non_activating(hwnd);
+                    self.desktop_clock_raised = true;
+                }
+            } else {
+                self.desktop_clock_raised = false;
+            }
+
+            if self.config.linux_details.winuxfetch_enabled && !shell.has_fullscreen_app {
+                let fetch_visible = show_winuxfetch(
                     &ctx,
                     &self.config.linux_details,
                     &self.config.top_bar,
@@ -1554,12 +1795,29 @@ impl eframe::App for WinuxApp {
                     &snap,
                     logical_screen,
                     theme_mode,
+                    fetch_merged,
+                    perf_morph_t,
                     &mut self.fetch_state,
                 );
-                self.strip_own_overlay_chrome("WinuxFetch HUD");
+                if fetch_visible {
+                    self.strip_own_overlay_chrome(WINUXFETCH_TITLE);
+                    if fetch_merged
+                        && want_desktop_morph
+                        && !self.merged_fetch_raised
+                        && let Some(hwnd) = self.backend.find_own_window_by_title(WINUXFETCH_TITLE)
+                    {
+                        self.backend.raise_window_non_activating(hwnd);
+                        self.merged_fetch_raised = true;
+                    }
+                } else {
+                    self.merged_fetch_raised = false;
+                }
+            } else {
+                self.fetch_state.reset();
+                self.merged_fetch_raised = false;
             }
 
-            if self.config.widgets.any_enabled() {
+            if self.config.widgets.any_enabled() && !shell.has_fullscreen_app {
                 let active_titles = show_desktop_widgets(
                     &ctx,
                     &self.config.widgets,
@@ -1575,6 +1833,19 @@ impl eframe::App for WinuxApp {
                 for title in active_titles {
                     self.strip_own_overlay_chrome(title);
                 }
+            } else {
+                self.desktop_widgets_state.reset_all();
+            }
+        } else if !self.standalone && !overlay_fullscreen {
+            self.was_fullscreen_hidden = false;
+            self.desktop_clock_raised = false;
+            self.merged_fetch_raised = false;
+            self.top_bar_state = TopBarRuntimeState::default();
+            self.desktop_clock_state.reset();
+            self.fetch_state.reset();
+            self.desktop_widgets_state.reset_all();
+            if let Some(enf) = &self.enforcer {
+                enf.set_topbar_hwnd(None);
             }
         }
 
@@ -1612,8 +1883,12 @@ impl eframe::App for WinuxApp {
             ) {
                 self.clear_appbar_state();
                 self.top_bar_state = TopBarRuntimeState::default();
-                self.fetch_state = WinuxFetchRuntimeState::default();
+                self.desktop_clock_state.reset();
+                self.fetch_state.reset();
                 self.desktop_widgets_state.reset_all();
+                self.desktop_clock_raised = false;
+                self.merged_fetch_raised = false;
+                self.was_fullscreen_hidden = false;
                 match outcome {
                     OverlayOutcome::Finished(act) => {
                         if act != PowerAction::Preview && !overlay.was_power_dispatched() {

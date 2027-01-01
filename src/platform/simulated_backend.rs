@@ -36,6 +36,10 @@ pub struct SimulatedState {
     pub restored_taskbar_count: usize,
     pub restored_effects_count: usize,
     pub stripped_chrome_hwnds: Vec<isize>,
+    pub desktop_shell_state: crate::platform::win32_types::DesktopShellState,
+    pub window_visibility_log: Vec<(isize, bool)>,
+    pub topmost_enforced_hwnds: Vec<isize>,
+    pub raised_hwnds: Vec<isize>,
 }
 
 /// Thread-safe simulated backend for Linux, automated tests, and `--simulate`.
@@ -57,6 +61,15 @@ impl SimulatedBackend {
 
     pub fn snapshot(&self) -> SimulatedState {
         self.state.lock().map(|s| s.clone()).unwrap_or_default()
+    }
+
+    pub fn set_desktop_shell_state(
+        &self,
+        shell_state: crate::platform::win32_types::DesktopShellState,
+    ) {
+        if let Ok(mut s) = self.state.lock() {
+            s.desktop_shell_state = shell_state;
+        }
     }
 }
 
@@ -335,6 +348,43 @@ impl PlatformBackend for SimulatedBackend {
             && !s.stripped_chrome_hwnds.contains(&hwnd)
         {
             s.stripped_chrome_hwnds.push(hwnd);
+        }
+        true
+    }
+
+    fn query_desktop_shell_state(&self) -> crate::platform::win32_types::DesktopShellState {
+        self.state
+            .lock()
+            .map(|s| s.desktop_shell_state)
+            .unwrap_or_default()
+    }
+
+    fn set_window_visible(&self, hwnd: isize, visible: bool) -> bool {
+        if hwnd == 0 {
+            return false;
+        }
+        if let Ok(mut s) = self.state.lock() {
+            s.window_visibility_log.push((hwnd, visible));
+        }
+        true
+    }
+
+    fn ensure_window_topmost(&self, hwnd: isize) -> bool {
+        if hwnd == 0 {
+            return false;
+        }
+        if let Ok(mut s) = self.state.lock() {
+            s.topmost_enforced_hwnds.push(hwnd);
+        }
+        true
+    }
+
+    fn raise_window_non_activating(&self, hwnd: isize) -> bool {
+        if hwnd == 0 {
+            return false;
+        }
+        if let Ok(mut s) = self.state.lock() {
+            s.raised_hwnds.push(hwnd);
         }
         true
     }

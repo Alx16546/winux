@@ -7,7 +7,7 @@ use crate::ui::theme::{
     ThemeMode, ThemePalette,
 };
 use crate::ui::widgets::{build_themed_glass_shapes, GlassSurfaceSpec};
-use crate::ui::winuxfetch::winuxfetch_size;
+use crate::ui::winuxfetch::{is_winuxfetch_merged_with_topbar, winuxfetch_size_ex};
 use chrono::{Datelike, Local, NaiveDate, Timelike};
 use eframe::egui::epaint::PathShape;
 use eframe::egui::{
@@ -1141,9 +1141,23 @@ pub fn show_desktop_widgets<'a>(
 
     let mut stack_offsets: HashMap<&'a str, f32> = HashMap::new();
     if linux_cfg.winuxfetch_enabled {
-        let (_, fh) = winuxfetch_size(linux_cfg, screen_size);
-        let extra = (linux_cfg.winuxfetch_margin.clamp(8, 64) as f32 - margin).max(0.0);
-        stack_offsets.insert(linux_cfg.winuxfetch_position.as_str(), fh + STACK_GAP + extra);
+        let merged = is_winuxfetch_merged_with_topbar(linux_cfg, top_bar_cfg);
+        let (_, fh) = winuxfetch_size_ex(linux_cfg, top_bar_cfg, screen_size, merged);
+        let fetch_slot = if merged {
+            if top_bar_cfg.position == "bottom" {
+                "bottom_right"
+            } else {
+                "top_right"
+            }
+        } else {
+            linux_cfg.winuxfetch_position.as_str()
+        };
+        let extra = if merged {
+            0.0
+        } else {
+            (linux_cfg.winuxfetch_margin.clamp(8, 64) as f32 - margin).max(0.0)
+        };
+        stack_offsets.insert(fetch_slot, fh + STACK_GAP + extra);
     }
 
     let mut reserve = |pos: &'a str, size: (f32, f32)| -> (f32, f32, f32, f32) {

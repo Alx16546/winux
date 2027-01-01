@@ -4,8 +4,8 @@ use crate::platform::win32_types::{compute_top_bar_rect_in_appbar, WinRect};
 use crate::ui::icons::{paint_icon, Icon};
 use crate::ui::motion::{MotionEngine, PerfTier, SpringSpec};
 use crate::ui::theme::{
-    contrast_text_on, hex_to_color32, is_light_color, lerp_color, with_alpha, ThemeMode,
-    ThemePalette, DANGER_RED, WARNING_AMBER,
+    contrast_text_on, hex_to_color32, is_light_color, lerp_color, multiply_alpha, with_alpha,
+    ThemeMode, ThemePalette, DANGER_RED, WARNING_AMBER,
 };
 use crate::ui::widgets::{build_themed_glass_shapes, GlassSurfaceSpec};
 use chrono::{Datelike, Local, Timelike};
@@ -32,6 +32,11 @@ pub struct TopBarRuntimeState {
     last_geom: Option<(f32, f32, f32, f32)>,
     last_ppp: Option<f32>,
     last_drift_fix: Option<Instant>,
+    last_visible: Option<bool>,
+    /// 0.0 = clock lives inside Top Bar; 1.0 = clock has morphed into Desktop Liquid Glass Clock.
+    pub clock_morph_t: f32,
+    /// 0.0 = telemetry lives inside Top Bar; 1.0 = telemetry merged into WinuxFetch on desktop.
+    pub perf_morph_t: f32,
     pub motion: MotionEngine,
 }
 
@@ -197,7 +202,14 @@ pub fn render_top_bar_contents(
                 }
             };
 
-            let clock_txt = if cfg.show_clock {
+            let clock_morph = runtime.clock_morph_t.clamp(0.0, 1.0);
+            let perf_morph = runtime.perf_morph_t.clamp(0.0, 1.0);
+            let clock_vis = (1.0 - (clock_morph / 0.44).clamp(0.0, 1.0)).powf(1.25);
+            let perf_vis = (1.0 - (perf_morph / 0.46).clamp(0.0, 1.0)).powf(1.25);
+            let show_bar_clock = cfg.show_clock && clock_vis > 0.015;
+            let show_bar_telemetry = perf_vis > 0.015;
+
+            let clock_txt = if show_bar_clock {
                 Some(format_topbar_clock(cfg))
             } else {
                 None
@@ -212,8 +224,14 @@ pub fn render_top_bar_contents(
             } else {
                 0.0
             };
+            let clock_slide_y = (1.0 - clock_vis)
+                * if cfg.position == "bottom" {
+                    -7.0
+                } else {
+                    7.0
+                };
             let center_rect = Rect::from_center_size(
-                bar_rect.center(),
+                bar_rect.center() + Vec2::new(0.0, clock_slide_y),
                 Vec2::new(center_w, bar_rect.height()),
             );
             let left_right_edge = if clock_txt.is_some() {
@@ -238,11 +256,9 @@ pub fn render_top_bar_contents(
 
             let has_left =
                 cfg.show_launcher_button || cfg.show_workspaces || cfg.show_active_window;
-            let has_right = cfg.show_power_button
-                || cfg.show_cpu
-                || cfg.show_ram
-                || cfg.show_network
-                || cfg.show_battery;
+            let has_telemetry = show_bar_telemetry
+                && (cfg.show_cpu || cfg.show_ram || cfg.show_network || cfg.show_battery);
+            let has_right = cfg.show_power_button || has_telemetry;
 
             // Left island: animated launcher, gliding workspace pill, active window title
             if has_left {
@@ -435,21 +451,58 @@ pub fn render_top_bar_contents(
                 );
             }
 
-            // Center clock island
+            // Center clock island (smoothly dissolves as it morphs into the Desktop Liquid Glass Clock)
             if let Some(txt) = clock_txt {
                 ui.scope_builder(
                     UiBuilder::new()
                         .max_rect(center_rect)
                         .layout(Layout::centered_and_justified(egui::Direction::LeftToRight)),
                     |ui| {
-                        show_island(ui, &mut |ui| {
-                            ui.label(
-                                egui::RichText::new(txt.as_str())
-                                    .size(11.4)
-                                    .strong()
-                                    .color(text_primary),
+                        if is_islands {
+                            let bg_slot = ui.painter().add(Shape::Noop);
+                            let inner = Frame::NONE
+                                .inner_margin(Margin::symmetric(12, 2))
+                                .show(ui, |ui| {
+                                    ui.label(
+                                        egui::RichText::new(txt.as_str())
+                                            .size(11.4)
+                                            .strong()
+                                            .color(multiply_alpha(text_primary, clock_vis)),
+                                    );
+                                });
+                            let r = inner.response.rect;
+                            let island_rect = Rect::from_min_max(
+                                egui::pos2(r.left(), island_top + clock_slide_y),
+                                egui::pos2(r.right(), island_bottom + clock_slide_y),
                             );
-                        });
+                            let shapes = build_themed_glass_shapes(
+                                island_rect,
+                                GlassSurfaceSpec {
+                                    fill: multiply_alpha(bar_fill, clock_vis),
+                                    border: multiply_alpha(bar_border, clock_vis),
+                                    border_width: 1.0,
+                                    radius: bar_rad,
+                                    specular_alpha: (110.0 * clock_vis).round() as u8,
+                                    glow_color: None,
+                                    glow_alpha: (10.0 * clock_vis).round() as u8,
+                                    glow_blur: 0.0,
+                                },
+                                bar_theme,
+                                PerfTier::Full,
+                            );
+                            ui.painter().set(bg_slot, Shape::Vec(shapes));
+                        } else {
+                            Frame::new()
+                                .inner_margin(Margin::symmetric(4, 1))
+                                .show(ui, |ui| {
+                                    ui.label(
+                                        egui::RichText::new(txt.as_str())
+                                            .size(11.4)
+                                            .strong()
+                                            .color(multiply_alpha(text_primary, clock_vis)),
+                                    );
+                                });
+                        }
                     },
                 );
             }
@@ -541,122 +594,133 @@ pub fn render_top_bar_contents(
                                     }
                                 }
 
-                                let draw_telemetry =
-                                    |ui: &mut egui::Ui, label: String, col: Color32| {
-                                        if is_islands {
-                                            // Flat dot + metric avoids "islands inside islands" nesting.
-                                            let galley = ui.painter().layout_no_wrap(
-                                                label,
-                                                egui::FontId::proportional(10.3),
-                                                pal.text_body,
-                                            );
-                                            let item_w = 6.0 + 5.0 + galley.size().x;
-                                            let (item_r, _) = ui.allocate_exact_size(
-                                                Vec2::new(item_w, 19.0),
-                                                Sense::hover(),
-                                            );
-                                            ui.painter().circle_filled(
-                                                egui::pos2(item_r.left() + 3.0, item_r.center().y),
-                                                2.8,
-                                                col,
-                                            );
-                                            ui.painter().galley(
-                                                egui::pos2(
-                                                    item_r.left() + 10.5,
-                                                    item_r.center().y - galley.size().y * 0.5,
-                                                ),
-                                                galley,
-                                                pal.text_body,
-                                            );
-                                        } else {
-                                            let galley = ui.painter().layout_no_wrap(
-                                                label,
-                                                egui::FontId::proportional(10.2),
-                                                col,
-                                            );
-                                            let pill_w = galley.size().x + 12.0;
-                                            let (pill_r, _) = ui.allocate_exact_size(
-                                                Vec2::new(pill_w, 19.0),
-                                                Sense::hover(),
-                                            );
-                                            ui.painter().rect_filled(
-                                                pill_r,
-                                                CornerRadius::same(8),
-                                                with_alpha(col, if light_bar { 22 } else { 26 }),
-                                            );
-                                            ui.painter().rect_stroke(
-                                                pill_r,
-                                                CornerRadius::same(8),
-                                                Stroke::new(
-                                                    1.0,
-                                                    with_alpha(
-                                                        col,
-                                                        if light_bar { 72 } else { 84 },
+                                if has_telemetry {
+                                    let draw_telemetry =
+                                        |ui: &mut egui::Ui, label: String, col: Color32| {
+                                            let faded_col = multiply_alpha(col, perf_vis);
+                                            let faded_body =
+                                                multiply_alpha(pal.text_body, perf_vis);
+                                            if is_islands {
+                                                // Flat dot + metric avoids "islands inside islands" nesting.
+                                                let galley = ui.painter().layout_no_wrap(
+                                                    label,
+                                                    egui::FontId::proportional(10.3),
+                                                    faded_body,
+                                                );
+                                                let item_w = 6.0 + 5.0 + galley.size().x;
+                                                let (item_r, _) = ui.allocate_exact_size(
+                                                    Vec2::new(item_w, 19.0),
+                                                    Sense::hover(),
+                                                );
+                                                ui.painter().circle_filled(
+                                                    egui::pos2(
+                                                        item_r.left() + 3.0,
+                                                        item_r.center().y,
                                                     ),
-                                                ),
-                                                egui::StrokeKind::Inside,
-                                            );
-                                            ui.painter().galley(
-                                                egui::pos2(
-                                                    pill_r.center().x - galley.size().x * 0.5,
-                                                    pill_r.center().y - galley.size().y * 0.5,
-                                                ),
-                                                galley,
-                                                col,
-                                            );
-                                        }
-                                    };
-                                ui.spacing_mut().item_spacing.x = if is_islands { 10.0 } else { 6.0 };
-                                if cfg.show_battery
-                                    && let Some(pct) = snap.battery_percent
-                                {
-                                    let plug = if snap.battery_plugged == Some(true) {
-                                        "+"
-                                    } else {
-                                        ""
-                                    };
-                                    let bat_col = if light_bar {
-                                        Color32::from_rgb(0xb4, 0x53, 0x09)
-                                    } else {
-                                        Color32::from_rgb(0xfb, 0xbf, 0x24)
-                                    };
-                                    draw_telemetry(ui, format!("BAT {pct}%{plug}"), bat_col);
-                                }
-                                if cfg.show_network && right_rect.width() >= 250.0 {
-                                    let rx_col = if light_bar {
-                                        Color32::from_rgb(0x15, 0x80, 0x3d)
-                                    } else {
-                                        Color32::from_rgb(0x4a, 0xde, 0x80)
-                                    };
-                                    draw_telemetry(
-                                        ui,
-                                        format!("RX {}", format_rate(snap.net_rx_kbps)),
-                                        rx_col,
-                                    );
-                                }
-                                if cfg.show_ram {
-                                    let ram_col = if light_bar {
-                                        Color32::from_rgb(0x7e, 0x22, 0xce)
-                                    } else {
-                                        Color32::from_rgb(0xc0, 0x84, 0xfc)
-                                    };
-                                    draw_telemetry(
-                                        ui,
-                                        format!("RAM {:.0}%", snap.ram_percent),
-                                        ram_col,
-                                    );
-                                }
-                                if cfg.show_cpu {
-                                    let cpu_col = if light_bar {
-                                        Color32::from_rgb(0x03, 0x69, 0xa1)
-                                    } else {
-                                        Color32::from_rgb(0x38, 0xbd, 0xf8)
-                                    };
-                                    draw_telemetry(
-                                        ui,
-                                        format!("CPU {:.0}%", snap.cpu_percent),
-                                        cpu_col,
-                                    );
+                                                    2.8,
+                                                    faded_col,
+                                                );
+                                                ui.painter().galley(
+                                                    egui::pos2(
+                                                        item_r.left() + 10.5,
+                                                        item_r.center().y - galley.size().y * 0.5,
+                                                    ),
+                                                    galley,
+                                                    faded_body,
+                                                );
+                                            } else {
+                                                let galley = ui.painter().layout_no_wrap(
+                                                    label,
+                                                    egui::FontId::proportional(10.2),
+                                                    faded_col,
+                                                );
+                                                let pill_w = galley.size().x + 12.0;
+                                                let (pill_r, _) = ui.allocate_exact_size(
+                                                    Vec2::new(pill_w, 19.0),
+                                                    Sense::hover(),
+                                                );
+                                                let bg_a = ((if light_bar { 22.0 } else { 26.0 })
+                                                    * perf_vis)
+                                                    .round()
+                                                    as u8;
+                                                let brd_a = ((if light_bar { 72.0 } else { 84.0 })
+                                                    * perf_vis)
+                                                    .round()
+                                                    as u8;
+                                                ui.painter().rect_filled(
+                                                    pill_r,
+                                                    CornerRadius::same(8),
+                                                    with_alpha(col, bg_a),
+                                                );
+                                                ui.painter().rect_stroke(
+                                                    pill_r,
+                                                    CornerRadius::same(8),
+                                                    Stroke::new(1.0, with_alpha(col, brd_a)),
+                                                    egui::StrokeKind::Inside,
+                                                );
+                                                ui.painter().galley(
+                                                    egui::pos2(
+                                                        pill_r.center().x - galley.size().x * 0.5,
+                                                        pill_r.center().y - galley.size().y * 0.5,
+                                                    ),
+                                                    galley,
+                                                    faded_col,
+                                                );
+                                            }
+                                        };
+                                    ui.spacing_mut().item_spacing.x =
+                                        if is_islands { 10.0 } else { 6.0 };
+                                    if cfg.show_battery
+                                        && let Some(pct) = snap.battery_percent
+                                    {
+                                        let plug = if snap.battery_plugged == Some(true) {
+                                            "+"
+                                        } else {
+                                            ""
+                                        };
+                                        let bat_col = if light_bar {
+                                            Color32::from_rgb(0xb4, 0x53, 0x09)
+                                        } else {
+                                            Color32::from_rgb(0xfb, 0xbf, 0x24)
+                                        };
+                                        draw_telemetry(ui, format!("BAT {pct}%{plug}"), bat_col);
+                                    }
+                                    if cfg.show_network && right_rect.width() >= 250.0 {
+                                        let rx_col = if light_bar {
+                                            Color32::from_rgb(0x15, 0x80, 0x3d)
+                                        } else {
+                                            Color32::from_rgb(0x4a, 0xde, 0x80)
+                                        };
+                                        draw_telemetry(
+                                            ui,
+                                            format!("RX {}", format_rate(snap.net_rx_kbps)),
+                                            rx_col,
+                                        );
+                                    }
+                                    if cfg.show_ram {
+                                        let ram_col = if light_bar {
+                                            Color32::from_rgb(0x7e, 0x22, 0xce)
+                                        } else {
+                                            Color32::from_rgb(0xc0, 0x84, 0xfc)
+                                        };
+                                        draw_telemetry(
+                                            ui,
+                                            format!("RAM {:.0}%", snap.ram_percent),
+                                            ram_col,
+                                        );
+                                    }
+                                    if cfg.show_cpu {
+                                        let cpu_col = if light_bar {
+                                            Color32::from_rgb(0x03, 0x69, 0xa1)
+                                        } else {
+                                            Color32::from_rgb(0x38, 0xbd, 0xf8)
+                                        };
+                                        draw_telemetry(
+                                            ui,
+                                            format!("CPU {:.0}%", snap.cpu_percent),
+                                            cpu_col,
+                                        );
+                                    }
                                 }
                             });
                         });
@@ -683,6 +747,7 @@ pub fn show_top_bar(
     ppp: f32,
     runtime: &mut TopBarRuntimeState,
     preparing_power: bool,
+    hidden_by_fullscreen: bool,
 ) -> TopBarActions {
     let mut actions = TopBarActions::default();
     let bar_ppp = runtime.last_ppp.unwrap_or(ppp).max(1.0);
@@ -715,12 +780,14 @@ pub fn show_top_bar(
         (pad_x, pos_y, (sw - pad_x * 2.0).max(400.0), h)
     };
 
+    let visible = !hidden_by_fullscreen;
     let builder = ViewportBuilder::default()
         .with_title("Winux Top Bar")
         .with_decorations(false)
         .with_transparent(true)
         .with_taskbar(false)
         .with_resizable(false)
+        .with_visible(visible)
         .with_window_level(WindowLevel::AlwaysOnTop)
         .with_position([x, y])
         .with_inner_size([w, bar_h]);
@@ -728,6 +795,18 @@ pub fn show_top_bar(
     let geom = (x, y, w, bar_h);
 
     ctx.show_viewport_immediate(viewport_id(), builder, |ui, _class| {
+        if runtime.last_visible != Some(visible) {
+            ui.ctx().send_viewport_cmd(ViewportCommand::Visible(visible));
+            if visible {
+                ui.ctx()
+                    .send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::AlwaysOnTop));
+            }
+            runtime.last_visible = Some(visible);
+        }
+        if !visible {
+            return;
+        }
+
         if let Some(native_ppp) = ui.input(|i| i.viewport().native_pixels_per_point)
             && native_ppp.is_finite()
             && native_ppp > 0.25

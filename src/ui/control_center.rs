@@ -2123,6 +2123,32 @@ impl ControlCenterUi {
                 }
             },
         );
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Siempre visible (ocultar en pantalla completa)",
+            "Mantiene la Barra Linux siempre visible sobre tus ventanas y la oculta automáticamente ante apps o juegos en pantalla completa.",
+            accent,
+            e4,
+            |ui, m| {
+                if toggle_switch(ui, m, &mut cfg.top_bar.hide_on_fullscreen, accent).changed() {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Reloj Liquid Glass al ir al escritorio",
+            "Cuando no hay ventanas abiertas en el escritorio, el reloj central de la barra se transforma suavemente en el reloj grande estilo cristal.",
+            accent,
+            e4,
+            |ui, m| {
+                if toggle_switch(ui, m, &mut cfg.top_bar.desktop_clock_morph, accent).changed() {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
 
         section_label(ui, "ESTILO Y GEOMETRÍA");
         let e5 = self.card_entrance(5);
@@ -3030,6 +3056,26 @@ impl ControlCenterUi {
             e8,
             |ui, m| {
                 if toggle_switch(ui, m, &mut cfg.linux_details.winuxfetch_enabled, accent).changed()
+                {
+                    Self::mark_custom(cfg, actions);
+                }
+            },
+        );
+        setting_card(
+            ui,
+            &mut self.motion,
+            "Integrar con la barra de rendimiento al ir al escritorio",
+            "Al estar en el escritorio sin ventanas, WinuxFetch reemplaza y fusiona CPU, RAM, red y batería de la Barra Linux.",
+            accent,
+            e8,
+            |ui, m| {
+                if toggle_switch(
+                    ui,
+                    m,
+                    &mut cfg.linux_details.winuxfetch_merge_topbar,
+                    accent,
+                )
+                .changed()
                 {
                     Self::mark_custom(cfg, actions);
                 }
